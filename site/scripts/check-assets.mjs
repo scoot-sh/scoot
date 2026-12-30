@@ -1,28 +1,23 @@
 // Build gate: every asset a built page or stylesheet points at must exist
-// in `dist/`. Run after `astro build` (`pnpm verify`, the nix `docs-site`
-// derivation, and CI).
+// in `dist/`. Run after scripts/build.sh.
 //
-// Background: Vite leaves a CSS `url()` untouched when its file is absent
-// and the build still exits 0. During PR #466 a new font file was
-// referenced before it was staged, so the build shipped an `@font-face`
-// that would 404 while every gate passed. This gate closes that hole:
+// Background: a build can leave a CSS `url()` untouched when its file is
+// absent and still exit 0. A font file referenced before it was staged
+// once shipped an `@font-face` that would 404 while every gate passed.
+// This gate closes that hole:
 //   1. Every CSS `url()` in `dist/**/*.css` (plus `<style>` blocks and
 //      `style=""` attributes in `dist/**/*.html`, which are stylesheet
 //      content too) must resolve to a file in `dist/`.
 //   2. Every HTML `src`, `href` and `srcset` in `dist/**/*.html` that names
 //      an asset must resolve to a file in `dist/`.
-//   3. Resolution is base-aware: root-absolute URLs are resolved under the
-//      base the site was built with (inferred from the `/_astro/` prefix
-//      in the built pages, so this stays correct under the project-pages
-//      `/scoot/` base as well as `/`); page-relative URLs resolve against
+//   3. Root-absolute URLs resolve from `dist/`; page-relative URLs against
 //      the linking file's own directory, CSS-relative URLs against the
 //      stylesheet's.
 //   4. Scope is assets only: images, video, fonts, CSS/JS, icons (see
 //      ASSET_EXTS; `<source src>` in a `<video>` counts, and so does its
 //      `poster`).
 //      Intentional `.md` twin links are excluded (the llms gate already
-//      covers those; a naive version of this check false-positived on 202
-//      of them in the #466 review), as are `.txt` bundles, feeds, page
+//      covers those), as are `.txt` bundles, feeds, page
 //      links (extensionless or trailing-`/`), and external/data URLs.
 //      External links are out of scope for this ticket (a link checker,
 //      with network).
@@ -124,29 +119,6 @@ function isAsset(url) {
   return ASSET_EXTS.has(extname(stripSuffix(url)).toLowerCase());
 }
 
-// The base the site was built with, inferred from the built pages: the
-// portion before `/_astro/` in root-absolute asset URLs (`''` under `/`,
-// `'/scoot'` under the project-pages `/scoot/` base). Majority vote across
-// every such URL, so one odd link cannot move it.
-function inferBase(absolutePaths) {
-  const votes = new Map();
-  for (const path of absolutePaths) {
-    const at = path.indexOf('/_astro/');
-    if (at === -1) continue;
-    const base = path.slice(0, at);
-    votes.set(base, (votes.get(base) ?? 0) + 1);
-  }
-  let best = '';
-  let bestCount = 0;
-  for (const [base, count] of votes) {
-    if (count > bestCount) {
-      best = base;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-
 export function checkAssets(distDir = defaultDist) {
   const failures = [];
   const checked = [];
@@ -159,7 +131,7 @@ export function checkAssets(distDir = defaultDist) {
           file: '(no dist)',
           url: '(no dist)',
           resolved: distDir,
-          note: 'no dist/ directory (run `astro build` first)',
+          note: 'no dist/ directory (run scripts/build.sh first)',
         },
       ],
     };
@@ -168,7 +140,7 @@ export function checkAssets(distDir = defaultDist) {
   const htmlFiles = walk(distDir, '.html');
   const cssFiles = walk(distDir, '.css');
 
-  // Pass one: collect every asset URL, so the base vote sees them all.
+  // Pass one: collect every asset URL.
   const refs = [];
   for (const file of htmlFiles) {
     const html = readFileSync(file, 'utf8');
@@ -183,25 +155,12 @@ export function checkAssets(distDir = defaultDist) {
     }
   }
 
-  const base = inferBase(
-    refs.map((ref) => stripSuffix(ref.url)).filter((url) => url.startsWith('/')),
-  );
-
   // Pass two: resolve each against dist/.
   for (const ref of refs) {
     const pathPart = stripSuffix(ref.url);
     let resolved;
     if (pathPart.startsWith('/')) {
-      if (base !== '' && pathPart !== base && !pathPart.startsWith(`${base}/`)) {
-        failures.push({
-          ...ref,
-          resolved: join(distDir, pathPart.slice(1)),
-          note: `outside the site base '${base}'`,
-        });
-        continue;
-      }
-      const inner = base !== '' ? pathPart.slice(base.length + 1) : pathPart.slice(1);
-      resolved = join(distDir, inner);
+      resolved = join(distDir, pathPart.slice(1));
     } else {
       resolved = resolve(ref.dir, pathPart);
       const inside =
@@ -221,7 +180,7 @@ export function checkAssets(distDir = defaultDist) {
     }
   }
 
-  return { checked: checked.length, missing: failures, base };
+  return { checked: checked.length, missing: failures };
 }
 
 const cliDist = (() => {
@@ -232,7 +191,7 @@ const cliDist = (() => {
 
 // Imported by test-check-assets.mjs: only run the CLI on a direct run.
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { checked, missing, base } = checkAssets(cliDist);
+  const { checked, missing } = checkAssets(cliDist);
   if (missing.length > 0) {
     console.error('check-assets: FAIL');
     for (const { file, url, resolved, note } of missing) {
@@ -244,6 +203,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
   console.log(
-    `check-assets: ok (${checked} asset references resolve under base '${base || '/'}')`,
+    `check-assets: ok (${checked} asset references resolve)`,
   );
 }

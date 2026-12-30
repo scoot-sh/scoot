@@ -334,14 +334,14 @@ set's `run.json` records only the commit the apps show). It must be on
 
 | File | What |
 | --- | --- |
-| `site/public/tour/tour.webm` | VP9, 1280x720, no audio: what browsers pick first |
-| `site/public/tour/tour.mp4` | H.264, 1280x720, no audio, faststart: the fallback |
-| `site/public/tour/tour-poster.webp` | the frame at `--poster-at` (default 9.5 s: Helix, btop and a notification) |
-| `site/public/tour/tour.json` | provenance: `--built-from`, the commit the apps show, the look, the binaries |
+| `site/static/tour/tour.webm` | VP9, 1280x720, no audio: what browsers pick first |
+| `site/static/tour/tour.mp4` | H.264, 1280x720, no audio, faststart: the fallback |
+| `site/static/tour/tour-poster.webp` | the frame at `--poster-at` (default 9.5 s: Helix, btop and a notification) |
+| `site/static/tour/tour.json` | provenance: `--built-from`, the commit the apps show, the look, the binaries |
 | `docs/assets/tour-poster.webp` | the same frame under a play badge, for the README |
 
 It also points the commit link in both captions (the tour's figcaption in
-`site/src/content/docs/index.md`, the line under the README poster) at
+`site/content/pages/index.md`, the line under the README poster) at
 `--built-from`. Commit the lot together.
 
 It refuses, and writes nothing, when the set has no `clips/tour.mp4` or

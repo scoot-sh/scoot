@@ -803,7 +803,7 @@ jobs:
             echo "--- $image ---"
             docker run --rm \
               -v "$RUNNER_TEMP/verify:/dl/$VERIFY_TAG:ro" -v "$GITHUB_WORKSPACE/released:/raw/$VERIFY_TAG:ro" \
-              -v "$RUNNER_TEMP/releases.json:/releases.json:ro" -v "$GITHUB_WORKSPACE/site/public/install.sh:/install.sh:ro" \
+              -v "$RUNNER_TEMP/releases.json:/releases.json:ro" -v "$GITHUB_WORKSPACE/site/static/install.sh:/install.sh:ro" \
               -e SCOOT_INSTALL_RELEASES_URL=file:///releases.json -e SCOOT_INSTALL_DOWNLOAD_URL=file:///dl \
               -e SCOOT_INSTALL_RAW_URL=file:///raw -e VERIFY_VERSION -e flags="$flags" -e bins="$bins" \
               "$image" bash -euo pipefail -c '

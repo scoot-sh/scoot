@@ -1,0 +1,14 @@
+<header class="site-header">
+  <div class="container header-inner">
+    {# The cat's face in a black circle, from the project logo (docs/assets/logo.png). #}
+    <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}><img src="/images/cat-head.png" width="64" height="64" alt=""><span>{{ site.title }}</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li>{% if page.url != "/search/" %}<button type="button" class="search-open" popovertarget="search-panel">Search</button>{% endif %}<a href="/search/">Search</a></li>
+        <li><a href="https://github.com/scoot-sh/scoot">GitHub</a></li>
+        {# Without a script the page follows the system's theme, so the picker stays away. #}
+        <li hidden><label class="theme-label" for="theme">Theme</label><select id="theme"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select></li>
+      </ul>
+    </nav>
+  </div>
+</header>

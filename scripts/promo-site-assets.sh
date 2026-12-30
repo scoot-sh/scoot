@@ -9,10 +9,10 @@
 # wallpaper). COMMIT is the commit the binaries were built from; it must be
 # a commit in this repo. The script writes:
 #
-#   site/public/tour/tour.webm         VP9, 1280x720, no audio
-#   site/public/tour/tour.mp4          H.264, 1280x720, no audio, faststart
-#   site/public/tour/tour-poster.webp  the frame at --poster-at (default 9.5 s)
-#   site/public/tour/tour.json         provenance: COMMIT, the set's run.json
+#   site/static/tour/tour.webm         VP9, 1280x720, no audio
+#   site/static/tour/tour.mp4          H.264, 1280x720, no audio, faststart
+#   site/static/tour/tour-poster.webp  the frame at --poster-at (default 9.5 s)
+#   site/static/tour/tour.json         provenance: COMMIT, the set's run.json
 #   docs/assets/tour-poster.webp       the same frame with a play badge
 #
 # and points the commit link in the site homepage's (HTML) and the README's
@@ -34,7 +34,7 @@ REPO=${PROMO_SITE_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
 MAX_VIDEO=${PROMO_SITE_MAX_VIDEO_BYTES:-3000000}
 MAX_POSTER=250000
 WIDTH=1280 HEIGHT=720
-INDEX=site/src/content/docs/index.md
+INDEX=site/content/pages/index.md
 README=README.md
 # The caption's commit link, as Markdown (README) or as HTML (the homepage).
 # shellcheck disable=SC2016 # the backticks are Markdown, not expansions
@@ -137,7 +137,7 @@ short=${full:0:8}
 stage=$REPO/.promo-site-assets.stage
 rm -rf "$stage"
 trap 'rm -rf "$work" "$stage"' EXIT
-mkdir -p "$stage" "$REPO/site/public/tour" "$REPO/docs/assets"
+mkdir -p "$stage" "$REPO/site/static/tour" "$REPO/docs/assets"
 cp "$work"/tour.webm "$work"/tour.mp4 "$work"/tour-poster.webp "$work"/tour.json "$work"/readme-poster.webp "$stage/"
 for f in "$INDEX" "$README"; do
   sed -E -e "s#$MD_LINK#[\`$short\`](https://github.com/scoot-sh/scoot/commit/$full)#g" \
@@ -145,13 +145,13 @@ for f in "$INDEX" "$README"; do
     "$REPO/$f" >"$stage/caption-${f//\//_}"
 done
 for f in tour.webm tour.mp4 tour-poster.webp tour.json; do
-  mv -f "$stage/$f" "$REPO/site/public/tour/$f"
+  mv -f "$stage/$f" "$REPO/site/static/tour/$f"
 done
 mv -f "$stage/readme-poster.webp" "$REPO/docs/assets/tour-poster.webp"
 for f in "$INDEX" "$README"; do
   mv -f "$stage/caption-${f//\//_}" "$REPO/$f"
 done
-echo "promo-site-assets: the tour from $short is in site/public/tour/ and docs/assets/tour-poster.webp"
-for f in "$REPO"/site/public/tour/* "$REPO/docs/assets/tour-poster.webp"; do
+echo "promo-site-assets: the tour from $short is in site/static/tour/ and docs/assets/tour-poster.webp"
+for f in "$REPO"/site/static/tour/* "$REPO/docs/assets/tour-poster.webp"; do
   echo "  $(size "$f") ${f#"$REPO"/}"
 done

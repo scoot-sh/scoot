@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <h1>Search</h1>
+  <p class="lead">Find posts, pages, and documentation. Type a word or two, or pick from the list below.</p>
+</header>
+<form class="search-form" action="/search/" method="get" role="search">
+  <label for="search-input">Search this site</label>
+  <div class="search-row">
+    <input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off" enterkeyhint="search" autofocus>
+    <button class="button" type="submit">Search</button>
+  </div>
+</form>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}All {{ search_entries | length }} pages.{% else %}Nothing indexed yet.{% endif %}</p>
+<ul id="search-results" class="search-results" data-item="post-card search-result" data-title="post-card-title" data-tag="tag" data-text="post-card-excerpt">
+  {% if search_entries | length > 200 %}{% for entry in search_entries %}<li><a href="{{ entry.url }}">{{ entry.title }}</a></li>{% endfor %}{% else %}
+  {% for entry in search_entries %}
+  <li class="post-card search-result">
+    <a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
+    <span class="tag">{{ entry.kind | default("page") }}</span>
+    {% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
+    {% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
+  </li>
+  {% else %}
+  <li class="empty">Nothing indexed yet.</li>
+  {% endfor %}
+  {% endif %}
+</ul>
+<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<script>{{ search_script | safe }}</script>
+{% endblock %}

@@ -98,7 +98,7 @@ class Check(unittest.TestCase):
             "flake.nix": "nix",
             "flake.lock": "nix",
             ".github/workflows/ci.yml": "ci",
-            "site/src/content/docs/index.mdx": "docs",
+            "site/content/pages/index.md": "docs",
             "docs/versioning.md": "docs",
             ".claude/agents/scoot-reviewer.md": "claude",
         }

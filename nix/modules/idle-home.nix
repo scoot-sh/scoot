@@ -2,7 +2,7 @@
 # unit, the audio inhibitor, and the swaylock config behind the lock
 # event. The option shapes live in `./desktop.nix` (shared with the NixOS
 # side); the `package`/`command` defaults live here because only this side
-# has `pkgs`. See site/src/content/docs/desktop/idle-lock.md ("Idle and lock").
+# has `pkgs`. See site/content/docs/desktop/idle-lock.md ("Idle and lock").
 #
 # The NixOS system config, when this runs as home-manager inside NixOS:
 # read off `args` (home-manager passes it as a special arg) or
@@ -335,7 +335,7 @@ let
   # to wipe with (the refusal for a null beside `enable` is the
   # clipboard child's own assertion); without the idle policy there is
   # no lock event to ride, so a standalone clipboard documents `wipe`
-  # as manual instead (see site/src/content/docs/desktop/clipboard.md).
+  # as manual instead (see site/content/docs/desktop/clipboard.md).
   clip = cfg.desktop.clipboard;
   clipWipeReady = clip.enable && clip.managerPackage != null;
   clipWipe = lib.optionalString clipWipeReady (
@@ -359,7 +359,7 @@ let
   # swayidle parses each config line with wordexp (shell quoting), and
   # each command must be ONE quoted word: `sh -c` runs it, and the `"*"`
   # stays quoted so the shell never globs it into filenames (the same
-  # reason the hand recipe in site/src/content/docs/scoot/configure.md#screens-off backslashes its
+  # reason the hand recipe in site/content/docs/scoot/configure.md#screens-off backslashes its
   # star). A 0 timeout omits its line (that step is off).
   swayidleConfig = pkgs.writeText "swayidle-config" (
     lib.concatStringsSep "\n" (
@@ -415,7 +415,7 @@ in
         The backlight tool the dim step runs (`-s set <level>%`, `-r`
         to restore). Needs the session's seat rights (logind grants the
         active login backlight access; over ssh, or with no seat, the
-        step logs EPERM and does nothing) -- see site/src/content/docs/desktop/idle-lock.md.
+        step logs EPERM and does nothing) -- see site/content/docs/desktop/idle-lock.md.
         Linux-only: null off Linux.
       '';
     };

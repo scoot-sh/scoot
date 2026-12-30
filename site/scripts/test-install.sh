@@ -1,16 +1,16 @@
 #!/bin/sh
-# Installer gate: runs public/install.sh against a fake release tree
+# Installer gate: runs static/install.sh against a fake release tree
 # (file:// URLs, stub binaries, stub session files), so the script's
 # paths, checksum refusal, no-tag failure, up-to-date rerun, --check,
 # --force, look handling (a refused apply migrates nothing, symlinks are
 # skipped, the swap is atomic, pre-looks releases degrade with one
 # note), uninstall and missing-library/font report are proved without
 # the network. shellcheck runs first when it is on PATH
-# (CI provides it). `pnpm test-install`; CI's docs-site job.
+# (CI provides it). CI's docs-site job.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-installer=$here/../public/install.sh
+installer=$here/../static/install.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/scoot-install-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 

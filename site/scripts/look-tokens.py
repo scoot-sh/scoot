@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The docs site's colors, radii and spacing, generated from scoot's looks.
 
-Writes site/src/styles/look-tokens.css from three files:
+Writes site/static/look-tokens.css from three files:
 
 - looks/afterglow/look.toml, the default look: the site's dark theme;
 - looks/linen/look.toml, the light flagship: the site's light theme;
@@ -9,8 +9,8 @@ Writes site/src/styles/look-tokens.css from three files:
   surface shares (the lab's lab/src/tokens/surface.ts is its twin).
 
 Each theme carries the look's thirteen palette roles as `--scoot-<role>`,
-its window radius, its fonts, and Starlight's `--sl-color-*` variables
-derived from them, so custom.css holds no color of its own. A derived text
+its window radius, its fonts, and the `--site-color-*` variables
+derived from them, so site.css holds no color of its own. A derived text
 color that reads under 4.5:1 (WCAG AA) on a ground it sits on (the page,
 a surface, inline code, an aside, badge or card tint, the accent's tint)
 is a refusal: fix the look or the derivation, not the site.
@@ -25,10 +25,11 @@ Any refusal exits 1 and writes nothing.
 """
 import re
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
-OUT = "site/src/styles/look-tokens.css"
+OUT = "site/static/look-tokens.css"
 SURFACE = "blood/scootui/draw/measure.blood"
 # (theme, look, the polarity it must have). The lab's flagships
 # (lab/src/tokens/presets.ts FLAGSHIPS), afterglow first: the default look.
@@ -126,38 +127,29 @@ def load_surface(root):
     return out
 
 
-def starlight(look, dark):
-    """Starlight's color variables from a look's palette and terminal hues."""
+def derived(look, dark):
+    """The site's further colors, from a look's palette and terminal hues."""
     p = {r: look["palette"][r].lower() for r in ROLES}
     term = [c.lower() for c in look["terminal"]["colors"]]
     bg, fg, dim = p["background"], p["foreground"], p["dim"]
     v = {
-        "--sl-color-white": fg,
-        "--sl-color-gray-1": mix(fg, bg, 0.08),
-        "--sl-color-gray-2": mix(fg, bg, 0.16),
+        "--site-color-white": fg,
+        "--site-color-gray-2": mix(fg, bg, 0.16),
         # Secondary text: the look's dim, nudged toward the ink so it
         # still reads at AA on the aside, badge and card tints below.
-        "--sl-color-gray-3": mix(dim, fg, 0.2),
-        "--sl-color-gray-4": mix(dim, bg, 0.4),
-        "--sl-color-gray-5": p["border"],
-        "--sl-color-gray-6": p["surface"],
-        "--sl-color-gray-7": p["surface"],
-        "--sl-color-black": bg,
-        "--sl-color-accent-low": mix(bg, p["accent"], 0.18),
-        "--sl-color-accent": p["accent"],
-        "--sl-color-accent-high": p["hover"],
-        "--sl-color-text": "var(--sl-color-gray-2)",
-        "--sl-color-text-accent": p["accent"],
-        "--sl-color-text-invert": p["accent-fg"],
-        "--sl-color-bg": bg,
-        "--sl-color-bg-nav": bg,
-        "--sl-color-bg-sidebar": bg,
-        "--sl-color-bg-inline-code": p["selection"],
-        "--sl-color-bg-accent": p["accent"],
-        "--sl-color-hairline-light": p["border"],
-        "--sl-color-hairline": p["border"],
-        "--sl-color-hairline-shade": bg if dark else p["border"],
-        "--sl-color-backdrop-overlay": "rgb(%d %d %d / 0.66)" % rgb(bg),
+        "--site-color-gray-3": mix(dim, fg, 0.2),
+        "--site-color-gray-4": mix(dim, bg, 0.4),
+        "--site-color-gray-5": p["border"],
+        "--site-color-gray-6": p["surface"],
+        "--site-color-black": bg,
+        "--site-color-accent-low": mix(bg, p["accent"], 0.18),
+        "--site-color-accent": p["accent"],
+        "--site-color-accent-high": p["hover"],
+        "--site-color-text-accent": p["accent"],
+        "--site-color-text-invert": p["accent-fg"],
+        "--site-color-bg-nav": bg,
+        "--site-color-bg-inline-code": p["selection"],
+        "--site-color-bg-accent": p["accent"],
     }
     # The aside and badge hues: the look's own terminal hues (the bright
     # half on a dark ground, the regular half on paper), urgent for danger.
@@ -172,9 +164,9 @@ def starlight(look, dark):
     for name, hue in hues.items():
         low = mix(bg, hue, 0.16)
         high = hue if dark else mix(hue, fg, 0.3)
-        v[f"--sl-color-{name}-low"] = low
-        v[f"--sl-color-{name}"] = hue
-        v[f"--sl-color-{name}-high"] = high
+        v[f"--site-color-{name}-low"] = low
+        v[f"--site-color-{name}"] = hue
+        v[f"--site-color-{name}-high"] = high
     return v
 
 
@@ -183,15 +175,17 @@ TINTS = ("orange", "green", "blue", "purple", "red")
 # on every ground they sit on (asides, badges and cards sit on the -low
 # tints), the primary button, and each aside's title.
 TEXT_ON = (
-    (("--sl-color-white", "--sl-color-gray-2", "--sl-color-gray-3", "--sl-color-text-accent"),
-     ("--sl-color-black", "--sl-color-gray-6", "--sl-color-bg-nav")),
-    (("--sl-color-white", "--sl-color-gray-2", "--sl-color-text-accent"),
-     ("--sl-color-bg-inline-code",)),
-    (("--sl-color-accent-high",), ("--sl-color-black",)),
-    (("--sl-color-text-invert",), ("--sl-color-bg-accent",)),
-    (("--sl-color-white", "--sl-color-gray-2", "--sl-color-gray-3", "--sl-color-text-accent"),
-     ("--sl-color-accent-low", *(f"--sl-color-{h}-low" for h in TINTS))),
-) + tuple(((f"--sl-color-{h}-high",), (f"--sl-color-{h}-low",)) for h in TINTS)
+    (("--site-color-white", "--site-color-gray-2", "--site-color-gray-3", "--site-color-text-accent"),
+     ("--site-color-black", "--site-color-gray-6", "--site-color-bg-nav")),
+    (("--site-color-white", "--site-color-gray-2", "--site-color-text-accent"),
+     ("--site-color-bg-inline-code",)),
+    (("--site-color-accent-high",), ("--site-color-black",)),
+    # Code, on its frame.
+    (tuple(f"--site-color-{h}-high" for h in TINTS), ("--site-color-gray-6",)),
+    (("--site-color-text-invert",), ("--site-color-bg-accent",)),
+    (("--site-color-white", "--site-color-gray-2", "--site-color-gray-3", "--site-color-text-accent"),
+     ("--site-color-accent-low", *(f"--site-color-{h}-low" for h in TINTS))),
+) + tuple(((f"--site-color-{h}-high",), (f"--site-color-{h}-low",)) for h in TINTS)
 
 
 def check_contrast(theme, name, v):
@@ -229,23 +223,26 @@ def render(root):
         f" * ({SURFACE}), then rerun the script. CI fails when this\n"
         " * file is stale.\n"
         " *\n"
-        " * The dark theme is afterglow, the light theme linen. Unlayered, so these\n"
-        " * beat Starlight's `@layer starlight.base` defaults. */\n",
+        " * The dark theme is afterglow, the light theme linen: the visitor's system\n"
+        " * says which, until they pick one (`data-theme`). */\n",
         block(":root", surface),
     ]
     selectors = {
-        "dark": ":root, :root[data-theme='dark'], ::backdrop",
-        "light": ":root[data-theme='light'], [data-theme='light'] ::backdrop",
+        "dark": ":root, :root[data-theme='dark']",
+        "light": ":root[data-theme='light']",
     }
     for theme, name, look in looks:
         decls = {f"--scoot-{r}": look["palette"][r].lower() for r in ROLES}
         decls["--scoot-radius-window"] = f"{look['shape']['radius']}px"
         decls.update(font_vars(look))
-        sl = starlight(look, theme == "dark")
+        sl = derived(look, theme == "dark")
         check_contrast(theme, name, sl)
         decls.update(sl)
         parts.append(f"\n/* {theme}: {look.get('title', name)} (looks/{name}/look.toml) */\n")
         parts.append(block(selectors[theme], decls))
+        if theme == "light":
+            auto = block(":root:not([data-theme='dark'])", decls)
+            parts.append("@media (prefers-color-scheme: light) {\n" + textwrap.indent(auto, "  ") + "}\n")
     return "".join(parts)
 
 

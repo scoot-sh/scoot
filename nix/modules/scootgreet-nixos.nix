@@ -8,7 +8,7 @@
 # Nothing here runs unless `enable` is set, which the scoot profile's
 # `programs.scoot.greeter.enable` does. The scripts come from the
 # crate's templates through ../lib/scootgreet-scripts.nix.
-# See site/src/content/docs/scootgreet/screen.md#on-nixos.
+# See site/content/docs/scootgreet/screen.md#on-nixos.
 {
   config,
   lib,

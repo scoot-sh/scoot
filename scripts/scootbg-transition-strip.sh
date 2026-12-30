@@ -7,7 +7,7 @@
 # Usage (on a Linux box with a built tree):
 #   scripts/scootbg-transition-strip.sh [out.png]
 #
-# Defaults to site/src/assets/scootbg-transition-strip.png. Needs the
+# Defaults to site/static/images/scootbg-transition-strip.png. Needs the
 # release or debug `scoot` and `scootbg` beside each other: set SCOOT_BIN
 # and SCOOTBG_BIN, or pass a target dir with both in it. Nothing here
 # touches your session: its own XDG_RUNTIME_DIR, HOME and scoot config.
@@ -22,7 +22,7 @@
 # the center (`--position 0.5,0.5`).
 set -eu
 
-OUT="${1:-site/src/assets/scootbg-transition-strip.png}"
+OUT="${1:-site/static/images/scootbg-transition-strip.png}"
 SCOOT_BIN="${SCOOT_BIN:-result/bin/scoot}"
 SCOOTBG_BIN="${SCOOTBG_BIN:-result/bin/scootbg}"
 PYTHON3="${PYTHON3:-python3}"

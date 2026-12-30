@@ -291,7 +291,7 @@ let
     ./modules/apps-bluetooth-pick.sh
   ];
   # scootlaunch's supported set for these call sites (see
-  # site/src/content/docs/scootlaunch/cli.md: the dmenu table, the run
+  # site/content/docs/scootlaunch/cli.md: the dmenu table, the run
   # flag, the layer flag, and the seven per-invocation color flags).
   supportedMenuFlags = [
     "dmenu"

@@ -95,10 +95,10 @@ class PromoSiteAssets(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.repo = self.tmp / "repo"
-        (self.repo / "site/src/content/docs").mkdir(parents=True)
+        (self.repo / "site/content/pages").mkdir(parents=True)
         (self.repo / "docs/assets").mkdir(parents=True)
-        (self.repo / "site/public").mkdir(parents=True)
-        self.index = self.repo / "site/src/content/docs/index.md"
+        (self.repo / "site/static").mkdir(parents=True)
+        self.index = self.repo / "site/content/pages/index.md"
         self.readme = self.repo / "README.md"
         self.index.write_text("---\nhero:\n  " + HTML_CAPTION + "---\n")
         self.readme.write_text("# scoot\n\n" + CAPTION)
@@ -147,7 +147,7 @@ class PromoSiteAssets(unittest.TestCase):
     def test_a_good_set_writes_a_silent_1280_wide_webm_and_mp4_with_a_poster(self):
         result = self.run_script(*self.good_args())
         self.assertEqual(result.returncode, 0, result.stderr)
-        tour = self.repo / "site/public/tour"
+        tour = self.repo / "site/static/tour"
         for name in SITE_TOUR:
             self.assertTrue((tour / name).is_file(), name)
         webm, mp4 = probe(tour / "tour.webm"), probe(tour / "tour.mp4")
@@ -168,7 +168,7 @@ class PromoSiteAssets(unittest.TestCase):
     def test_a_good_set_records_the_commit_in_the_manifest_and_both_captions(self):
         result = self.run_script(*self.good_args(self.commit[:10]))
         self.assertEqual(result.returncode, 0, result.stderr)
-        manifest = json.loads((self.repo / "site/public/tour/tour.json").read_text())
+        manifest = json.loads((self.repo / "site/static/tour/tour.json").read_text())
         self.assertEqual(manifest["built_from"], self.commit)
         self.assertEqual(manifest["shown_commit"], "70b54f617791f000e7e6d061a812eabc436ba407")
         self.assertEqual(manifest["look"], "afterglow")
@@ -266,9 +266,9 @@ class CommittedTour(unittest.TestCase):
     """The assets committed from the script: what the site and README show."""
 
     def test_the_captions_name_the_commit_the_manifest_records(self):
-        manifest = json.loads((REPO / "site/public/tour/tour.json").read_text())
+        manifest = json.loads((REPO / "site/static/tour/tour.json").read_text())
         sha = manifest["built_from"]
-        for path in (REPO / "README.md", REPO / "site/src/content/docs/index.md"):
+        for path in (REPO / "README.md", REPO / "site/content/pages/index.md"):
             self.assertIn((sha[:8], sha), commit_links(path.read_text()), path.name)
 
     def test_the_readme_poster_links_to_the_tour_with_the_wallpaper_credit_beside_it(self):
@@ -287,7 +287,7 @@ class CommittedTour(unittest.TestCase):
     @need_ffmpeg
     def test_the_committed_videos_are_silent_and_1280_wide(self):
         for name in ("tour.webm", "tour.mp4"):
-            info = probe(REPO / "site/public/tour" / name)
+            info = probe(REPO / "site/static/tour" / name)
             self.assertEqual([s["codec_type"] for s in info["streams"]], ["video"], name)
             self.assertEqual(info["streams"][0]["width"], 1280, name)
 

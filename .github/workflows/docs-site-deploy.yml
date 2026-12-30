@@ -2,13 +2,12 @@
 #
 # Builds `nix build .#docs-site` and publishes the static tree to GitHub
 # Pages (Pages source: GitHub Actions; live at
-# https://www.scoot.sh/ with `DEPLOY_TARGET = 'www'`
-# in site/astro.config.mjs). The `scoot.sh` move is a one-line change to
-# that same value plus the DNS/API steps in site/README.md ("Moving to
-# scoot.sh").
+# https://www.scoot.sh/, the `base_url` in site/site.yaml). The `scoot.sh`
+# move is a one-line change to that value plus the DNS/API steps in
+# site/README.md ("Moving to scoot.sh").
 #
 # `push.paths` names every source file the build reads: `../site`
-# (nix/docs-site.nix) and the design lab it serves at /lab/
+# (nix/docs-site.nix), the generator (nix/redpen.nix) and the design lab it serves at /lab/
 # (nix/design-lab.nix's fileset): lab/
 # (not its Markdown), the shipped looks, scootbar's built-in bar and the five
 # example-desktop files per look under docs/examples/ (keep those in step
@@ -25,6 +24,7 @@ on:
     paths:
       - 'site/**'
       - 'nix/docs-site.nix'
+      - 'nix/redpen.nix'
       - 'lab/**'
       - '!lab/**/*.md'
       - 'looks/**'

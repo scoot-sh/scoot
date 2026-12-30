@@ -1,16 +1,14 @@
 #!/bin/sh
-# Recompute the `pnpmDeps` hashes pinned in nix/docs-site.nix (site/) and
-# nix/design-lab.nix (lab/).
+# Recompute the `pnpmDeps` hash pinned in nix/design-lab.nix (lab/).
 #
 #     scripts/update-pnpm-deps-hash
 #
-# Run it after site/pnpm-lock.yaml or lab/pnpm-lock.yaml changes (a
-# dependabot PR, a manual `pnpm update`) and commit the one-line change to
-# the .nix file it names. CI's docs-site job fails with "hash mismatch" until
-# both pins match their locks.
+# Run it after lab/pnpm-lock.yaml changes (a dependabot PR, a manual
+# `pnpm update`) and commit the one-line change to the .nix file it names.
+# CI's docs-site job fails with "hash mismatch" until the pin matches its lock.
 #
-# For each pin it blanks the hash, builds only the vendored dependencies
-# (`.#docs-site.pnpmDeps`, `.#docs-site.lab.pnpmDeps`, not the site), reads
+# It blanks the hash, builds only the vendored dependencies
+# (`.#docs-site.lab.pnpmDeps`, not the lab), reads
 # the `got: sha256-...` value Nix prints, and writes it back. On the line
 # above it, it writes `# pnpm-lock sha256: <sha256 of the lockfile>`, the
 # record scripts/check-repo-rules compares with the lockfile so a stale pin
@@ -119,5 +117,4 @@ update() {
     fi
 }
 
-update nix/docs-site.nix docs-site.pnpmDeps site/pnpm-lock.yaml
 update nix/design-lab.nix docs-site.lab.pnpmDeps lab/pnpm-lock.yaml

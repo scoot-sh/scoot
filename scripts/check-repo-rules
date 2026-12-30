@@ -18,9 +18,9 @@
 - No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
   text file: write a generic one such as /home/user. A few files name the
   author on purpose and are exempt.
-- Each pnpmDeps hash pin (nix/docs-site.nix, nix/design-lab.nix) has a
+- The pnpmDeps hash pin (nix/design-lab.nix) has a
   `# pnpm-lock sha256: <sha>` record directly above it that matches its
-  lockfile (site/ or lab/pnpm-lock.yaml), so a lockfile changed without a
+  lockfile (lab/pnpm-lock.yaml), so a lockfile changed without a
   re-pin fails here, not after the long Docs site Nix build.
 - Nothing that runs under pipefail pipes into an early-exit grep (`-q`,
   `--quiet`, `-m`): a producer still writing when grep stops dies of
@@ -43,8 +43,9 @@
   exempt: Claude Code lists them to every session.
 - The paths, skills and agents that CLAUDE.md, .claude/,
   dev/README.md and dev/agent-pitfalls.md cite exist.
-- The docs site and the lab declare `platforms = [ "x86_64-linux" ];`: the
-  pnpm deps hash differs on aarch64 and Darwin.
+- The docs site and the lab it carries declare
+  `platforms = [ "x86_64-linux" ];`: the lab's pnpm deps hash differs on
+  aarch64 and Darwin.
 - A test in blood/ never makes up a name under /tmp from a clock or a process
   id: tests start in the same instant. It takes `std.r#test.TempDir`.
 - A protocol, picture, font or sound in blood/ lies in a folder that NOTICE
@@ -111,10 +112,7 @@ HOME_PATH_ALLOWED = frozenset(("LICENSE", "packaging/deb/deb-meta.py", "vm/autho
 
 # Each pnpmDeps pin, the lockfile it vendors, and the record of that
 # lockfile's sha256 that scripts/update-pnpm-deps-hash writes above the pin.
-PNPM_PINS = (
-    ("nix/docs-site.nix", "site/pnpm-lock.yaml"),
-    ("nix/design-lab.nix", "lab/pnpm-lock.yaml"),
-)
+PNPM_PINS = (("nix/design-lab.nix", "lab/pnpm-lock.yaml"),)
 PNPM_HASH_LINE = re.compile(r'^\s*hash = "[^"]*";$')
 PNPM_LOCK_RECORD = re.compile(r"^\s*# pnpm-lock sha256: ([0-9a-f]{64})$")
 RE_PIN = "run scripts/update-pnpm-deps-hash on x86_64 Linux and commit what it changes"
@@ -155,11 +153,11 @@ WINDOW_MANAGER = re.compile(r"window[ -]manager", re.IGNORECASE)
 RETIRED_BAKE = ("wallpapers.cjs", "verify-bakes", "manifest.cjs", "wallpaper.bake.json")
 RETIRED_BAKE_SCOPE = (
     "lab/README.md", "lab/LOOKS.md", "lab/src/", "lab/scripts/", "lab/tests/",
-    "site/src/content/", ".github/workflows/", "scripts/test_check_ci_filters.py",
+    "site/content/", ".github/workflows/", "scripts/test_check_ci_filters.py",
 )
 # The lab's own check that the bake's files are gone names them.
 RETIRED_BAKE_EXEMPT = "lab/tests/no-wallpaper-bake.test.ts"
-RETIRED_BAKE_SUFFIXES = (".md", ".mdx", ".ts", ".vue", ".cjs", ".mjs", ".js", ".json", ".yml",
+RETIRED_BAKE_SUFFIXES = (".md", ".ts", ".vue", ".cjs", ".mjs", ".js", ".json", ".yml",
                          ".yaml", ".py", ".toml", ".sh")
 WORDING_DOCS = ("README.md", "docs/cli-help.md")
 # What a program says of itself.
@@ -224,8 +222,8 @@ CITED_UNCHECKED = frozenset((
     ("dev/README.md", "scoot-design-lab-pnpm-deps"),
 ))
 
-# The pnpm deps hash differs off x86_64-linux (dev/README.md), so these build
-# only there.
+# The lab's pnpm deps hash differs off x86_64-linux (dev/README.md), so it and
+# the docs site, which carries it, build only there.
 X86_64_LINUX_ONLY = ("nix/docs-site.nix", "nix/design-lab.nix")
 PLATFORMS_LINE = re.compile(r"^\s*(?:meta\.)?platforms\s*=\s*(.*?)\s*$")
 X86_64_LINUX = '[ "x86_64-linux" ];'
@@ -739,7 +737,7 @@ def check_docs_platforms(root):
         for n, value in found:
             if value != X86_64_LINUX:
                 yield (
-                    f"{path}:{n}: declare `platforms = {X86_64_LINUX}`: the pnpm deps hash "
+                    f"{path}:{n}: declare `platforms = {X86_64_LINUX}`: the lab's pnpm deps hash "
                     "differs on aarch64 and Darwin"
                 )
 

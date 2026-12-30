@@ -319,7 +319,7 @@ pub const ROWS: [Row; 54] = [
         Offer the virtual-pointer and virtual-keyboard globals a remote-control
         tool like wayvnc needs to drive the session (off by default: any same-uid
         client could bind them and type and click as the user). Takes effect on
-        restart. See site/src/content/docs/scoot/remote-desktop.md.
+        restart. See site/content/docs/scoot/remote-desktop.md.
         """
     },
     Row {
@@ -331,7 +331,7 @@ pub const ROWS: [Row; 54] = [
         the virtual keyboard can also spawn programs through binds -- the
         same trust boundary as `enabled` above, so keep it off except for
         a webtop/VNC session the remote user owns). Takes effect on
-        restart. See site/src/content/docs/scoot/remote-desktop.md.
+        restart. See site/content/docs/scoot/remote-desktop.md.
         """
     },
     Row {
@@ -434,7 +434,7 @@ const HEAD: str = """
 
     The ring/background colors are the nearest "#rrggbb" to built-ins
     none of whose floats is exactly representable in 8 bits -- leave one
-    commented for the real default (see site/src/content/docs/scoot/configure.md#the-config-file, which these
+    commented for the real default (see site/content/docs/scoot/configure.md#the-config-file, which these
     comments summarize, not replace).
 
     Gap, column widths, the output scale, the ring/background/cursor

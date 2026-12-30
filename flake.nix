@@ -8,7 +8,7 @@
   # (.github/workflows/nix-build.yml) on every merge to main. A flake's
   # `nixConfig` is *not* silently trusted: Nix asks whether to accept it on
   # first use (unless `accept-flake-config` is set), and substituter
-  # settings from it apply only to trusted users -- see site/src/content/docs/start/binary-cache.md#use-it, which
+  # settings from it apply only to trusted users -- see site/content/docs/start/binary-cache.md#use-it, which
   # shows the explicit `nix.settings` / `nix.conf` form that needs no
   # prompt and works for untrusted users too.
   nixConfig = {
@@ -64,7 +64,7 @@
       # Each program is written in Blood and comes from nix/blood-apps.nix
       # (blood/PACKAGE.md). `scoot` is the whole compositor and the `scoot msg`
       # client; Linux builds append nixpkgs' Xwayland to its `PATH` (X11 apps
-      # under `--xwayland` -- see site/src/content/docs/scoot/xwayland.md). On
+      # under `--xwayland` -- see site/content/docs/scoot/xwayland.md). On
       # Darwin it is the client (`scoot msg` drives a compositor running
       # elsewhere, e.g. in a VM), and `scoot --headless` there exits with a
       # message saying exactly that.
@@ -83,11 +83,11 @@
         // blood
         // pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") blood
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # The docs site (site/, nix/docs-site.nix): Astro Starlight over
-          # pnpm, built offline with hash-pinned dependencies. x86_64-linux
-          # only: the pnpm deps hashes are that system's, and fetchPnpmDeps
-          # vendors a different tree on aarch64 and Darwin, so the package
-          # declares that one platform and is not offered elsewhere.
+          # The docs site (site/, nix/docs-site.nix): Markdown built by
+          # redpen (nix/redpen.nix). x86_64-linux only: the lab's pnpm deps
+          # hash is that system's, and fetchPnpmDeps vendors a different tree
+          # on aarch64 and Darwin, so the package declares that one platform
+          # and is not offered elsewhere.
           # It serves the design lab (lab/, nix/design-lab.nix, its own
           # derivation) at /lab/; `.#docs-site.lab` builds the lab alone.
           # It declares the Unsplash License of the evergreen screenshots
@@ -108,6 +108,7 @@
             in
             docsPkgs.callPackage ./nix/docs-site.nix {
               design-lab = docsPkgs.callPackage ./nix/design-lab.nix { };
+              redpen = docsPkgs.callPackage ./nix/redpen.nix { };
             };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
@@ -289,7 +290,7 @@
       # flake's own builds (the same per-system defaults as `packages`)
       # are injected here, whether or not the overlay is applied, and an
       # explicit setting still wins -- except on Darwin on the HM side
-      # (see below). See site/src/content/docs/desktop/index.md.
+      # (see below). See site/content/docs/desktop/index.md.
       homeModules =
         let
           hmWrapper =
@@ -337,7 +338,7 @@
               # The flake's own `scoot` build: on Darwin that package is
               # client-only (`scoot msg` drives a remote session), so the
               # default is honest there too. The macOS use in
-              # site/src/content/docs/start/install.md is config management
+              # site/content/docs/start/install.md is config management
               # (the config edited here deploys to a Linux box), which a
               # files-only setup also serves -- but the default now installs
               # the client rather than nothing.

@@ -1,7 +1,7 @@
 # The part of `programs.scootbar` that home-manager and NixOS share: the
 # options, the rendered `bar.toml` and the package. `scootbar-home.nix`
 # and `scootbar-nixos.nix` import it and add what only their side has (where the file goes, the
-# systemd user unit). Written for Written for site/src/content/docs/scootbar/index.md, "The status bar: scootbar".
+# systemd user unit). Written for Written for site/content/docs/scootbar/index.md, "The status bar: scootbar".
 #
 # The precedence of a `settings` value, highest first:
 #
@@ -175,7 +175,7 @@ in
     };
 
     # Free-form: a new option never needs a module change first, and the
-    # file's schema is site/src/content/docs/scootbar/cli.md's, checked by the bar itself
+    # file's schema is site/content/docs/scootbar/cli.md's, checked by the bar itself
     # (an unknown key is a loud error naming it, and the check in this
     # flake runs the real binary over the rendered file).
     settings = lib.mkOption {
@@ -193,9 +193,9 @@ in
       };
       description = ''
         The contents of `bar.toml`, rendered as TOML. The options are
-        listed in site/src/content/docs/scootbar/cli.md ("The config file").
+        listed in site/content/docs/scootbar/cli.md ("The config file").
         Any file here replaces the bar's built-in default layout whole
-        (site/src/content/docs/scootbar/configure.md, "The built-in
+        (site/content/docs/scootbar/configure.md, "The built-in
         default"): a standalone bar with no `left`/`center`/`right` set
         shows only the clock. With `programs.scoot.desktop` managing the
         bar, the profile supplies the bar's built-in `left`/`right`
@@ -421,7 +421,7 @@ in
     # leaf a priority below the user's: a value set in `settings` wins
     # per key. Placement stays yours (the module is defined, not placed
     # -- add `"notifications"` to a list to show it; see
-    # site/src/content/docs/scootbar/theming.md). Like the other profile
+    # site/content/docs/scootbar/theming.md). Like the other profile
     # halves, a bar the user turned off stays unthemed too. The idle
     # icon stands while the text is empty (a quiet desktop keeps a
     # clickable indicator, not a hole); it is in DejaVu Sans, the bar's

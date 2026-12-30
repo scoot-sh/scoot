@@ -93,7 +93,7 @@ CASES = {
     "README.md": {"promo"},
     "docs/scootbar/README.md": set(),
     "dev/ci.md": set(),
-    "site/src/content/docs/scoot/index.mdx": {"docs_site"},
+    "site/content/docs/scoot/index.md": {"docs_site"},
     # what a check asks the finished programs about
     "site/cli-help/scootbar.txt": {"docs_site", "blood_ship"},
     "site/config-keys/look.toml.txt": {"docs_site", "blood_ship"},
@@ -408,9 +408,9 @@ class StrictGateTest(unittest.TestCase):
 class NixReadsTest(unittest.TestCase):
     def test_what_the_flake_s_nix_reads_needs_nix_check(self):
         at = "nix/planted.nix"
-        errors = new_errors(files={at: "  a = ../site/package.json;\n"})
-        self.assertTrue(any(f"site/package.json needs job nix-check ({at}" in e for e in errors), errors)
-        self.assertEqual(new_errors(files={at: "  # ../site/package.json\n  b = 1; # ../site\n"}), [])
+        errors = new_errors(files={at: "  a = ../site/site.yaml;\n"})
+        self.assertTrue(any(f"site/site.yaml needs job nix-check ({at}" in e for e in errors), errors)
+        self.assertEqual(new_errors(files={at: "  # ../site/site.yaml\n  b = 1; # ../site\n"}), [])
 
     def test_a_folder_it_reads_probes_every_file_under_it(self):
         probes = cf.expand(ROOT, Path("looks"))
@@ -532,7 +532,7 @@ class ClassifyStepTest(unittest.TestCase):
                     self.assertRegex(step, r"(?m)^        if: \$\{\{ !cancelled\(\)( && \(.*\))? \}\}$")
 
     def test_bloodtest_is_asked_on_a_pull_request_and_by_hand_for_blood(self):
-        program, page = self.new("blood/scoot/main.blood"), self.new("site/src/content/docs/planted.md")
+        program, page = self.new("blood/scoot/main.blood"), self.new("site/content/docs/planted.md")
         run = lambda *a, **k: "blood_audit" in self.run_step(*a, paths_only=False, **k)
         self.assertTrue(run(program))
         self.assertTrue(run(program, "workflow_dispatch", only="blood"))
@@ -587,11 +587,11 @@ class ClassifyStepTest(unittest.TestCase):
         self.assertEqual(self.run_step(program), {"blood"})
         self.assertEqual(self.run_step(program, "merge_group"), self.QUEUE)
         self.assertEqual(self.run_step(self.new("nix/blood-distro.nix")), {"nix_flake", "blood_ship", "blood_distro"})
-        page = self.new("site/src/content/docs/planted.md")
+        page = self.new("site/content/docs/planted.md")
         self.assertEqual(self.run_step(page, "merge_group"), {"docs_site"})
 
     def test_every_night_runs_all_but_the_job_that_the_other_nightly_has(self):
-        for rel in ("site/src/content/docs/planted.md", "blood/scoot/main.blood", "a/path/nobody/knows"):
+        for rel in ("site/content/docs/planted.md", "blood/scoot/main.blood", "a/path/nobody/knows"):
             with self.subTest(rel=rel):
                 self.assertEqual(self.run_step(self.new(rel), "schedule"), EVERYTHING - {"blood_distro"})
 
@@ -743,7 +743,7 @@ class WorkflowJobsTest(unittest.TestCase):
         }.items():
             with self.subTest(what):
                 head = lambda t, line=line: self.edit_site_step(
-                    t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n", "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n" + line, 1))
+                    t.replace("  docs-site:\n    name: Docs site (redpen + llms.txt)\n", "  docs-site:\n    name: Docs site (redpen + llms.txt)\n" + line, 1))
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
 
     def test_a_new_job_runs_on_its_own_gate(self):
@@ -847,7 +847,7 @@ class WorkflowJobsTest(unittest.TestCase):
         # Only the outputs a job-level if: names are forced, so a step that
         # reads another output sees it unset. Here it would skip the step,
         # ci-ok would pass, and main would go red.
-        tests_step = "      - name: Site look tokens (fresh, AA, custom.css uses only tokens)\n"
+        tests_step = "      - name: Site look tokens (fresh, AA, site.css uses only tokens)\n"
         esc = chr(92) + "x6e"
         steps = {
             "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
@@ -876,16 +876,16 @@ class WorkflowJobsTest(unittest.TestCase):
             reads = self.BEFORE_SITE.replace(
                 "      - run: echo before\n",
                 "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n")
-            needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: changes\n",
-                                           "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
+            needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (redpen + llms.txt)\n    needs: changes\n",
+                                           "  docs-site:\n    name: Docs site (redpen + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
             base = lambda t: needs_it(self.plant(t, reads))
             self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
 
     def test_what_an_edited_job_needs_runs_too(self):
         # docs-site needs a job gated on session; GitHub skips docs-site if it skips
         # that, and ci-ok counts a skipped job as passing.
-        needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: changes\n",
-                                       "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
+        needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (redpen + llms.txt)\n    needs: changes\n",
+                                       "  docs-site:\n    name: Docs site (redpen + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
         base = lambda t: needs_it(self.plant(t, self.BEFORE_SITE))
         self.assertEqual(self.run_edit(self.edit_site_step, base=base), {"docs_site", "session"})
         # One it cannot force (an event test) runs everything.
@@ -1053,8 +1053,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
                                  check=True).stdout.split()
         hits = set()
         for f in tracked:
-            if (f.startswith(("nix/", ".github/", ".claude/", "docs/", "dev/", "site/src/content/"))
-                    or f.endswith((".md", ".mdx")) or f in ("flake.nix", "scripts/test_check_ci_filters.py")):
+            if (f.startswith(("nix/", ".github/", ".claude/", "docs/", "dev/", "site/content/"))
+                    or f.endswith(".md") or f in ("flake.nix", "scripts/test_check_ci_filters.py")):
                 continue
             try:
                 text = (ROOT / f).read_text()
@@ -1311,8 +1311,8 @@ class BloodReadsTest(unittest.TestCase):
         # that cannot be told.
         self.assertFalse(reads & {"packaging", "resources"}, reads)
         at = "nix/blood-planted.nix"
-        for text, want in (('  site = ../site;\n  a = "${site}/package.json";\n', "site/package.json"),
-                           ('  site = ../site;\n  a = "${site}/package.json" + site;\n', "site/astro.config.mjs")):
+        for text, want in (('  site = ../site;\n  a = "${site}/site.yaml";\n', "site/site.yaml"),
+                           ('  site = ../site;\n  a = "${site}/site.yaml" + site;\n', "site/README.md")):
             errors = new_errors(files={at: text})
             self.assertTrue(any(f"{want} needs blood_ship=true ({at}" in e for e in errors), errors)
         self.assertEqual(new_errors(files={at: "  # ../site\n"}), [])

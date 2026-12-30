@@ -166,7 +166,7 @@ export interface Leaf {
 }
 
 // Every themable leaf, in the order the reference page lists them
-// (site/src/content/docs/reference/look-format.md, schema.rs:75-325).
+// (site/content/docs/reference/look-format.md, schema.rs:75-325).
 export const LEAVES: Leaf[] = [
   { path: "name", group: "meta", kind: { type: "name" }, required: true, help: "[a-z0-9-]{1,32}, equals the look's directory" },
   { path: "title", group: "meta", kind: { type: "text", max: 64 }, required: true },

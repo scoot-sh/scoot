@@ -45,12 +45,12 @@ Package {
 """
 
 
-SITE_LOCK = "lockfileVersion: '9.0'\npackages:\n  astro@7.4.14: {}\n"
 LAB_LOCK = "lockfileVersion: '9.0'\npackages:\n  vite@8.0.0: {}\n"
 OLD_HASH = "sha256-k/ju9Gf6S2I2jWzuRUi5hbRpXQe+6hOab1mz/mGskgs="
 NEW_HASH = "sha256-iV3rC7sRag7tZWJKGCUH5NDAleVH2ww/46uyoEaHA44="
-# The pnpmDeps pins and the lockfiles they vendor.
-PINS = (("nix/docs-site.nix", "site/pnpm-lock.yaml"), ("nix/design-lab.nix", "lab/pnpm-lock.yaml"))
+# The pnpmDeps pin and the lockfile it vendors.
+PINS = (("nix/design-lab.nix", "lab/pnpm-lock.yaml"),)
+DOCS_SITE = '{\n  meta.platforms = [ "x86_64-linux" ];\n}\n'
 
 
 def sha256(text):
@@ -87,9 +87,8 @@ class Repo:
         self.write("devenv.nix", "{ ... }: {\n  # claude.code.enable = true would overwrite settings\n}\n")
         self.write(".github/workflows/ci.yml", CI)
         self.write("blood/scoot/paint.blood", "/// Paint the color.\nfn paint_color() {}\n")
-        self.write("site/pnpm-lock.yaml", SITE_LOCK)
         self.write("lab/pnpm-lock.yaml", LAB_LOCK)
-        self.write("nix/docs-site.nix", pin_file(sha256(SITE_LOCK)))
+        self.write("nix/docs-site.nix", DOCS_SITE)
         self.write("nix/design-lab.nix", pin_file(sha256(LAB_LOCK)))
         self.write("blood/scoot-core/package.blood", CORE_PACKAGE)
         self.write("blood/scoot-core/layout.blood", "/// Layout state: no Wayland, no I/O.\npub fn wide() -> i32 { 1 }\n")
@@ -181,8 +180,8 @@ class RepoRules(unittest.TestCase):
 
     def test_british_spelling_in_a_lockfile_is_allowed(self):
         locked = f"  '@img/{BRITISH}@1.1.0': {{}}\n"
-        self.repo.write("site/pnpm-lock.yaml", locked)
-        self.repo.write("nix/docs-site.nix", pin_file(sha256(locked)))
+        self.repo.write("lab/pnpm-lock.yaml", locked)
+        self.repo.write("nix/design-lab.nix", pin_file(sha256(locked)))
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_file_named_after_a_pr_fails(self):
@@ -347,34 +346,34 @@ class RepoRules(unittest.TestCase):
 
 
     def test_notice_crediting_a_docs_site_image_under_the_unsplash_license_fails(self):
-        self.repo.write("NOTICE", "Intro.\n\nThe lock screen (site/src/assets/lock.png) shows a photo\nunder the Unsplash License (https://unsplash.com/license).\n")
-        self.assert_fails("NOTICE: site/src/assets/lock.png")
+        self.repo.write("NOTICE", "Intro.\n\nThe lock screen (site/static/images/lock.png) shows a photo\nunder the Unsplash License (https://unsplash.com/license).\n")
+        self.assert_fails("NOTICE: site/static/images/lock.png")
 
     def test_notice_crediting_a_lab_image_under_the_unsplash_license_fails(self):
         self.repo.write("NOTICE", "lab/src/scene/clients/covers/record-x.webp: a photo\nfree to use under the Unsplash License.\n")
         self.assert_fails("NOTICE: lab/src/scene/clients/covers/record-x.webp")
 
     def test_notice_crediting_a_cc0_photo_from_unsplash_passes(self):
-        self.repo.write("NOTICE", "- looks/linen/wallpaper*.webp and site/src/assets/linen-preview.webp:\n  published on Unsplash in 2016 under CC0 1.0.\n")
+        self.repo.write("NOTICE", "- looks/linen/wallpaper*.webp and site/static/images/linen-preview.webp:\n  published on Unsplash in 2016 under CC0 1.0.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_notice_crediting_an_add_on_under_the_unsplash_license_passes(self):
-        self.repo.write("NOTICE", "addons/looks/evergreen/wallpaper.webp is under the Unsplash License.\n\nsite/src/assets/x.png is MIT.\n")
+        self.repo.write("NOTICE", "addons/looks/evergreen/wallpaper.webp is under the Unsplash License.\n\nsite/static/images/x.png is MIT.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_notice_crediting_site_screenshots_of_an_add_on_look_under_the_unsplash_license_passes(self):
         self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
-        self.repo.write("NOTICE", "Two screenshots show the evergreen add-on look (addons/looks/evergreen/):\nsite/public/looks/evergreen-480.webp and\nsite/src/assets/evergreen-preview.webp, under the Unsplash License.\n")
+        self.repo.write("NOTICE", "Two screenshots show the evergreen add-on look (addons/looks/evergreen/):\nsite/static/looks/evergreen-480.webp and\nsite/static/images/evergreen-preview.webp, under the Unsplash License.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_notice_screenshot_named_after_an_add_on_that_does_not_exist_fails(self):
-        self.repo.write("NOTICE", "site/src/assets/evergreen-preview.webp shows a photo (addons/looks/evergreen/)\nunder the Unsplash License.\n")
-        self.assert_fails("NOTICE: site/src/assets/evergreen-preview.webp")
+        self.repo.write("NOTICE", "site/static/images/evergreen-preview.webp shows a photo (addons/looks/evergreen/)\nunder the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/static/images/evergreen-preview.webp")
 
     def test_notice_paragraph_mixing_an_add_on_and_another_site_file_fails_for_the_other_file(self):
         self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
-        self.repo.write("NOTICE", "The evergreen add-on (addons/looks/evergreen/) and the lock screen\n(site/src/assets/idle-lock-screen.png, music-desk) show photos under the Unsplash License.\n")
-        self.assert_fails("NOTICE: site/src/assets/idle-lock-screen.png")
+        self.repo.write("NOTICE", "The evergreen add-on (addons/looks/evergreen/) and the lock screen\n(site/static/images/idle-lock-screen.png, music-desk) show photos under the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/static/images/idle-lock-screen.png")
 
     def test_notice_lab_file_beside_an_add_on_mention_fails(self):
         self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
@@ -388,24 +387,24 @@ class RepoRules(unittest.TestCase):
 
     def test_notice_negative_add_on_mention_does_not_exempt_a_site_file(self):
         self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
-        self.repo.write("NOTICE", "site/src/assets/moon.png shows moonrise under the Unsplash License; it is not in addons/looks/.\n")
-        self.assert_fails("NOTICE: site/src/assets/moon.png")
+        self.repo.write("NOTICE", "site/static/images/moon.png shows moonrise under the Unsplash License; it is not in addons/looks/.\n")
+        self.assert_fails("NOTICE: site/static/images/moon.png")
 
     def test_notice_unsplash_licence_spelled_with_a_c_fails(self):
-        self.repo.write("NOTICE", "site/src/assets/lock.png shows a photo under the Unsplash Licence.\n")
-        self.assert_fails("NOTICE: site/src/assets/lock.png")
+        self.repo.write("NOTICE", "site/static/images/lock.png shows a photo under the Unsplash Licence.\n")
+        self.assert_fails("NOTICE: site/static/images/lock.png")
 
     def test_notice_unsplash_license_hyphenated_fails(self):
-        self.repo.write("NOTICE", "site/src/assets/lock.png shows an Unsplash-License photo.\n")
-        self.assert_fails("NOTICE: site/src/assets/lock.png")
+        self.repo.write("NOTICE", "site/static/images/lock.png shows an Unsplash-License photo.\n")
+        self.assert_fails("NOTICE: site/static/images/lock.png")
 
     def test_notice_unsplash_license_named_only_by_its_url_fails(self):
-        self.repo.write("NOTICE", "site/src/assets/lock.png shows a photo (https://unsplash.com/license).\n")
-        self.assert_fails("NOTICE: site/src/assets/lock.png")
+        self.repo.write("NOTICE", "site/static/images/lock.png shows a photo (https://unsplash.com/license).\n")
+        self.assert_fails("NOTICE: site/static/images/lock.png")
 
     def test_notice_site_path_written_with_a_leading_dot_slash_fails(self):
-        self.repo.write("NOTICE", "./site/src/assets/lock.png shows a photo under the Unsplash License.\n")
-        self.assert_fails("NOTICE: site/src/assets/lock.png")
+        self.repo.write("NOTICE", "./site/static/images/lock.png shows a photo under the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/static/images/lock.png")
 
     def assert_passes(self):
         result = self.repo.check()
@@ -484,23 +483,18 @@ class PnpmPins(unittest.TestCase):
     def test_pins_whose_records_match_their_lockfiles_pass(self):
         self.assert_passes()
 
-    def test_a_site_lockfile_changed_without_a_re_pin_fails_naming_the_script(self):
-        self.repo.write("site/pnpm-lock.yaml", SITE_LOCK + "  astro@7.4.15: {}\n")
-        self.assert_fails_with("nix/docs-site.nix", "site/pnpm-lock.yaml", "scripts/update-pnpm-deps-hash")
-
     def test_a_lab_lockfile_changed_without_a_re_pin_fails_naming_the_script(self):
         self.repo.write("lab/pnpm-lock.yaml", LAB_LOCK + "  vite@8.0.1: {}\n")
         self.assert_fails_with("nix/design-lab.nix", "lab/pnpm-lock.yaml", "scripts/update-pnpm-deps-hash")
-        self.assertNotIn("nix/docs-site.nix", self.repo.check().stdout)
 
     def test_a_pin_with_no_lockfile_record_fails(self):
-        self.repo.write("nix/docs-site.nix", pin_file(None))
-        self.assert_fails_with("nix/docs-site.nix", "scripts/update-pnpm-deps-hash")
+        self.repo.write("nix/design-lab.nix", pin_file(None))
+        self.assert_fails_with("nix/design-lab.nix", "scripts/update-pnpm-deps-hash")
 
     def test_a_record_that_is_not_directly_above_the_pin_fails(self):
-        moved = pin_file(None).replace("{ fetchPnpmDeps }:\n", f"# pnpm-lock sha256: {sha256(SITE_LOCK)}\n{{ fetchPnpmDeps }}:\n")
-        self.repo.write("nix/docs-site.nix", moved)
-        self.assert_fails_with("nix/docs-site.nix", "scripts/update-pnpm-deps-hash")
+        moved = pin_file(None).replace("{ fetchPnpmDeps }:\n", f"# pnpm-lock sha256: {sha256(LAB_LOCK)}\n{{ fetchPnpmDeps }}:\n")
+        self.repo.write("nix/design-lab.nix", moved)
+        self.assert_fails_with("nix/design-lab.nix", "scripts/update-pnpm-deps-hash")
 
     def test_a_pin_file_with_no_hash_line_fails(self):
         self.repo.write("nix/design-lab.nix", "{ }: { }\n")
@@ -530,31 +524,29 @@ class RePin(unittest.TestCase):
     def pins(self):
         return {pin: self.repo.read(pin) for pin, _ in PINS}
 
-    def test_re_pinning_after_both_lockfiles_change_records_them_and_the_rules_pass(self):
-        site, lab = SITE_LOCK + "  astro@7.4.15: {}\n", LAB_LOCK + "  vite@8.0.1: {}\n"
-        self.repo.write("site/pnpm-lock.yaml", site)
+    def test_re_pinning_after_the_lockfile_changes_records_it_and_the_rules_pass(self):
+        lab = LAB_LOCK + "  vite@8.0.1: {}\n"
         self.repo.write("lab/pnpm-lock.yaml", lab)
         result = self.repo.re_pin(NEW_HASH)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.repo.read("nix/docs-site.nix"), pin_file(sha256(site), NEW_HASH))
         self.assertEqual(self.repo.read("nix/design-lab.nix"), pin_file(sha256(lab), NEW_HASH))
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_re_pinning_a_pin_with_no_record_adds_exactly_one(self):
-        self.repo.write("nix/docs-site.nix", pin_file(None))
+        self.repo.write("nix/design-lab.nix", pin_file(None))
         result = self.repo.re_pin(OLD_HASH)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.repo.read("nix/docs-site.nix"), pin_file(sha256(SITE_LOCK)))
+        self.assertEqual(self.repo.read("nix/design-lab.nix"), pin_file(sha256(LAB_LOCK)))
 
-    def test_re_pinning_up_to_date_pins_changes_no_byte(self):
+    def test_re_pinning_up_to_date_pin_changes_no_byte(self):
         before = self.pins()
         result = self.repo.re_pin(OLD_HASH)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.pins(), before)
 
     def test_a_failed_build_leaves_the_pin_and_its_record_as_they_were(self):
-        self.repo.write("site/pnpm-lock.yaml", SITE_LOCK + "  astro@7.4.15: {}\n")
+        self.repo.write("lab/pnpm-lock.yaml", LAB_LOCK + "  vite@8.0.1: {}\n")
         before = self.pins()
         result = self.repo.re_pin(None)
         self.assertEqual(result.returncode, 1)
@@ -572,7 +564,7 @@ SKIP_INSTRUCTIONS = tuple(
 
 SMITHAY_REV = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
 WAYLAND_REV = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
-PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
+PACKAGING_DOC = "site/content/docs/reference/packaging.md"
 PACKAGING_FORKS_HEADING = "## Forks: what is pinned and why"
 
 
@@ -637,7 +629,7 @@ class RetiredBakeNames(Case):
 
     def test_a_name_of_the_bake_fails_wherever_it_is_looked_for(self):
         for path, name in (("docs/nix.md", "verify-bakes"), ("docs/look.toml", "wallpaper.bake.json"),
-                           ("site/src/content/docs/looks/index.md", "wallpapers.cjs"),
+                           ("site/content/docs/looks/index.md", "wallpapers.cjs"),
                            (".github/workflows/ci.yml", "manifest.cjs"), ("lab/README.md", "verify-bakes"),
                            ("lab/src/wallpaper/x.ts", "manifest.cjs"), ("lab/scripts/x.cjs", "wallpapers.cjs"),
                            ("lab/tests/x.test.ts", "verify-bakes"), ("scripts/test_check_ci_filters.py", "verify-bakes")):
@@ -671,7 +663,7 @@ class BareIssueKeys(Case):
 
     def test_a_bare_issue_key_outside_the_code_trees_passes(self):
         self.repo.write("dev/benchmarks/notes.md", f"{ISSUE_KEY} landed.\n")
-        self.repo.write("site/src/content/docs/a.md", f"{ISSUE_KEY}\n")
+        self.repo.write("site/content/docs/a.md", f"{ISSUE_KEY}\n")
         self.assert_passes()
 
     def test_pr_history_in_a_comment_only_warns(self):
@@ -857,7 +849,7 @@ class LinkedAgentDocs(Case):
 
     def test_a_dev_doc_linked_only_from_elsewhere_fails(self):
         self.repo.write("dev/kache.md", "# kache\n")
-        self.repo.write("site/src/content/docs/a.md", "dev/kache.md\n")
+        self.repo.write("site/content/docs/a.md", "dev/kache.md\n")
         self.assert_fails("dev/kache.md")
 
     def test_a_nested_dev_doc_needs_no_link(self):
@@ -976,11 +968,13 @@ class CitedNamesExist(Case):
 
 
 class DocsBuildPlatforms(Case):
-    """The docs site and the lab build only on x86_64-linux: the pnpm deps
-    hash differs elsewhere."""
+    """The docs site and the lab build only on x86_64-linux: the lab's pnpm
+    deps hash differs elsewhere."""
+
+    FILES = ("nix/docs-site.nix", "nix/design-lab.nix")
 
     def test_a_renamed_or_deleted_pin_file_fails(self):
-        for pin, _ in PINS:
+        for pin in self.FILES:
             with self.subTest(pin=pin):
                 text = self.repo.read(pin)
                 subprocess.run(["git", "rm", "-qf", pin], cwd=self.repo.root, check=True)
@@ -991,14 +985,14 @@ class DocsBuildPlatforms(Case):
         self.assert_passes()
 
     def test_declaring_darwin_or_no_platform_fails(self):
-        for pin, lockfile in PINS:
+        for pin in self.FILES:
+            before = self.repo.read(pin)
             for platforms in ("  meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;\n", ""):
                 with self.subTest(pin=pin, platforms=platforms):
-                    lock_text = self.repo.read(lockfile)
-                    text = pin_file(sha256(lock_text)).replace('  meta.platforms = [ "x86_64-linux" ];\n', platforms)
+                    text = before.replace('  meta.platforms = [ "x86_64-linux" ];\n', platforms)
                     self.repo.write(pin, text)
                     self.assert_fails(pin, "x86_64-linux")
-                    self.repo.write(pin, pin_file(sha256(lock_text)))
+                    self.repo.write(pin, before)
 
 
 class HomePathForms(Case):

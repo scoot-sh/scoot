@@ -1,7 +1,7 @@
 # `programs.scootlaunch` for NixOS: the package and the config file in
 # `/etc`. The options and the rendered file are in ./scootlaunch.nix;
 # the home-manager side is ./scootlaunch-home.nix.
-# See site/src/content/docs/scootlaunch/index.md.
+# See site/content/docs/scootlaunch/index.md.
 {
   config,
   lib,

@@ -1,7 +1,8 @@
 Apart from the cursor art credited at the end of this file, Linux-PAM's
 lockout message translations credited after Smithay and the Wayland
-protocols credited after those, scoot includes no
-third-party source files. Up to version 0.10 its compositor was built on
+protocols credited after those, and the docs site's base stylesheet
+(site/static/style.css, from redpen, https://github.com/steveyackey/redpen,
+MIT, by scoot's own author), scoot includes no third-party source files. Up to version 0.10 its compositor was built on
 Smithay -- https://github.com/Smithay/smithay -- and parts of it followed the
 structure of Smithay's example compositors (smallvil and anvil): the protocol
 state setup, the socket and display wiring, and several handlers. The
@@ -206,16 +207,16 @@ artifacts and Nix outputs that carry looks/):
   (https://commons.wikimedia.org/wiki/File:Purple_sky_(Unsplash).jpg),
   listed in looks/linen/credits.json.
 
-The screenshots of the shipped looks (site/public/looks/,
-site/src/assets/*-preview.webp, *-desktop.webp, and the lock screen and
-screencast chooser, site/src/assets/idle-lock-screen.png under linen and
-site/src/assets/screencast-chooser.webp under afterglow) show those
+The screenshots of the shipped looks (site/static/looks/,
+site/static/images/*-preview.webp, *-desktop.webp, and the lock screen and
+screencast chooser, site/static/images/idle-lock-screen.png under linen and
+site/static/images/screencast-chooser.webp under afterglow) show those
 wallpapers under the licences above; everything else in them is under
 this repository's MIT license.
 
 Two screenshots show the evergreen add-on look (addons/looks/evergreen/)
-and its wallpaper: site/public/looks/evergreen-480.webp and
-site/src/assets/evergreen-preview.webp. The wallpaper is "snowy pine" by
+and its wallpaper: site/static/looks/evergreen-480.webp and
+site/static/images/evergreen-preview.webp. The wallpaper is "snowy pine" by
 Cristina Gottardi (https://unsplash.com/photos/4L-AyDJM-yM), published on
 Unsplash on 18 February 2018 and free to use under the Unsplash License
 (https://unsplash.com/license), which allows downloading, copying,
@@ -241,7 +242,7 @@ for no attribution; it is credited here anyway. The SVG sources scoot draws
 are vendored unchanged, with Mocu's LICENSE.txt, under
 blood/scoot-cursor/mocu/, compiled into scoot and
 rasterised by it in Mocu's own colors. The docs image
-site/src/assets/cursor-family.png shows the result. The desktop profile
+site/static/images/cursor-family.png shows the result. The desktop profile
 ships the same art as a real XCursor theme too (`Mocu` white plus
 `Mocu-Black`, built by `nix/mocu-cursor-theme.nix` from those SVGs at
 24/32/48/64 px with the full cursor name set; the busy cursors are static

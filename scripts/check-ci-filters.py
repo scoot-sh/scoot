@@ -171,6 +171,7 @@ _NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
 NIX_BUILT_ELSEWHERE = {
     "nix/design-lab.nix": "docs-site",
     "nix/docs-site.nix": "docs-site",
+    "nix/redpen.nix": "docs-site",
     "nix/blood-apps.nix": "blood-packages",
     # Nothing in `nix flake check` names it: the blood-distro job builds it.
     "nix/blood-distro.nix": "blood-distro",

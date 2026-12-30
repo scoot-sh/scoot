@@ -324,7 +324,7 @@
 #   autologin, and a display-manager autologin (class `user`, whose
 #   manager starts) stay quiet -- the warning itself also pinned
 #   against a real NixOS evaluation.
-# - the documented install configs (site/src/content/docs/start/install.mdx,
+# - the documented install configs (site/content/docs/start/install.md,
 #   the NixOS and "Other Linux with Nix" tabs, and the top of
 #   desktop/index.md): the minimal NixOS desktop,
 #   the GPU-package plus opt-in-greeter variant, and standalone
@@ -1782,7 +1782,7 @@ let
     enable = true;
     settings.wallpaper.image = "~/Pictures/hills.jpg";
   };
-  # --- the documented install configs (site/src/content/docs/start/install.mdx
+  # --- the documented install configs (site/content/docs/start/install.md
   # and the top of desktop/index.md — keep in step with those pages). The minimal NixOS desktop, exactly the page's snippet, through
   # the flake wrapper a consumer imports.
   osDocsDesktop = evalNixosWithRealLook [ flake.nixosModule ] pkgs {
@@ -7607,8 +7607,8 @@ let
           lib.attrNames (lib.filterAttrs (_: isUnfree) built) == lib.optional (built ? docs-site) "docs-site";
         true
       )
-      # The docs site is a package on x86_64-linux alone: its pnpm deps
-      # hashes are that system's (nix/docs-site.nix).
+      # The docs site is a package on x86_64-linux alone: the lab's pnpm
+      # deps hash is that system's (nix/design-lab.nix).
       (
         assert (built ? docs-site) == (system == "x86_64-linux");
         true

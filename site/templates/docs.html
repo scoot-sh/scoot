@@ -1,0 +1,16 @@
+{% extends "doc.html" %}
+{% block doc_extra %}
+<p>{{ page.description }}</p>
+<div class="cards">
+  {% for section in docs_nav %}
+  <section class="card">
+    <h2 class="card-title">{{ section.title }}</h2>
+    <ul>
+      {% for item in section.pages %}
+      <li><a href="{{ item.url }}">{{ item.label }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

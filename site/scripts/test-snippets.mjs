@@ -2,7 +2,7 @@
 // block in the docs sources must be at least mechanically sound, so no
 // example can rot unnoticed.
 //
-//   - ```toml blocks must parse (smol-toml).
+//   - ```toml blocks must parse (Python's tomllib).
 //   - ```sh blocks must pass `bash -n`.
 //   - ```nix blocks are skipped: only `nix build` type-checks them, and
 //     that runs in CI's docs-site job via the derivation itself.
@@ -12,7 +12,7 @@
 //   - Prose must not say "window manager" (scripts/check-repo-rules).
 //     The color spelling is checked repo-wide by scripts/check-repo-rules.
 //
-// Covers the whole tree (src/content/docs/**/*.{md,mdx}, nested sections
+// Covers the whole tree (content/**/*.md, nested sections
 // included): a page the snippet gate never scans is a page whose examples
 // can rot unnoticed.
 //
@@ -23,11 +23,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
+import { parse as parseToml } from './toml.mjs';
 import { checkFences, loadHelp, loadKeys } from './snippet-names.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
-const contentDir = join(root, 'src', 'content', 'docs');
+const contentDir = join(root, 'content');
 
 const failures = [];
 const fail = (file, message) => failures.push(`${file}: ${message}`);
@@ -42,9 +42,7 @@ const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return walk(path);
-    return entry.name.endsWith('.md') || entry.name.endsWith('.mdx')
-      ? [path]
-      : [];
+    return entry.name.endsWith('.md') ? [path] : [];
   });
 
 for (const file of walk(contentDir)) {

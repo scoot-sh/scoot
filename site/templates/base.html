@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="{{ site.language }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.title and page.title != site.title %}{{ page.title }} | {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
+  <meta name="description" content="{{ page.description | default(site.description) }}">
+  {% if page.robots %}<meta name="robots" content="{{ page.robots }}">{% endif %}
+  {% if page.url != "/404.html" %}<link rel="canonical" href="{{ page.permalink }}">{% endif %}
+  {# The browser chrome wears the theme's ground: afterglow's background on a dark OS, linen's on a light one (test-look-tokens.py pins both). #}
+  <meta name="theme-color" content="#15131a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f1f4" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="/cat-favicon-32.png" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="sitemap" href="/sitemap.xml">
+  {# The twin at /<slug>.md, which scripts/finish.mjs writes. #}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{% if page.url == "/" %}/index.md{% else %}{{ page.markdown_url | replace("/index.md", ".md") }}{% endif %}">{% endif %}
+  <meta property="og:site_name" content="{{ site.title }}">
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:description" content="{{ page.description | default(site.description) }}">
+  <meta property="og:type" content="{% if page.is_doc %}article{% else %}website{% endif %}">
+  <meta property="og:url" content="{{ page.permalink }}">
+  <meta property="og:image" content="{{ site.image_url }}">
+  <meta property="og:image:alt" content="{{ site.image_alt }}">
+  <meta name="twitter:card" content="summary_large_image">
+  {# redpen's own styles, then the looks' tokens, then ours, which use only those tokens. #}
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/look-tokens.css">
+  {% include "partials/page-script.html" %}
+  <link rel="stylesheet" href="/site.css">
+  {% include "partials/theme-script.html" %}
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  {% include "partials/header.html" %}
+  <main id="main" class="{% block main_class %}container{% endblock %}">
+{% block content %}{% endblock %}
+  </main>
+  {% include "partials/search-panel.html" %}
+</body>
+</html>

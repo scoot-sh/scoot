@@ -1,0 +1,26 @@
+# The docs site, built with redpen (https://use-redpen.dev/docs/): see README.md.
+title: "scoot"
+description: "A scrolling-tiling Wayland compositor that runs without a GPU: install it, learn it, configure it, drive it from an agent."
+# To move to the bare domain, change this and follow "The domain" in README.md.
+base_url: "https://www.scoot.sh"
+author: "scoot contributors"
+language: "en"
+image: "/og-cat.jpg"
+image_alt: "scoot — a grumpy ginger cat about to swat a terminal window sideways"
+
+output_dir: "dist"
+docs_title: "All pages"
+docs_description: "Every page of the scoot docs, by app."
+# Every page of every app in the sidebar, however many there are.
+docs_sidebar: "full"
+# No blog and no feed.
+blog_path: ""
+feed_path: ""
+
+search_ui: true
+page_script: true
+fingerprint: true
+# GitHub Pages reads no _headers.
+headers_file: false
+# Our own Markdown only: <kbd> and the home page's figures are HTML.
+allow_raw_html: true

@@ -1,6 +1,6 @@
 # `programs.scootlaunch` for home-manager: the config file. The options
 # and the rendered file are in ./scootlaunch.nix; the NixOS side is
-# ./scootlaunch-nixos.nix. See site/src/content/docs/scootlaunch/index.md.
+# ./scootlaunch-nixos.nix. See site/content/docs/scootlaunch/index.md.
 { config, lib, ... }:
 
 let
