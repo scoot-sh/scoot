@@ -84,6 +84,7 @@ Every piece and every option: [The scoot desktop](../../desktop/).
 
 2. Install the parts.
 
+   {{< tabs sync="distro" >}}
    {{< details summary="Debian / Ubuntu" >}}
 
    ```sh
@@ -117,6 +118,7 @@ Every piece and every option: [The scoot desktop](../../desktop/).
    Install `swaylock` and `swayidle` from your distro, not from Nix. The distro package installs the PAM file that lets your password unlock the screen.
 
    {{< /details >}}
+   {{< /tabs >}}
 3. Make the config directory.
 
    ```sh

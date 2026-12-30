@@ -27,13 +27,14 @@ site/scripts/build.sh --check     # writes site/dist/, then runs the gates
 
 The preview has the pages as redpen writes them, without what
 `scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, the sizes of
-the pictures and the phone layout of the wide tables. It has no design lab
+the pictures, the phone layout of the wide tables and the typo search. It has no design lab
 either, so `/lab/` is a dead link there: the Nix build has both.
 
-redpen writes `/llms.txt`, `/llms-full.txt`, `/llms-small.txt` (every page's
-title and description) and one set per app; `finish.mjs` keeps the sets at
-`/_llms-txt/<set>.txt` and each page's Markdown at `/<slug>.md`, the
-addresses that agents already use.
+redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
+condenses every page into `/llms-small.txt` and keeps the sets at
+`/_llms-txt/<set>.txt` and each page's Markdown at `/<slug>.md`, the addresses
+that agents already use. It also teaches redpen's search to forgive typos
+(`scripts/search-typos.js`).
 
 ## Add a page
 
@@ -52,9 +53,10 @@ addresses that agents already use.
    in it. A folder's `index.md` also names the group (`section_title`) and
    places it (`section_order`). The Markdown twin serves the text, so small
    raw-HTML accents are allowed only where Markdown can't do the job, with
-   real links and alt text; of redpen's shortcodes use only `steps`,
-   `details`, `callout` and `link-card`, which it turns into plain Markdown
-   for agents.
+   real links and alt text; of the shortcodes use only `steps`, `details`,
+   `callout`, `link-card` and `tabs`, which become plain Markdown for agents.
+   `tabs` (`templates/components/tabs.html`) goes around a run of `details` and
+   remembers the reader's pick under its `sync` name.
 2. For a new app, give its folder a name in `SET_NAMES` in
    `scripts/finish.mjs` if its llms set should not have the folder's.
 3. Lead with the task. Give options as tables (type, default, live reload,
@@ -86,7 +88,7 @@ own in CI's docs-site job.
 
 | Script | Fails when |
 |---|---|
-| `check-audit` | `redpen audit` finds a dead link, a missing fragment, a repeated `id`, a page without its metadata, or a script that is not redpen's or one of our two (the theme picker, the tour) |
+| `check-audit` | `redpen audit` finds a dead link, a missing fragment, a repeated `id`, a page without its metadata, or a script that is not redpen's or one of our three (the theme picker, the tabs, the tour) |
 | `check-llms` | `llms.txt` misses a page or a set, a `.md` twin is missing, empty or keeps a shortcode, or a linked bundle 404s |
 | `check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. Twins and bundles keep `.md` links for agents |
 | `check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/`, the lab's included |
@@ -94,6 +96,7 @@ own in CI's docs-site job.
 | `test-snippet-names` | the command, flag and key checks regress against their fixtures |
 | `check-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
 | `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its inline script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
+| `test-search` | a typo doesn't find its page, or a query without one gives other results than redpen's own search |
 | `test-install` | `static/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
 | `look-tokens.py --check`, `test-look-tokens.py` | the colors are not the looks' (see [Brand](OUTLINE.md#brand)) |
 

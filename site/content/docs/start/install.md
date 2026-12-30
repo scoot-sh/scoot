@@ -106,8 +106,9 @@ details and the sizes.
 
 ## Use it every day
 
-Pick your system.
+Pick your system. The site remembers your choice.
 
+{{< tabs sync="distro" >}}
 {{< details summary="NixOS" >}}
 
 A flake with home-manager gets you the whole
@@ -412,6 +413,7 @@ On an ARM machine write `aarch64-linux` and `arm64`. The packages are in
 [Package scoot](../../reference/packaging/).
 
 {{< /details >}}
+{{< /tabs >}}
 ## The launcher and notifications
 
 Both Nix setups above run [scootlaunch](../../scootlaunch/) and

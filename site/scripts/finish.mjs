@@ -5,6 +5,9 @@
 //     backticked keys, and links that lead to the other pages' Markdown;
 //   - the per-app llms sets under the names they have always had
 //     (`/_llms-txt/scoot.txt`, not `docs-scoot.txt`);
+//   - `/llms-small.txt`: every page, condensed (redpen's own holds only their
+//     titles and descriptions);
+//   - a search that forgives typos (scripts/search-typos.js);
 //   - each picture's size and lazy loading, so the text under it does not
 //     jump when it arrives;
 //   - `<wbr>` and card labels in the HTML (scripts/wbr-code.mjs).
@@ -12,6 +15,7 @@
 // Run it once per build: scripts/build.sh does.
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { addTypos } from './patch-search.mjs';
 import { insertCardLabels, insertWbr } from './wbr-code.mjs';
 
 const dist = join(new URL('..', import.meta.url).pathname, 'dist');
@@ -49,13 +53,33 @@ const forAgents = (text) =>
       ),
   );
 
+// A page for a small context: its words, code and tables, no pictures, link
+// addresses, HTML tags, table padding or blank lines. Code keeps its text.
+const condense = (text) =>
+  outsideFences(text, (prose) =>
+    prose
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/(`+)[\s\S]*?\1|!\[[^\]]*\]\([^)]*\)|<\/?[a-z][^<>]*>/g, (all, code) => (code ? all : ''))
+      .replace(/\[((?:`[^`]*`|[^[\]`])+)\]\([^)\s]*\)/g, '$1')
+      .replace(/^\|.*\|$/gm, (row) => row.replace(/ *(?<!\\)\| */g, '|').replace(/-{3,}/g, '-'))
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{2,}/g, '\n'),
+  );
+
+const small = [];
 for (const { url, title, description } of pages) {
   if (!known.has(url)) continue;
   const copy = join(dist, url, 'index.md');
   const text = `# ${title}\n\n${description}\n\n${forAgents(readFileSync(copy, 'utf8')).trim()}\n`;
   writeFileSync(copy, text);
   writeFileSync(join(dist, twinOf(url)), text);
+  small.push(condense(text));
 }
+const siteName = readFileSync(join(dist, 'llms.txt'), 'utf8').match(/^# (.*)$/m)[1];
+writeFileSync(
+  join(dist, 'llms-small.txt'),
+  `# ${siteName}, condensed\n\nEvery page without its pictures and link addresses. Those are in /llms-full.txt.\n\n${small.join('\n')}`,
+);
 
 // Where a set's name was made from its label and that is not the folder's.
 const SET_NAMES = { desktop: 'the-scoot-desktop', msg: 'scoot-msg--ipc', agents: 'agents--webtop' };
@@ -68,7 +92,7 @@ for (const file of readdirSync(sets)) {
   renameSync(join(sets, file), join(sets, `${setName(slug)}.txt`));
 }
 edit(join(dist, 'llms-full.txt'), forAgents);
-for (const file of ['llms.txt', 'llms-full.txt', 'llms-small.txt']) {
+for (const file of ['llms.txt', 'llms-full.txt']) {
   edit(join(dist, file), (text) =>
     text
       .replace(/_llms-txt\/docs-([\w-]+)\.txt/g, (_, slug) => `_llms-txt/${setName(slug)}.txt`)
@@ -91,6 +115,12 @@ const sizeImages = (html, file) =>
     const [width, height] = sizeOf(readFileSync(path));
     return `<img src="${src}"${rest} width="${width}" height="${height}" loading="lazy" decoding="async">`;
   });
+
+edit(join(dist, 'search/index.html'), addTypos);
+// It keeps redpen's name for it, which `redpen audit` holds every page to.
+// GitHub Pages lets a browser keep a file for minutes, so none goes stale.
+const assets = join(dist, '_assets');
+edit(join(assets, readdirSync(assets).find((name) => /^search\.\w+\.js$/.test(name))), addTypos);
 
 let spans = 0;
 let tables = 0;

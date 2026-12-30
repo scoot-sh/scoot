@@ -118,8 +118,8 @@ every arrival, close and action instead of one match, use
 
 Every page ships as plain Markdown: the three bundles
 (`/llms.txt` index, `/llms-full.txt` everything, `/llms-small.txt`
-each page's title and description) plus one twin per page at a stable `/<slug>.md` URL. Per-app
-sets (one per sidebar section) live under `/_llms-txt/`: the
+every page without its pictures and link addresses) plus one twin per
+page at a stable `/<slug>.md` URL. Per-app sets (one per sidebar section) live under `/_llms-txt/`: the
 `scoot msg / IPC` set is the grammar reference in one file. Commands are
 in fenced blocks, and nothing meaningful is only in an image.
 

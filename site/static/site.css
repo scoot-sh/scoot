@@ -262,6 +262,44 @@ p.callout-title,
 .docs-nav-mobile > summary {
   border-radius: var(--scoot-radius-control);
 }
+/* Tabs (partials/tabs-script.html). Without a script each choice is a row. */
+.tab-list {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 1.25rem 0 1rem;
+  border-bottom: 1px solid var(--scoot-border);
+}
+.tab-list button {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--site-color-gray-3);
+  font: inherit;
+  cursor: pointer;
+}
+.tab-list button:hover {
+  color: var(--site-color-white);
+}
+.tab-list button[aria-selected='true'] {
+  border-color: var(--scoot-accent);
+  color: var(--site-color-white);
+  font-weight: 600;
+}
+.tab-list button:focus-visible {
+  outline-offset: -2px;
+}
+.is-tabs > .details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.is-tabs > .details:not([open]) {
+  display: none;
+}
 /* One choice of a set, such as your distribution: closed, it is a row. */
 .details {
   padding: var(--scoot-step) var(--scoot-pad);
