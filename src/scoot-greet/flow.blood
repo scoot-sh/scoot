@@ -275,6 +275,7 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
         if leave { f.give_up() }
         return
     }
+    f.types_anew()
     match f.stage {
         .Offline => {
             if leave {
@@ -306,6 +307,7 @@ pub fn Flow.edited(mut f: Flow, now: u64) {
 pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
     if !f.takes_choice() || (if who == "" { f.whose is .None } else { who == f.chosen() }) { return }
     f.wipe()
+    f.types_anew()
     f.put_name(who)
     f.whose = if who == "" { .None } else { .Some(f.named(true)) }
     f.name_losses = 0
@@ -452,8 +454,6 @@ priv fn Flow.answers(mut f: Flow, echo: bool, now: u64) {
 
 /// Gives up the login that is not for whoever is named now.
 priv fn Flow.lets_go(mut f: Flow, now: u64) {
-    f.typing = .None
-    f.strays = false
     match f.stage {
         .Waiting => {
             f.left = true
@@ -611,6 +611,13 @@ fn Flow.quiet_at(f: Flow) -> u64 { f.heard + if f.wants_finger() { QUIET_FINGER 
 priv fn Flow.forget_at(f: Flow) -> Option<u64> {
     if f.hidden.is_empty() && f.shown.is_empty() { return .None }
     if f.key_at is .Some(at) { .Some(at + FORGET) } else { .None }
+}
+
+/// They named another: what they type from here on is no end of what they typed before.
+/// Only they can say so, and nothing that greetd does.
+priv fn Flow.types_anew(mut f: Flow) {
+    f.typing = .None
+    f.strays = false
 }
 
 priv fn Flow.strays_until(f: Flow) -> u64 { if f.typing is .Some(at) { at + PAUSE } else { 0 } }

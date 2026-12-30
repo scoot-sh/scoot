@@ -410,6 +410,13 @@ if f.left && step is .Refused {
 ====
 >>>>
 
+<<<< scoot-greet/flow.blood  # greetd's answer about somebody else makes the end of a password a word of its own
+priv fn Flow.lets_go(mut f: Flow, now: u64) {
+====
+priv fn Flow.lets_go(mut f: Flow, now: u64) {
+    f.types_anew()
+>>>>
+
 <<<< scoot-greet/flow.blood  # no key does anything after a question that cut a password short, until Enter
     if f.strays && now >= f.strays_until() { f.strays = false }
 ====

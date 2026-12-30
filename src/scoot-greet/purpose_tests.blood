@@ -243,7 +243,7 @@ test "in every order of keys, picks and answers, what is typed serves what it wa
         t.gets_there()
         if t.wrong != "" && first == "" { first = "${begin} ${std.text.join(way.to_vec(), " ")} |${trail}: ${t.wrong}" }
     } } }
-    assert first == ""
+    if first != "" { std.r#test.fail_msg(first) }
 }
 
 test "nor does a long evening of them mix up what is typed" {
@@ -263,7 +263,7 @@ test "nor does a long evening of them mix up what is typed" {
         t.gets_there()
         if t.wrong != "" && (shortest == "" || trail.len() < shortest.len()) { shortest = "${trail}: ${t.wrong}" }
     }
-    assert shortest == ""
+    if shortest != "" { std.r#test.fail_msg(shortest) }
 }
 
 test "a password typed for someone picked is hidden, and answers their question and no other" {
@@ -312,6 +312,20 @@ test "a name typed after going back is a name, though greetd has not asked yet" 
         for _ in 0..4 { if t.question == "" || t.who != "xxxx" { t.hears("p") } }
         assert t.wrong == "" && t.sent.is_empty() && t.who == "xxxx" && t.question == "p"
     } }
+}
+
+test "nor is it when greetd was still busy with somebody else as they began" {
+    for how in ["v", "w"] {
+        let t = Typist.new(0)
+        t.hears("y")
+        t.picks("bob")
+        t.types(3)
+        // Ann's question comes, and her login is given up; then Bob's.
+        for _ in 0..6 { if t.question == "" || t.who != "bob" { t.hears(how) } }
+        t.types(3)
+        t.enters()
+        assert t.wrong == "" && t.who == "bob" && t.sent.is_empty() && t.f.mask().chars == 0
+    }
 }
 
 test "the end of a password that another question cut short is no answer to it" {
