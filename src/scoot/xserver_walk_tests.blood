@@ -11,6 +11,8 @@ const LONG: u64 = 32
 const REST: u64 = 33
 /// What is copied in X is pasted into a file of which nobody knows whether it can be written.
 const FAR: u64 = 34
+/// A minute goes by in which nobody does anything.
+const LATER: u64 = 35
 const X_TEXT: str = "text/plain;charset=utf-8"
 
 /// What an X server can do wrong.
@@ -453,7 +455,8 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             }
         }
         10 | 11 | 12 | 13 | 14 => if s.up {
-            // A Wayland client pastes that.
+            // A Wayland client pastes that. Its wish comes in a turn, which has seen the time.
+            s.h.server.see_time()
             let w = s.h.server.world
             let p = w.picks[0]
             if !w.is_x_source(p) { return }
@@ -525,6 +528,7 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             s.silent = false
             if s.pastes.any({ p => !p.ended }) { s.wrong("one waits for ever for an X client that says nothing") }
         }
+        LATER => { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 60_000_000_000 }) }
         FAR => {
             let p = s.h.server.world.picks[0]
             if !s.up || !s.h.server.world.is_x_source(p) { return s.wrong("nothing was copied in X") }
@@ -659,6 +663,42 @@ test "who reads a copy from X slowly holds nobody up" {
         for seed in 0u64..3 {
             let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, 10, 28, 28, 28, REST], 0, mut [0u64; 2])?
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
+        }
+    } }
+}
+
+test "a copy from X arrives however long X said nothing before it was asked for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
+        std.sys.Process.ignore_sigpipe()
+        for seed in 0u64..3 {
+            let whole: [u64; 2] = [0; 2]
+            // Twice: the first minute rings the alarm of the server's start, which sees the time.
+            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, LATER, REST, LATER, REST, 10, REST], 0, mut whole)?
+            if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
+            assert whole[0] > 0
+        }
+    } }
+}
+
+/// A second goes by at each look.
+priv layer std.sys.Clock.Hurries(at: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Clock {
+    fn now() -> u64 { std.sync.Shared.with_mutex<u64, u64>(at, { mut n => n += 1_000_000_000; n }) }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+test "what comes at the end of a long wait is seen to at that time on the X server's side" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let clock = std.sync.Shared.new_mutex<u64>(0)
+        defer std.sync.Shared.release_mutex(move clock)
+        provide { std.sys.Clock.Hurries(clock) } {
+            let h = house()?
+            let before = std.sys.Clock.now()
+            let _ = h.server.turn(mut h.turn, h.ready)
+            // The first look is at the start of the turn, before it waits.
+            assert h.server.world.x.wm.now > before + 1_000_000_000
+            h.close()
         }
     } }
 }

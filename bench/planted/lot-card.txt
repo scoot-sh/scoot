@@ -279,7 +279,7 @@ ASTRAY_NS
 >>>>
 
 <<<< scoot/xserver.blood  # Server.hear_x
-            s.world.x.wm.now = s.world.idle.now
+            s.world.x.wm.tick()
 ====
 >>>>
 

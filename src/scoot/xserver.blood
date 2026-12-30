@@ -290,7 +290,6 @@ fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine, std.Unsa
             let order = s.xserver.life.step(.Tick, s.world.idle.now)
             if order is .End | .EndForGood { s.bring_down(order, false, "it took too long") }
             if !(s.xserver.life.phase is .Up) { return }
-            s.world.x.wm.now = s.world.idle.now
             s.world.x.wm.tick()
         }
     }
@@ -301,7 +300,6 @@ priv fn Server.read_x(mut s: Server) needs { Machine, std.Unsafe } {
     if s.xserver.buffer.is_empty() { s.xserver.buffer = Vec.zeroed_u8(X_PIECE) }
     let got = std.os.Libc.read(s.xserver.wire, mut s.xserver.buffer) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
     if got <= 0 { s.end_x("it hung up"); return }
-    s.world.x.wm.now = s.world.idle.now
     s.world.x.wm.hear(s.xserver.buffer[0..got.to_u64()])
 }
 
@@ -353,7 +351,7 @@ priv fn Server.pour(mut s: Server, i: u64, how: u32) needs { std.os.Libc } {
         if n <= 0 { break }
         f.at += n.to_u64()
     }
-    if end > 0 && f.at == end { f.at = 0; s.world.x.wm.now = s.world.idle.now; s.world.x.wm.passed(f.id) }
+    if end > 0 && f.at == end { f.at = 0; s.world.x.wm.passed(f.id) }
     s.xserver.flows[i] = f
 }
 
@@ -376,7 +374,6 @@ priv fn Server.draw(mut s: Server, i: u64) needs { std.os.Libc } {
     if !s.world.x.wm.has_room(f.id) { return }
     if s.xserver.buffer.is_empty() { s.xserver.buffer = Vec.zeroed_u8(X_PIECE) }
     let n = std.os.Libc.read(f.fd, mut s.xserver.buffer) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
-    s.world.x.wm.now = s.world.idle.now
     s.world.x.wm.give(f.id, s.xserver.buffer[0..std.num.max(n, 0).to_u64()])
 }
 

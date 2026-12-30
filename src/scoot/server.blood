@@ -255,10 +255,18 @@ pub enum Source {
     Disk
 }
 
+/// Looks at the clock for all that goes by the time, the X server's side too. That one's
+/// patience with a copy or a drop is counted from here: from an older time it would be
+/// over before X was asked.
+fn Server.see_time(mut s: Server) needs { std.sys.Clock } {
+    s.world.idle.now = std.sys.Clock.now()
+    s.world.x.wm.now = s.world.idle.now
+}
+
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `stop` can be read.
 pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { Machine, std.Unsafe } {
-    s.world.idle.now = std.sys.Clock.now()
+    s.see_time()
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
@@ -275,7 +283,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
         turn.on(s.crowd.fd, scootkit.turn.IN, .Clients)
         turn.wait(now)
     }
-    s.world.idle.now = std.sys.Clock.now()
+    s.see_time()
     let came = Came {}
     while turn.next() is .Some((who, how)) { if who == .Clients { s.crowd.look() } else { s.meet(who, how, stop, mut came) } }
     while s.crowd.next() is .Some(r) {
