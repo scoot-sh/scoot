@@ -360,3 +360,63 @@ if s != NONE && (on is .None || at is .Some(_))
 ====
 if s != NONE
 >>>>
+
+<<<< scoot/surface.blood  # the scale that came with a stale picture is forgotten
+    let _ = w.take_on(c, s, change)
+====
+    change.scale = .None
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/surface.blood  # how it is turned that came with a stale picture is forgotten
+    let _ = w.take_on(c, s, change)
+====
+    change.transform = .None
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/surface.blood  # where it is solid that came with a stale picture is forgotten
+    let _ = w.take_on(c, s, change)
+====
+    change.opaque = .None
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/surface.blood  # what part of it shows that came with a stale picture is forgotten
+    let _ = w.take_on(c, s, change)
+====
+    change.crop = .None
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/surface.blood  # how much of it shines through that came with a stale picture is forgotten
+    let _ = w.take_on(c, s, change)
+====
+    change.factor = .None
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/surface.blood  # where a surface takes the pointer is forgotten when it came with a stale picture
+    let _ = w.take_on(c, s, change)
+====
+    change.reached = false
+    let _ = w.take_on(c, s, change)
+>>>>
+
+<<<< scoot/lock.blood  # a locker that says once how it scales its pictures and draws twice is shown out
+{ k = k.after(h.change) }
+====
+{ k = Fit { scale: k.scale, ..k.after(h.change) } }
+>>>>
+
+<<<< scoot/lock.blood  # a locker that says once how it turns its pictures and draws twice is shown out
+{ k = k.after(h.change) }
+====
+{ k = Fit { transform: k.transform, ..k.after(h.change) } }
+>>>>
+
+<<<< scoot/lock.blood  # the surface of a lock that is over keeps its picture, and its locker is shown out at the next lock
+(on is .None || at is .Some(_))
+====
+at is .Some(_)
+>>>>

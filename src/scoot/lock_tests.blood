@@ -6,8 +6,23 @@ fn Guest.locks(mut g: Guest, mut w: World) -> u32 {
     let id = g.fresh()
     scoot.ask.ext_session_lock_manager_v1_lock(mut g.out, LOCKS, id)
     g.say(mut w)
-    for screen in g.ids(.WlOutput) { let _ = g.pane(mut w, id, screen) }
+    // It may know an output by more than one object.
+    let seen: Vec<u32> = []
+    for screen in g.ids(.WlOutput) {
+        let o = slot_of(w, g, screen)
+        if o != NONE && seen.contains(o) { continue }
+        seen.push(o)
+        let _ = g.pane(mut w, id, screen)
+    }
     id
+}
+
+/// Its surfaces that are no lock's: such a one has to answer before it shows anything, always show
+/// something, and have the size it was asked for.
+fn Guest.unlocking(g: Guest, w: World) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for id in g.ids(.WlSurface) { let s = slot_of(w, g, id); if s != NONE && !(w.clients[g.c].surfaces[s].role is .Lock) { out.push(id) } }
+    out
 }
 
 /// A surface of lock `id` on `screen`: the surface and its object.
