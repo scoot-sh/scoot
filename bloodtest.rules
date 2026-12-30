@@ -5,8 +5,10 @@ reads  lab/scripts/look-leaves.py           -> looks/** docs/examples/** addons/
 reads  scripts/scootbar-bench/bench.py      -> scripts/scootbar-bench/** scripts/scootbg-bench/** flake.nix flake.lock
 reads  src/scoot/name_tests.blood           -> nothing
 reads  src/scootctl/looks/said_tests.blood  -> src/scootctl/looks/said/**
-# These only say or write the names of files: they open none here.
+# These only say or write the names of files, or list folders that they made themselves: they open none here.
 reads  src/scoot/dress_tests.blood          -> nothing
+reads  src/scootctl/looks/links_tests.blood -> nothing
+reads  src/scootctl/looks/taking_tests.blood -> nothing
 reads  src/scoot-look/words.blood           -> nothing
 reads  src/scoot-look/words_tests.blood     -> nothing
 reads  src/scoot-look/files.blood           -> nothing

@@ -15,7 +15,7 @@ logs of `plants`, such as those of the night. Needs bloodtest, blood and git on 
   --blind      a test of this script: what bloodtest says is of the sources without the bug
 
 Each that was passed over is said, then how many were tried, how many of those only another
-package's test sees, and how much was picked. Exit 1 if one was passed over."""
+package's test sees, how much was picked, and how many no test could catch. Exit 1 if one was passed over."""
 import sys; sys.path.pop(0)
 import argparse, collections, concurrent.futures, glob, importlib.machinery, importlib.util, json, os, queue, random, re, shutil, statistics, subprocess, tempfile, threading, time
 
@@ -103,7 +103,7 @@ def main():
     print(f"{len(found)} bugs, of {len(by)} the test that catches them is known", flush=True)
     if a.some and len(asked) > a.some: asked = random.Random(a.seed).sample(asked, a.some)
     top = tempfile.mkdtemp(prefix="bloodtest-plants-", dir=os.environ.get("ROOM")); copies = queue.Queue(); lock = threading.Lock(); began = time.time()
-    picks = open(a.picks, "a"); share = []; far = []; missed = []; told = []
+    picks = open(a.picks, "a"); share = []; far = []; missed = []; told = []; alone = []
     try:
         for _ in range(a.jobs): copies.put(Copy(top))
         first = copies.get()
@@ -122,12 +122,13 @@ def main():
             with lock:
                 share.append(len(names)); picks.write(f"{p.list}:{p.line}\t{p.path}\t{' '.join(sorted(names))}\n")
                 if test: told.append(p)
+                if not whose: alone.append(p)
                 if test and whose != [own]: far.append(p)
                 if lost:
                     missed.append(p); print(f"PASSED OVER {p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {' '.join(lost)} is not picked, {f'caught by {test}' if test else 'though it uses it'}; picked: {' '.join(sorted(names)) or 'nothing'}", flush=True)
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, asked))
     finally: shutil.rmtree(top, ignore_errors=True)
-    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); passed over: {len(missed)}")
+    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); that no test could catch, so not judged: {len(alone)}; passed over: {len(missed)}")
     return 1 if missed else 0
 
 

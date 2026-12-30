@@ -7,17 +7,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798633032,
-        "narHash": "sha256-H2e78GUkYn1UY7/zIYKcUW9oRygpdrfFbUymZ5KurEA=",
+        "lastModified": 1798634548,
+        "narHash": "sha256-MbHRAHUdehr8l0Ewbj1F8+RT2NdrUyYwBBiu+tlTCrA=",
         "owner": "steveyackey",
         "repo": "bloodtest",
-        "rev": "80a3b8dfb38efeda5f8d54ab118b88db4707a2a9",
+        "rev": "a763a2effa98ea61113b8ac4d91e2adc099cd25c",
         "type": "github"
       },
       "original": {
         "owner": "steveyackey",
         "repo": "bloodtest",
-        "rev": "80a3b8dfb38efeda5f8d54ab118b88db4707a2a9",
+        "rev": "a763a2effa98ea61113b8ac4d91e2adc099cd25c",
         "type": "github"
       }
     },
