@@ -55,7 +55,8 @@ priv fn Rig.agree(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os
     match (r.account.due.take(), r.heard.take()) {
         (.Some(typed), .Some(asked)) => {
             if typed != asked { return "${typed.len()} letters were typed and the checker was asked about ${asked.len()}, or about others" }
-            if typed.len() > 3 { r.secrets.push(std.text.from_utf8_lossy(typed)) }
+            // None of the lock's own words has a q: of others "ish " is in "English (US)".
+            if typed.len() > 3 && typed.contains('q') { r.secrets.push(std.text.from_utf8_lossy(typed)) }
         }
         (.Some(_), .None) => return "Enter asks nobody"
         (.None, .Some(_)) => return "the checker is asked though nobody pressed Enter"
@@ -380,7 +381,7 @@ test "whatever comes in whatever order, only a yes opens it, and at rest every p
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 1_000_000_000], 6)
+                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 47_333, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlock", seed)
