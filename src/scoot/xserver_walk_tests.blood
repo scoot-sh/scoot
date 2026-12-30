@@ -669,6 +669,29 @@ test "who reads a copy from X slowly holds nobody up" {
     } }
 }
 
+/// A second goes by at each look.
+priv layer std.sys.Clock.Hurries(at: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Clock {
+    fn now() -> u64 { std.sync.Shared.with_mutex<u64, u64>(at, { mut n => n += 1_000_000_000; n }) }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+test "what comes at the end of a long wait is seen to at that time on the X server's side" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let clock = std.sync.Shared.new_mutex<u64>(0)
+        defer std.sync.Shared.release_mutex(move clock)
+        provide { std.sys.Clock.Hurries(clock) } {
+            let h = house()?
+            let before = std.sys.Clock.now()
+            let _ = h.server.turn(mut h.turn, h.ready)
+            // The first look is at the start of the turn, before it waits.
+            assert h.server.world.x.wm.now > before + 1_000_000_000
+            h.close()
+        }
+    } }
+}
+
 test "what X copied is written to no file that may hold the writer up, and the next copy arrives" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
         std.sys.Process.ignore_sigpipe()
