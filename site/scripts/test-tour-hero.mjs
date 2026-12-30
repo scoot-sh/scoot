@@ -7,13 +7,13 @@
 //   - the page holds one `<video>`, in one tour figure
 //     (`figure.home-tour`) after the hero: muted, looping, inline, with
 //     native controls, a poster, a fixed size and `preload="none"`, and no
-//     `autoplay` attribute (the inline script starts it only when the
+//     `autoplay` attribute (the script starts it only when the
 //     visitor has not asked for reduced motion, so no-JS and
 //     reduced-motion visitors get the poster and a play control, and
 //     nobody downloads it before scrolling to it);
 //   - its sources are WebM first, then MP4, and both files exist;
 //   - the videos and the poster stay within their size budgets;
-//   - its inline script, run under node:vm against a stub video,
+//   - its script, run under node:vm against a stub video,
 //     `matchMedia` and IntersectionObserver (MOTION_CASES), plays only
 //     without reduced motion and once the tour is in view, pauses when
 //     reduced motion turns on, and when it turns off plays again only if
@@ -35,7 +35,7 @@ export const MAX_POSTER_BYTES = 250_000;
 const failures = [];
 const fail = (message) => failures.push(message);
 
-// Runs the tour's inline script against a stub video, `matchMedia` and
+// Runs the tour's script against a stub video, `matchMedia` and
 // (optionally) IntersectionObserver, then walks a list of steps. The stub
 // behaves like a browser: `play()` and `pause()` change `paused` at once
 // but fire their `play`/`pause` events later (a queued task), so the steps
@@ -237,7 +237,7 @@ for (const name of ['muted', 'loop', 'playsinline', 'controls', 'poster', 'width
   if (!hasAttr(name)) fail(`tour video: missing the ${name} attribute`);
 }
 // The poster shows and nothing else loads until the visitor scrolls to
-// the tour (the inline script starts it from an IntersectionObserver).
+// the tour (the script starts it from an IntersectionObserver).
 const preload = attrs.match(/preload="([^"]*)"/)?.[1];
 if (preload !== 'none') fail(`tour video: preload must be "none", found "${preload ?? ''}"`);
 if (hasAttr('autoplay')) {
@@ -270,13 +270,13 @@ if (poster) {
   }
 }
 
-// The inline script's behaviour, not its text: run it in a VM against a
+// The script's behaviour, not its text: run it in a VM against a
 // stub video and a stub `matchMedia`, for each starting preference and
 // each later change, and check what it did to the video.
-const script = html.match(/<script>([^<]*prefers-reduced-motion[^<]*)<\/script>/)?.[1] ?? '';
-if (!script) fail('tour video: no inline script reads prefers-reduced-motion');
+const src = html.match(/<script src="([^"]*tour[^"]*)" defer>/)?.[1];
+if (!src) fail('tour video: the page does not load js/tour.js');
 else {
-  for (const failure of checkMotionScript(script)) fail(`tour video script: ${failure}`);
+  for (const failure of checkMotionScript(readFileSync(fileOf(src), 'utf8'))) fail(`tour video script: ${failure}`);
 }
 
 const caption = tour.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? '';

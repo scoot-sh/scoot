@@ -18,11 +18,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "redpen";
-  version = "0.13.1";
+  version = "0.14.0";
 
   src = fetchurl {
     url = "https://github.com/steveyackey/redpen/releases/download/v${finalAttrs.version}/redpen-linux-x86_64.tar.gz";
-    hash = "sha256-Vjc/zdfuRm3SfrERLAdkF12fHqMKjDNdLX3A/kU62lY=";
+    hash = "sha256-j8H79P5cynLU6oMZUdJTl3szYy5AieeTG54oM31APZs=";
   };
   sourceRoot = ".";
 
