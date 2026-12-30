@@ -1,0 +1,546 @@
+Every row of 0.10.0 on our own machine (vm2, 12 cores, on a Mac that others use), as blood/SPEED.md sums them up. Medians of rounds played by turns.
+Verdicts are of a two-sided sign test on the pairs (p < 0.05). "middle": a memory in whole MB, compared as it is, and listed only where it was lost.
+Each line: verdict | what | row | Rust | Blood | less in | which script, or how many rounds.
+
+== 1. First run: Rust and Blood of 28613d150, 28 and 29 December 2026: 287 won, 40 level, 1 lost
+
+lost | picture memory 9000 | png-rgb-8-5-l:noisy, MB | 322 | 335 | middle
+level | table Bar | a second at rest, us | 0 | 0 | 1 of 1 | bar
+level | table Bar | start, ms, files in memory | 2.49 | 2.22 | 9 of 12 | bar-start
+level | table Wallpaper | start, ms, files in memory | 1.05 | 0.98 | 37 of 60 | wallpaper-start
+level | table Launcher | start, ms | 5.09 | 5.51 | 23 of 60 | launcher
+level | table Lock | a second at rest, us | 0 | 0 | 1 of 1 | lock
+level | table Notifications | start, ms | 1.41 | 1.41 | 33 of 60 | notify
+level | table Notifications | start, ms, files in memory | 1.40 | 1.43 | 35 of 60 | notify-start
+level | table Launcher | start, ms, programs installed before | 2.72 | 3.08 | 32 of 60 | launcher-old
+level | table Text login | waits, us | 946 | 854 | 8 of 12 | text-login
+level | table Launcher | until rest, us | 3,744 | 3,319 | 37 of 60 | use-launcher
+level | table Gallery | the same by the clock, us | 13,897 | 9,219 | 9 of 12 | use-gallery
+level | table Gallery | until rest, us | 15,512 | 11,098 | 9 of 12 | use-gallery
+level | table Gallery | step 6, us | 1,824 | 1,264 | 9 of 12 | use-gallery
+level | table Notifications | until rest, us | 1,044 | 1,014 | 31 of 60 | use-cards
+level | table Notifications | step 4, us | 478 | 452 | 34 of 60 | use-cards
+level | table Notifications | step 5, us | 538 | 573 | 33 of 60 | use-cards
+level | table Notifications | step 6, us | 477 | 481 | 30 of 60 | use-cards
+level | lock, screens 1 | asked for the lock | 2.28 | 2.25 | 54 of 120
+level | ship scootlaunch | start by the clock, ms | 7.253 | 7.626 | 5 of 12
+level | ship scootnotify | start by the clock, ms | 6.437 | 6.438 | 5 of 12
+level | switcher, scale 1 | fresh | 903 | 736 | 36 of 60
+level | switcher, scale 1 | open | 387 | 365 | 34 of 60
+level | switcher, scale 1 | cancel | 58 | 60 | 29 of 60
+level | switcher, scale 1 | cancel again | 52 | 50 | 31 of 60
+level | switcher, scale 1.5 | cancel | 78 | 71 | 34 of 60
+level | switcher, scale 1.5 | cancel again | 56 | 55 | 30 of 60
+level | switcher, scale 2 | fresh | 993 | 811 | 37 of 60
+level | switcher, scale 2 | cancel | 94 | 95 | 30 of 60
+level | switcher, scale 2 | cancel again | 74 | 69 | 30 of 60
+level | reload | the same | 0.345 | 0.454 | 24 of 60
+level | reload | a gap | 0.569 | 0.550 | 27 of 60
+level | reload | a look | 0.567 | 0.591 | 25 of 60
+level | crowd | 5 held us, the slowest hundredth | 71.75 | 70.90 | 20 of 30
+level | frost | a move to another card, us | 775.5 | 760 | 16 of 24
+level | popups | tray: the first, us | 433 | 348 | 36 of 60
+level | popups | wifi_tip: the first, us | 540 | 465 | 14 of 20
+level | shots 1920x1080 | refused | 0 | 0 | 0 of 0 | 12 rounds, the rest equal
+level | shots 3840x2160 | refused | 0 | 0 | 0 of 0 | 12 rounds, the rest equal
+level | vkms gpu | the pointer, frames a second | 60 | 60 | 0 of 0 | 12 rounds, the rest equal
+level | vkms cpu | the pointer, frames a second | 60 | 60 | 0 of 0 | 12 rounds, the rest equal
+won | table Compositor | start, ms | 19.9 | 6.31 | 12 of 12 | scoot
+won | table Compositor | memory, KB | 20,093 | 10,750 | 12 of 12 | scoot
+won | table Compositor | a window that opens, ms | 2.04 | 0.99 | 12 of 12 | scoot
+won | table Compositor | memory with a window, KB | 22,605 | 12,788 | 12 of 12 | scoot
+won | table Compositor | a move of the pointer, us | 59.0 | 37.7 | 12 of 12 | scoot
+won | table Compositor | a letter in a terminal, us | 208 | 53.8 | 12 of 12 | scoot
+won | table Compositor | a workspace switch, ms | 1.96 | 0.88 | 12 of 12 | scoot
+won | table Compositor | a screenshot, ms | 7.00 | 1.09 | 12 of 12 | scoot
+won | table Compositor | memory in the end, KB | 43,101 | 14,606 | 12 of 12 | scoot
+won | table Compositor | peak of resident memory, KB | 49,916 | 19,306 | 12 of 12 | scoot
+won | table Compositor | start, ms, files in memory | 25.3 | 6.22 | 12 of 12 | scoot-start
+won | table Compositor | start, ms, files on disk | 25.0 | 9.77 | 12 of 12 | scoot-cold
+won | table Bar | start, ms | 2.72 | 1.92 | 11 of 12 | bar
+won | table Bar | memory, KB | 4,842 | 1,770 | 12 of 12 | bar
+won | table Bar | a window that opens, us | 397 | 265 | 11 of 12 | bar
+won | table Bar | a workspace switch, us | 297 | 198 | 11 of 12 | bar
+won | table Bar | memory in the end, KB | 4,967 | 1,820 | 12 of 12 | bar
+won | table Bar | peak of resident memory, KB | 6,906 | 3,374 | 12 of 12 | bar
+won | table Bar | start, ms, files on disk | 3.69 | 2.58 | 10 of 12 | bar-cold
+won | table Wallpaper | start, ms | 1.14 | 1.06 | 39 of 60 | wallpaper
+won | table Wallpaper | memory, KB | 1,975 | 701 | 59 of 60 | wallpaper
+won | table Wallpaper | a color, ms | 1.76 | 1.05 | 60 of 60 | wallpaper
+won | table Wallpaper | a picture of 1920x1080, ms | 34.9 | 32.6 | 55 of 60 | wallpaper
+won | table Wallpaper | memory with a picture, KB | 7,026 | 883 | 60 of 60 | wallpaper
+won | table Wallpaper | memory in the end, KB | 7,026 | 883 | 60 of 60 | wallpaper
+won | table Wallpaper | peak of resident memory, KB | 26,908 | 2,284 | 60 of 60 | wallpaper
+won | table Wallpaper | start, ms, files on disk | 1.23 | 0.92 | 51 of 60 | wallpaper-cold
+won | table scootctl | a question, ms | 1.51 | 0.33 | 12 of 12 | ctl
+won | table scootctl | a question, ms by the clock | 1.67 | 0.45 | 12 of 12 | ctl
+won | table scootctl | a move of the pointer, ms | 1.51 | 0.33 | 12 of 12 | ctl
+won | table scootctl | a move of the pointer, ms by the clock | 1.65 | 0.44 | 12 of 12 | ctl
+won | table Launcher | first start, ms | 3.36 | 2.69 | 50 of 60 | launcher
+won | table Launcher | memory, KB | 4,158 | 2,285 | 60 of 60 | launcher
+won | table Launcher | a key, us | 376 | 239 | 57 of 60 | launcher
+won | table Launcher | memory in the end, KB | 4,446 | 2,573 | 60 of 60 | launcher
+won | table Launcher | peak of resident memory, KB | 6,956 | 4,660 | 60 of 60 | launcher
+won | table Launcher | start, ms, files in memory | 2.68 | 2.12 | 53 of 60 | launcher-start
+won | table Launcher | start, ms, files on disk | 3.87 | 2.78 | 56 of 60 | launcher-cold
+won | table Gallery | start, ms | 82.4 | 60.9 | 12 of 12 | gallery
+won | table Gallery | start without the helpers, ms | 12.4 | 9.54 | 10 of 12 | gallery
+won | table Gallery | memory, KB | 19,597 | 13,920 | 12 of 12 | gallery
+won | table Gallery | a look further, ms | 1.92 | 1.36 | 12 of 12 | gallery
+won | table Gallery | memory in the end, KB | 19,597 | 13,920 | 12 of 12 | gallery
+won | table Gallery | peak of resident memory, KB | 24,448 | 18,232 | 12 of 12 | gallery
+won | table Gallery | start, ms, files in memory | 92.6 | 59.9 | 12 of 12 | gallery-start
+won | table Gallery | start, ms, files on disk | 82.0 | 58.3 | 12 of 12 | gallery-cold
+won | table Lock | start, ms | 14.4 | 9.77 | 12 of 12 | lock
+won | table Lock | memory, KB | 11,804 | 3,539 | 12 of 12 | lock
+won | table Lock | a key, us | 777 | 465 | 11 of 12 | lock
+won | table Lock | memory in the end, KB | 11,898 | 3,539 | 12 of 12 | lock
+won | table Lock | peak of resident memory, KB | 18,644 | 5,724 | 12 of 12 | lock
+won | table Lock | start, ms, files in memory | 12.3 | 7.13 | 11 of 12 | lock-start
+won | table Lock | start, ms, files on disk | 12.1 | 6.92 | 12 of 12 | lock-cold
+won | table Notifications | memory, KB | 2,635 | 1,042 | 59 of 60 | notify
+won | table Notifications | a notification, ms | 1.29 | 1.04 | 56 of 60 | notify
+won | table Notifications | memory with cards, KB | 3,632 | 1,422 | 60 of 60 | notify
+won | table Notifications | the center opened and closed, ms | 1.98 | 1.03 | 60 of 60 | notify
+won | table Notifications | memory in the end, KB | 3,748 | 1,490 | 60 of 60 | notify
+won | table Notifications | peak of resident memory, KB | 6,172 | 2,948 | 60 of 60 | notify
+won | table Notifications | start, ms, files on disk | 1.56 | 1.21 | 49 of 60 | notify-cold
+won | table Portal | start, ms | 0.83 | 0.56 | 10 of 12 | portal
+won | table Portal | memory, KB | 2,961 | 418 | 12 of 12 | portal
+won | table Portal | a question, us | 17.0 | 11.8 | 12 of 12 | portal
+won | table Portal | memory in the end, KB | 2,961 | 418 | 12 of 12 | portal
+won | table Portal | peak of resident memory, KB | 4,368 | 1,656 | 12 of 12 | portal
+won | table Portal | start, ms, files in memory | 0.80 | 0.53 | 12 of 12 | portal-start
+won | table Portal | start, ms, files on disk | 0.84 | 0.35 | 10 of 12 | portal-cold
+won | table Launcher | first start, ms, programs installed before | 4.27 | 4.51 | 40 of 60 | launcher-old
+won | table Launcher | memory, KB, programs installed before | 4,158 | 2,281 | 60 of 60 | launcher-old
+won | table Launcher | a key, us, programs installed before | 254 | 159 | 54 of 60 | launcher-old
+won | table Launcher | memory in the end, KB, programs installed before | 4,446 | 2,569 | 60 of 60 | launcher-old
+won | table Launcher | peak of resident memory, KB, programs installed before | 6,956 | 4,660 | 60 of 60 | launcher-old
+won | table Switcher | fresh, KB | 2,750 | 1,148 | 60 of 60 | switcher
+won | table Switcher | fresh, us | 1,263 | 968 | 44 of 60 | switcher
+won | table Switcher | open, KB | 3,218 | 1,510 | 60 of 60 | switcher
+won | table Switcher | open, us | 509 | 446 | 42 of 60 | switcher
+won | table Switcher | at rest, KB | 3,072 | 1,360 | 60 of 60 | switcher
+won | table Switcher | at rest, us | 1,819 | 1,344 | 51 of 60 | switcher
+won | table Text login | waits, KB | 1,597 | 663 | 10 of 12 | text-login
+won | table Launcher | until the first picture, us | 3,721 | 2,407 | 50 of 60 | use-launcher
+won | table Launcher | the same by the clock, us | 4,847 | 3,203 | 47 of 60 | use-launcher
+won | table Launcher | memory at rest, KB | 4,088 | 2,231 | 60 of 60 | use-launcher
+won | table Launcher | the first step, us | 667 | 477 | 52 of 60 | use-launcher
+won | table Launcher | the second, us | 325 | 212 | 52 of 60 | use-launcher
+won | table Launcher | the second to the fifth, us | 332 | 208 | 53 of 60 | use-launcher
+won | table Launcher | memory after, KB | 4,376 | 2,519 | 60 of 60 | use-launcher
+won | table Launcher | step 3 to 9, us | 344 | 207 | 56 of 60 | use-launcher
+won | table Launcher | step 10 to 16, us | 312 | 191 | 54 of 60 | use-launcher
+won | table Launcher | step 17 to 23, us | 306 | 209 | 56 of 60 | use-launcher
+won | table Launcher | step 24, us | 320 | 221 | 52 of 60 | use-launcher
+won | table Gallery | until the first picture, us | 10,297 | 5,287 | 10 of 12 | use-gallery
+won | table Gallery | memory at rest, KB | 19,559 | 13,766 | 12 of 12 | use-gallery
+won | table Gallery | the first step, us | 1,838 | 1,166 | 10 of 12 | use-gallery
+won | table Gallery | the second, us | 1,936 | 1,601 | 10 of 12 | use-gallery
+won | table Gallery | memory after, KB | 18,712 | 13,766 | 12 of 12 | use-gallery
+won | table Gallery | step 3, us | 1,919 | 1,234 | 10 of 12 | use-gallery
+won | table Gallery | step 4, us | 1,903 | 1,303 | 12 of 12 | use-gallery
+won | table Gallery | step 5, us | 2,005 | 1,353 | 11 of 12 | use-gallery
+won | table Notifications | memory at rest, KB | 2,622 | 1,026 | 60 of 60 | use-cards
+won | table Notifications | the first step, us | 671 | 418 | 46 of 60 | use-cards
+won | table Notifications | the second, us | 821 | 453 | 43 of 60 | use-cards
+won | table Notifications | memory after, KB | 3,524 | 1,406 | 60 of 60 | use-cards
+won | table Notifications | step 3, us | 930 | 482 | 47 of 60 | use-cards
+won | table Lock | until the first picture, us | 8,462 | 3,663 | 12 of 12 | use-lock
+won | table Lock | the same by the clock, us | 9,148 | 5,766 | 12 of 12 | use-lock
+won | table Lock | until rest, us | 13,124 | 8,008 | 12 of 12 | use-lock
+won | table Lock | memory at rest, KB | 10,638 | 3,214 | 12 of 12 | use-lock
+won | table Lock | the first step, us | 999 | 633 | 11 of 12 | use-lock
+won | table Lock | the second, us | 886 | 477 | 11 of 12 | use-lock
+won | table Lock | memory after, KB | 10,702 | 3,214 | 12 of 12 | use-lock
+won | table Lock | step 3 to 8, us | 904 | 508 | 12 of 12 | use-lock
+won | table Lock | step 9 to 14, us | 857 | 465 | 12 of 12 | use-lock
+won | table Lock | step 15 to 20, us | 886 | 482 | 11 of 12 | use-lock
+won | table Login screen | until the first picture, us | 7,712 | 4,448 | 12 of 12 | use-login
+won | table Login screen | the same by the clock, us | 8,374 | 5,233 | 12 of 12 | use-login
+won | table Login screen | until rest, us | 12,545 | 7,346 | 12 of 12 | use-login
+won | table Login screen | memory at rest, KB | 8,880 | 3,505 | 12 of 12 | use-login
+won | table Login screen | the first step, us | 1,539 | 794 | 12 of 12 | use-login
+won | table Login screen | the second, us | 1,096 | 787 | 10 of 12 | use-login
+won | table Login screen | memory after, KB | 8,880 | 3,665 | 12 of 12 | use-login
+won | table Login screen | step 3 to 8, us | 930 | 590 | 11 of 12 | use-login
+won | table Login screen | step 9 to 14, us | 1,194 | 561 | 10 of 12 | use-login
+won | table Login screen | step 15 to 20, us | 1,102 | 602 | 11 of 12 | use-login
+won | table A frame, ms | one | 1.22 | 0.74 | 19 of 20 | frames-1
+won | table A frame, ms | three | 1.28 | 0.72 | 20 of 20 | frames-1
+won | table A frame, ms | rounded | 1.04 | 0.55 | 20 of 20 | frames-1
+won | table A frame, ms | faded | 1.16 | 0.63 | 18 of 20 | frames-1
+won | table A frame, ms | at 125 | 2.41 | 1.60 | 18 of 20 | frames-2
+won | table A frame, ms | at 150 | 2.25 | 1.82 | 17 of 20 | frames-2
+won | table A frame, ms | at 200 | 2.24 | 1.41 | 20 of 20 | frames-2
+won | table A frame, ms | stretched | 2.54 | 1.70 | 18 of 20 | frames-2
+won | table A frame, ms | turned 90 | 2.89 | 2.09 | 17 of 20 | frames-3
+won | table A frame, ms | turned 180 | 3.27 | 0.84 | 20 of 20 | frames-3
+won | table A frame, ms | turned 270 | 2.94 | 1.78 | 17 of 20 | frames-3
+won | table A frame, ms | film | 0.88 | 0.61 | 20 of 20 | frames-4
+won | table A frame, ms | film stretched | 3.56 | 1.88 | 20 of 20 | frames-4
+won | table A frame, ms | many | 1.24 | 0.75 | 20 of 20 | frames-4
+won | table A frame, ms | dragged | 1.19 | 0.96 | 18 of 20 | frames-4
+won | table A frame, ms | layers plain | 15.1 | 12.6 | 16 of 16 | frames-5
+won | table A frame, ms | layers stretched | 53.1 | 35.9 | 16 of 16 | frames-6
+won | table A frame, ms | layers turned | 55.7 | 34.8 | 16 of 16 | frames-7
+won | table A frame, ms | one on paper | 1.90 | 1.14 | 16 of 16 | frames-8
+won | table A frame, ms | three on paper | 1.84 | 1.19 | 16 of 16 | frames-8
+won | first-scoot | the first answer, ms by the clock | 11.0 | 3.2 | 60 of 60
+won | first-scootbar | the first picture, ms by the clock | 2.6 | 1.9 | 56 of 60
+won | first-scootbg | the first picture, ms by the clock | 3.2 | 2.8 | 44 of 60
+won | first-scootlaunch | the first picture, ms by the clock | 2.2 | 1.4 | 59 of 60
+won | first-scootnotify | the bus knows it, ms by the clock | 4.0 | 3.4 | 50 of 60
+won | lock, screens 1 | locked | 12.62 | 2.69 | 119 of 120
+won | lock, screens 1 | the first picture | 10.97 | 7.69 | 112 of 120
+won | lock, screens 1 | ready | 20.14 | 13.66 | 93 of 120
+won | lock, screens 2 | asked for the lock | 2.17 | 2.00 | 79 of 120
+won | lock, screens 2 | locked | 27.28 | 11.71 | 120 of 120
+won | lock, screens 2 | the first picture | 16.77 | 10.86 | 118 of 120
+won | lock, screens 2 | ready | 27.82 | 15.23 | 118 of 120
+won | ship scootbar | start by the clock, ms | 7.136 | 5.071 | 11 of 12
+won | ship scootbar | memory at the start, KB | 4967 | 2272 | 12 of 12
+won | ship scootbar | memory after 10 s, KB | 4558 | 2174 | 12 of 12
+won | ship scootbg | start by the clock, ms | 5.444 | 4.903 | 11 of 12
+won | ship scootbg | memory at the start, KB | 2074 | 802 | 12 of 12
+won | ship scootbg | memory after 10 s, KB | 2065 | 798 | 12 of 12
+won | ship scootlaunch | memory at the start, KB | 3445 | 1914 | 12 of 12
+won | ship scootlaunch | memory after 10 s, KB | 3436 | 2344 | 12 of 12
+won | ship scootnotify | memory at the start, KB | 2564 | 1348 | 12 of 12
+won | ship scootnotify | memory after 10 s, KB | 2492 | 1333 | 12 of 12
+won | switcher, scale 1 | next | 271 | 189 | 48 of 60
+won | switcher, scale 1 | open again | 268 | 223 | 46 of 60
+won | switcher, scale 1 | rest KB | 3079 | 1362 | 60 of 60
+won | switcher, scale 1.5 | fresh | 853 | 791 | 39 of 60
+won | switcher, scale 1.5 | open | 609 | 480 | 39 of 60
+won | switcher, scale 1.5 | next | 447 | 322 | 47 of 60
+won | switcher, scale 1.5 | open again | 494 | 321 | 48 of 60
+won | switcher, scale 1.5 | rest KB | 3087 | 1562 | 60 of 60
+won | switcher, scale 2 | open | 1020 | 687 | 44 of 60
+won | switcher, scale 2 | next | 837 | 476 | 45 of 60
+won | switcher, scale 2 | open again | 747 | 468 | 44 of 60
+won | switcher, scale 2 | rest KB | 3089 | 1758 | 60 of 60
+won | rest-cost | 1 windows, ns a commit | 447 | 61 | 29 of 30
+won | rest-cost | 1 windows, ns a commit with the same input | 569 | 83 | 30 of 30
+won | rest-cost | 1 windows, ns a commit with other input | 567 | 87 | 30 of 30
+won | rest-cost | 1 windows, ns a motion | 1961 | 475 | 30 of 30
+won | rest-cost | 1 windows, ns a step to a column | 1546 | 690 | 30 of 30
+won | rest-cost | 8 windows, ns a commit | 469 | 64 | 30 of 30
+won | rest-cost | 8 windows, ns a commit with the same input | 604 | 86 | 30 of 30
+won | rest-cost | 8 windows, ns a commit with other input | 603 | 89 | 29 of 30
+won | rest-cost | 8 windows, ns a motion | 1555 | 437 | 30 of 30
+won | rest-cost | 8 windows, ns a step to a column | 6048 | 1411 | 30 of 30
+won | crowd | 5 held us of work for an answer | 5.82 | 5.08 | 28 of 30
+won | crowd | 5 held us until it is there | 46.12 | 45.12 | 27 of 30
+won | crowd | 5 held ms/s with a window that draws | 26.27 | 12.45 | 29 of 30
+won | crowd | 5 held us of work for a question that connects first | 16.33 | 13.62 | 29 of 30
+won | crowd | 50 held us of work for an answer | 6.93 | 5.15 | 30 of 30
+won | crowd | 50 held us until it is there | 47.40 | 45.65 | 27 of 30
+won | crowd | 50 held us, the slowest hundredth | 74.08 | 71.29 | 29 of 30
+won | crowd | 50 held ms/s with a window that draws | 25.01 | 12.90 | 30 of 30
+won | crowd | 50 held us of work for a question that connects first | 18.57 | 13.88 | 30 of 30
+won | others-wait | layers_plain, mean ms | 7.3 | 4.6 | 15 of 15
+won | others-wait | layers_stretched, mean ms | 24.5 | 12.3 | 15 of 15
+won | others-wait | layers_turned, mean ms | 28.7 | 11.4 | 15 of 15
+won | 2,000 programs | index | 12303 | 10781 | 51 of 60
+won | 2,000 programs | index-cold | 31237 | 18988 | 58 of 60
+won | frost | a new wallpaper, us | 2113 | 1150 | 24 of 24
+won | frost | a card comes and goes, us | 1.592e+04 | 1.11e+04 | 23 of 24
+won | popups | volume: the first, us | 258 | 210 | 42 of 60
+won | popups | volume: closed, us | 150 | 87 | 50 of 60
+won | popups | volume: the second, us | 190 | 153 | 47 of 60
+won | popups | volume: from row to row, us | 58 | 24 | 59 of 60
+won | popups | power: the first, us | 556 | 377 | 44 of 60
+won | popups | power: closed, us | 133 | 78 | 48 of 60
+won | popups | power: the second, us | 208 | 177 | 41 of 60
+won | popups | power: from row to row, us | 68 | 47 | 57 of 60
+won | popups | tray: closed, us | 144 | 70 | 48 of 60
+won | popups | tray: the second, us | 357 | 303 | 39 of 60
+won | popups | tray: from row to row, us | 61 | 44 | 54 of 60
+won | popups | tip: the first, us | 388 | 303 | 41 of 60
+won | popups | tip: gone, us | 81 | 46 | 92 of 120
+won | popups | tip: the second, us | 301 | 223 | 47 of 60
+won | popups | toast: the first, us | 260 | 225 | 39 of 60
+won | popups | toast: gone, us | 150 | 80 | 99 of 120
+won | popups | toast: the second, us | 230 | 166 | 44 of 60
+won | popups | network: the first, us | 532 | 372 | 18 of 20
+won | popups | network: closed, us | 256 | 155 | 18 of 20
+won | popups | network: the second, us | 376 | 251 | 18 of 20
+won | popups | network: from row to row, us | 63 | 53 | 19 of 20
+won | popups | wifi_tip: gone, us | 127 | 81 | 36 of 40
+won | popups | wifi_tip: the second, us | 491 | 338 | 16 of 20
+won | shots 1920x1080 | ms until it is there | 227.7 | 3.146 | 12 of 12
+won | shots 1920x1080 | ms, the slowest of 20 | 234.6 | 5.547 | 12 of 12
+won | shots 1920x1080 | ms of work | 20.2 | 3.364 | 12 of 12
+won | shots 1920x1080 | KB, the picture | 2128 | 377.2 | 12 of 12
+won | shots 1920x1080 | KB held before | 2.815e+04 | 1.889e+04 | 12 of 12
+won | shots 1920x1080 | KB held at most | 6.563e+04 | 2.961e+04 | 12 of 12
+won | shots 1920x1080 | KB held 2.5 s after | 3.839e+04 | 1.958e+04 | 12 of 12
+won | shots 3840x2160 | ms until it is there | 933.3 | 12.32 | 12 of 12
+won | shots 3840x2160 | ms, the slowest of 20 | 967.1 | 15.59 | 12 of 12
+won | shots 3840x2160 | ms of work | 66.37 | 12.51 | 12 of 12
+won | shots 3840x2160 | KB, the picture | 8736 | 1343 | 12 of 12
+won | shots 3840x2160 | KB held before | 7.657e+04 | 6.726e+04 | 12 of 12
+won | shots 3840x2160 | KB held at most | 2.11e+05 | 1.059e+05 | 12 of 12
+won | shots 3840x2160 | KB held 2.5 s after | 1.741e+05 | 6.759e+04 | 12 of 12
+won | vkms gpu | a window, ms | 0.475 | 0.245 | 12 of 12
+won | vkms gpu | a window, frames a second | 57 | 60 | 12 of 12
+won | vkms gpu | the whole screen, ms | 0.415 | 0.23 | 12 of 12
+won | vkms gpu | the whole screen, frames a second | 57 | 60 | 12 of 12
+won | vkms gpu | the pointer, ms | 0.295 | 0.19 | 12 of 12
+won | vkms cpu | a window, ms | 2.52 | 0.92 | 12 of 12
+won | vkms cpu | a window, frames a second | 51 | 60 | 12 of 12
+won | vkms cpu | the whole screen, ms | 3.46 | 1.175 | 12 of 12
+won | vkms cpu | the whole screen, frames a second | 48.5 | 60 | 12 of 12
+won | vkms cpu | the pointer, ms | 0.775 | 0.21 | 12 of 12
+won | picture 1080 | png-rgb-8-5-l:noisy, ms | 36.6 | 24.2 | 12 of 12
+won | picture 1080 | png-rgb-8-5-p:noisy, ms | 32.0 | 22.1 | 12 of 12
+won | picture 1080 | png-rgba-8-5-p:noisy, ms | 42.6 | 24.7 | 12 of 12
+won | picture 1080 | png-g-8-5-p:noisy, ms | 23.8 | 16.7 | 12 of 12
+won | picture 1080 | png-pal-8-5-p:noisy, ms | 21.0 | 16.1 | 12 of 12
+won | picture 1080 | jpeg-420:noisy, ms | 21.8 | 18.7 | 12 of 12
+won | picture 1080 | jpeg-444:noisy, ms | 25.2 | 21.6 | 11 of 12
+won | picture 1080 | jpeg-gray:noisy, ms | 21.9 | 17.0 | 12 of 12
+won | picture 1080 | jpeg-420-prog:noisy, ms | 32.4 | 27.0 | 12 of 12
+won | picture 1080 | webp-lossy:noisy, ms | 41.3 | 33.0 | 12 of 12
+won | picture 1080 | webp-lossless:noisy, ms | 49.9 | 35.0 | 11 of 12
+won | picture 1080 | gif:noisy, ms | 42.4 | 16.7 | 12 of 12
+won | picture 16384 | png-rgb-8-5-p:noisy, ms | 2139.6 | 1005.1 | 12 of 12
+won | picture 16384 | jpeg-420:noisy, ms | 873.3 | 714.1 | 12 of 12
+won | picture 2160 | png-rgb-8-5-l:noisy, ms | 107.9 | 61.7 | 12 of 12
+won | picture 2160 | png-rgb-8-5-p:noisy, ms | 93.4 | 55.3 | 12 of 12
+won | picture 2160 | png-rgba-8-5-p:noisy, ms | 123.8 | 63.9 | 12 of 12
+won | picture 2160 | png-g-8-5-p:noisy, ms | 61.5 | 32.7 | 12 of 12
+won | picture 2160 | png-pal-8-5-p:noisy, ms | 48.9 | 35.5 | 12 of 12
+won | picture 2160 | jpeg-420:noisy, ms | 55.4 | 46.5 | 12 of 12
+won | picture 2160 | jpeg-444:noisy, ms | 63.3 | 53.1 | 12 of 12
+won | picture 2160 | jpeg-gray:noisy, ms | 49.7 | 30.1 | 12 of 12
+won | picture 2160 | jpeg-420-prog:noisy, ms | 88.0 | 66.2 | 12 of 12
+won | picture 2160 | webp-lossy:noisy, ms | 113.3 | 86.1 | 12 of 12
+won | picture 2160 | webp-lossless:noisy, ms | 162.0 | 107.7 | 12 of 12
+won | picture 2160 | gif:noisy, ms | 129.1 | 38.0 | 12 of 12
+won | picture 9000 | png-rgb-8-5-l:noisy, ms | 1093.7 | 473.5 | 12 of 12
+won | picture 9000 | png-rgb-8-5-p:noisy, ms | 903.5 | 431.6 | 12 of 12
+won | picture 9000 | png-rgba-8-5-p:noisy, ms | 1325.3 | 540.9 | 12 of 12
+won | picture 9000 | png-g-8-5-p:noisy, ms | 501.6 | 187.6 | 12 of 12
+won | picture 9000 | png-pal-8-5-p:noisy, ms | 342.9 | 183.9 | 12 of 12
+won | picture 9000 | jpeg-420:noisy, ms | 393.4 | 289.4 | 12 of 12
+won | picture 9000 | jpeg-444:noisy, ms | 500.5 | 359.9 | 12 of 12
+won | picture 9000 | jpeg-gray:noisy, ms | 327.5 | 172.6 | 12 of 12
+won | picture 9000 | jpeg-420-prog:noisy, ms | 721.0 | 503.1 | 12 of 12
+won | picture 9000 | webp-lossy:noisy, ms | 951.9 | 697.7 | 12 of 12
+won | picture 9000 | webp-lossless:noisy, ms | 1809.1 | 1120.8 | 12 of 12
+
+== 2. Fresh rounds: the same programs, 29 December 2026: 138 won, 19 level, 1 lost
+
+lost | picture memory 9000 | png-rgb-8-5-l:noisy, MB | 322 | 335 | middle
+level | table Wallpaper | start, ms | 0.98 | 1.02 | 34 of 60 | wallpaper
+level | table Launcher | start, ms | 5.99 | 5.94 | 30 of 60 | launcher
+level | table Notifications | start, ms | 1.31 | 1.35 | 34 of 60 | notify
+level | table Notifications | until rest, us | 2,343 | 2,055 | 36 of 60 | use-cards
+level | table Notifications | step 4, us | 1,009 | 971 | 36 of 60 | use-cards
+level | table Notifications | step 6, us | 951 | 1,004 | 28 of 60 | use-cards
+level | ship scootbg | start by the clock, ms | 5.25 | 4.924 | 37 of 60
+level | ship scootlaunch | start by the clock, ms | 8.49 | 8.927 | 25 of 60
+level | ship scootnotify | start by the clock, ms | 6.532 | 6.159 | 36 of 60
+level | switcher, scale 1 | cancel | 102 | 87 | 32 of 60
+level | switcher, scale 1 | cancel again | 103 | 97 | 30 of 60
+level | switcher, scale 1.5 | cancel again | 143 | 133 | 37 of 60
+level | switcher, scale 2 | cancel | 252 | 271 | 32 of 60
+level | switcher, scale 2 | cancel again | 178 | 176 | 34 of 60
+level | reload | the same | 0.432 | 0.379 | 37 of 60
+level | reload | a gap | 0.504 | 0.431 | 28 of 60
+level | reload | a look | 0.457 | 0.470 | 25 of 60
+level | frost | a move to another card, us | 866.5 | 859 | 34 of 60
+level | popups | tray: the second, us | 528 | 477 | 35 of 60
+won | table Bar | start, ms, files in memory | 3.07 | 2.32 | 53 of 60 | bar-start
+won | table Bar | start, ms, files on disk | 3.09 | 2.05 | 57 of 60 | bar-cold
+won | table Wallpaper | memory, KB | 1,988 | 708 | 59 of 60 | wallpaper
+won | table Wallpaper | a color, ms | 1.57 | 0.98 | 57 of 60 | wallpaper
+won | table Wallpaper | a picture of 1920x1080, ms | 34.1 | 31.3 | 55 of 60 | wallpaper
+won | table Wallpaper | memory with a picture, KB | 7,043 | 895 | 60 of 60 | wallpaper
+won | table Wallpaper | memory in the end, KB | 7,043 | 895 | 60 of 60 | wallpaper
+won | table Wallpaper | peak of resident memory, KB | 26,918 | 2,284 | 60 of 60 | wallpaper
+won | table Wallpaper | start, ms, files in memory | 1.20 | 1.09 | 43 of 60 | wallpaper-start
+won | table Launcher | first start, ms | 3.89 | 3.14 | 51 of 60 | launcher
+won | table Launcher | memory, KB | 4,880 | 2,285 | 60 of 60 | launcher
+won | table Launcher | a key, us | 434 | 299 | 58 of 60 | launcher
+won | table Launcher | memory in the end, KB | 5,168 | 2,573 | 60 of 60 | launcher
+won | table Launcher | peak of resident memory, KB | 7,676 | 4,660 | 60 of 60 | launcher
+won | table Gallery | start, ms | 83.8 | 60.3 | 60 of 60 | gallery
+won | table Gallery | start without the helpers, ms | 12.3 | 9.46 | 56 of 60 | gallery
+won | table Gallery | memory, KB | 19,606 | 13,924 | 60 of 60 | gallery
+won | table Gallery | a look further, ms | 1.97 | 1.28 | 58 of 60 | gallery
+won | table Gallery | memory in the end, KB | 19,606 | 13,924 | 60 of 60 | gallery
+won | table Gallery | peak of resident memory, KB | 24,448 | 18,232 | 60 of 60 | gallery
+won | table Notifications | memory, KB | 2,703 | 1,045 | 60 of 60 | notify
+won | table Notifications | a notification, ms | 1.17 | 0.97 | 51 of 60 | notify
+won | table Notifications | memory with cards, KB | 3,708 | 1,425 | 60 of 60 | notify
+won | table Notifications | the center opened and closed, ms | 1.75 | 0.94 | 59 of 60 | notify
+won | table Notifications | memory in the end, KB | 3,824 | 1,493 | 60 of 60 | notify
+won | table Notifications | peak of resident memory, KB | 6,210 | 2,934 | 60 of 60 | notify
+won | table Notifications | start, ms, files in memory | 1.50 | 1.39 | 42 of 60 | notify-start
+won | table Portal | start, ms | 0.80 | 0.48 | 58 of 60 | portal
+won | table Portal | memory, KB | 2,968 | 423 | 60 of 60 | portal
+won | table Portal | a question, us | 17.3 | 12.3 | 59 of 60 | portal
+won | table Portal | memory in the end, KB | 2,968 | 423 | 60 of 60 | portal
+won | table Portal | peak of resident memory, KB | 4,368 | 1,656 | 60 of 60 | portal
+won | table Portal | start, ms, files in memory | 0.88 | 0.50 | 60 of 60 | portal-start
+won | table Portal | start, ms, files on disk | 0.90 | 0.41 | 58 of 60 | portal-cold
+won | table Launcher | first start, ms, programs installed before | 7.48 | 6.52 | 45 of 60 | launcher-old
+won | table Launcher | start, ms, programs installed before | 5.74 | 5.25 | 42 of 60 | launcher-old
+won | table Launcher | memory, KB, programs installed before | 4,230 | 2,285 | 60 of 60 | launcher-old
+won | table Launcher | a key, us, programs installed before | 404 | 299 | 55 of 60 | launcher-old
+won | table Launcher | memory in the end, KB, programs installed before | 4,518 | 2,573 | 60 of 60 | launcher-old
+won | table Launcher | peak of resident memory, KB, programs installed before | 7,026 | 4,660 | 60 of 60 | launcher-old
+won | table Text login | waits, KB | 1,607 | 668 | 54 of 60 | text-login
+won | table Text login | waits, us | 971 | 827 | 48 of 60 | text-login
+won | table Launcher | until the first picture, us | 4,391 | 2,990 | 51 of 60 | use-launcher
+won | table Launcher | the same by the clock, us | 5,760 | 4,233 | 50 of 60 | use-launcher
+won | table Launcher | until rest, us | 4,452 | 4,075 | 45 of 60 | use-launcher
+won | table Launcher | memory at rest, KB | 4,152 | 2,236 | 60 of 60 | use-launcher
+won | table Launcher | the first step, us | 730 | 578 | 52 of 60 | use-launcher
+won | table Launcher | the second, us | 396 | 258 | 56 of 60 | use-launcher
+won | table Launcher | the second to the fifth, us | 402 | 267 | 58 of 60 | use-launcher
+won | table Launcher | memory after, KB | 4,440 | 2,524 | 60 of 60 | use-launcher
+won | table Launcher | step 3 to 9, us | 401 | 269 | 57 of 60 | use-launcher
+won | table Launcher | step 10 to 16, us | 392 | 267 | 55 of 60 | use-launcher
+won | table Launcher | step 17 to 23, us | 398 | 270 | 59 of 60 | use-launcher
+won | table Launcher | step 24, us | 420 | 292 | 50 of 60 | use-launcher
+won | table Gallery | until the first picture, us | 11,714 | 6,502 | 58 of 60 | use-gallery
+won | table Gallery | the same by the clock, us | 14,698 | 10,559 | 58 of 60 | use-gallery
+won | table Gallery | until rest, us | 16,420 | 12,500 | 57 of 60 | use-gallery
+won | table Gallery | memory at rest, KB | 18,852 | 13,769 | 60 of 60 | use-gallery
+won | table Gallery | the first step, us | 1,867 | 1,253 | 54 of 60 | use-gallery
+won | table Gallery | the second, us | 2,077 | 1,391 | 56 of 60 | use-gallery
+won | table Gallery | memory after, KB | 17,452 | 13,769 | 60 of 60 | use-gallery
+won | table Gallery | step 3, us | 2,017 | 1,515 | 50 of 60 | use-gallery
+won | table Gallery | step 4, us | 1,918 | 1,384 | 49 of 60 | use-gallery
+won | table Gallery | step 5, us | 2,004 | 1,535 | 56 of 60 | use-gallery
+won | table Gallery | step 6, us | 2,020 | 1,513 | 56 of 60 | use-gallery
+won | table Notifications | memory at rest, KB | 2,691 | 1,031 | 60 of 60 | use-cards
+won | table Notifications | the first step, us | 1,151 | 913 | 51 of 60 | use-cards
+won | table Notifications | the second, us | 1,702 | 921 | 55 of 60 | use-cards
+won | table Notifications | memory after, KB | 3,588 | 1,411 | 60 of 60 | use-cards
+won | table Notifications | step 3, us | 1,873 | 994 | 58 of 60 | use-cards
+won | table Notifications | step 5, us | 980 | 881 | 40 of 60 | use-cards
+won | table Login screen | until the first picture, us | 7,713 | 4,675 | 58 of 60 | use-login
+won | table Login screen | the same by the clock, us | 8,476 | 5,359 | 57 of 60 | use-login
+won | table Login screen | until rest, us | 12,580 | 7,210 | 60 of 60 | use-login
+won | table Login screen | memory at rest, KB | 10,464 | 3,421 | 60 of 60 | use-login
+won | table Login screen | the first step, us | 1,296 | 738 | 56 of 60 | use-login
+won | table Login screen | the second, us | 1,004 | 772 | 48 of 60 | use-login
+won | table Login screen | memory after, KB | 10,464 | 3,485 | 60 of 60 | use-login
+won | table Login screen | step 3 to 8, us | 940 | 531 | 57 of 60 | use-login
+won | table Login screen | step 9 to 14, us | 931 | 638 | 54 of 60 | use-login
+won | table Login screen | step 15 to 20, us | 1,064 | 614 | 51 of 60 | use-login
+won | ship scootbar | start by the clock, ms | 7.4 | 5.369 | 42 of 60
+won | ship scootbar | memory at the start, KB | 4902 | 2279 | 60 of 60
+won | ship scootbar | memory after 10 s, KB | 4538 | 2175 | 60 of 60
+won | ship scootbg | memory at the start, KB | 2074 | 805 | 59 of 60
+won | ship scootbg | memory after 10 s, KB | 2062 | 797 | 59 of 60
+won | ship scootlaunch | memory at the start, KB | 3419 | 1917 | 60 of 60
+won | ship scootlaunch | memory after 10 s, KB | 3413 | 2349 | 60 of 60
+won | ship scootnotify | memory at the start, KB | 2533 | 1354 | 59 of 60
+won | ship scootnotify | memory after 10 s, KB | 2472 | 1335 | 59 of 60
+won | switcher, scale 1 | fresh | 1559 | 1569 | 40 of 60
+won | switcher, scale 1 | open | 734 | 601 | 45 of 60
+won | switcher, scale 1 | next | 478 | 404 | 50 of 60
+won | switcher, scale 1 | open again | 529 | 385 | 54 of 60
+won | switcher, scale 1 | rest KB | 3085 | 1367 | 60 of 60
+won | switcher, scale 1.5 | fresh | 2165 | 1868 | 49 of 60
+won | switcher, scale 1.5 | open | 1305 | 1024 | 47 of 60
+won | switcher, scale 1.5 | next | 1010 | 737 | 51 of 60
+won | switcher, scale 1.5 | cancel | 211 | 186 | 40 of 60
+won | switcher, scale 1.5 | open again | 1014 | 715 | 53 of 60
+won | switcher, scale 1.5 | rest KB | 3093 | 1567 | 60 of 60
+won | switcher, scale 2 | fresh | 2080 | 1889 | 44 of 60
+won | switcher, scale 2 | open | 1806 | 1454 | 47 of 60
+won | switcher, scale 2 | next | 1591 | 1162 | 51 of 60
+won | switcher, scale 2 | open again | 1445 | 916 | 56 of 60
+won | switcher, scale 2 | rest KB | 3096 | 1763 | 60 of 60
+won | crowd | 5 held us of work for an answer | 5.81 | 5.04 | 60 of 60
+won | crowd | 5 held us until it is there | 46.40 | 45.23 | 50 of 60
+won | crowd | 5 held us, the slowest hundredth | 71.62 | 70.21 | 51 of 60
+won | crowd | 5 held ms/s with a window that draws | 25.17 | 12.45 | 60 of 60
+won | crowd | 5 held us of work for a question that connects first | 16.28 | 13.87 | 60 of 60
+won | frost | a new wallpaper, us | 2122 | 1140 | 60 of 60
+won | frost | a card comes and goes, us | 1.712e+04 | 1.197e+04 | 57 of 60
+won | popups | volume: the first, us | 508 | 354 | 54 of 60
+won | popups | volume: closed, us | 246 | 139 | 54 of 60
+won | popups | volume: the second, us | 324 | 232 | 51 of 60
+won | popups | volume: from row to row, us | 61 | 28 | 60 of 60
+won | popups | power: the first, us | 818 | 565 | 51 of 60
+won | popups | power: closed, us | 283 | 158 | 57 of 60
+won | popups | power: the second, us | 372 | 308 | 46 of 60
+won | popups | power: from row to row, us | 74 | 52 | 58 of 60
+won | popups | tray: the first, us | 597 | 546 | 41 of 60
+won | popups | tray: closed, us | 225 | 120 | 53 of 60
+won | popups | tray: from row to row, us | 67 | 48 | 58 of 60
+won | popups | tip: the first, us | 652 | 521 | 49 of 60
+won | popups | tip: gone, us | 145 | 90 | 99 of 120
+won | popups | tip: the second, us | 546 | 410 | 50 of 60
+won | popups | toast: the first, us | 429 | 367 | 40 of 60
+won | popups | toast: gone, us | 279 | 142 | 109 of 120
+won | popups | toast: the second, us | 393 | 314 | 50 of 60
+won | popups | network: the first, us | 568 | 386 | 52 of 60
+won | popups | network: closed, us | 272 | 153 | 57 of 60
+won | popups | network: the second, us | 349 | 246 | 52 of 60
+won | popups | network: from row to row, us | 67 | 55 | 57 of 60
+won | popups | wifi_tip: the first, us | 535 | 429 | 45 of 60
+won | popups | wifi_tip: gone, us | 141 | 70 | 104 of 120
+won | popups | wifi_tip: the second, us | 494 | 279 | 53 of 60
+won | picture 9000 | png-rgb-8-5-l:noisy, ms | 1090.3 | 476.2 | 60 of 60
+
+== 3. The wallpaper of 0ffce1293 against the same Rust, 29 December 2026: 47 won, 1 level, 0 lost
+
+level | table Wallpaper | start, ms, files in memory | 1.22 | 1.16 | 37 of 60 | wallpaper-start
+won | table Wallpaper | start, ms | 0.95 | 0.86 | 41 of 60 | wallpaper
+won | table Wallpaper | memory, KB | 1,988 | 780 | 60 of 60 | wallpaper
+won | table Wallpaper | a color, ms | 1.30 | 0.94 | 52 of 60 | wallpaper
+won | table Wallpaper | a picture of 1920x1080, ms | 28.9 | 30.0 | 51 of 60 | wallpaper
+won | table Wallpaper | memory with a picture, KB | 7,043 | 839 | 60 of 60 | wallpaper
+won | table Wallpaper | memory in the end, KB | 7,043 | 839 | 60 of 60 | wallpaper
+won | table Wallpaper | peak of resident memory, KB | 26,918 | 2,228 | 60 of 60 | wallpaper
+won | table Wallpaper | start, ms, files on disk | 1.11 | 0.87 | 58 of 60 | wallpaper-cold
+won | first-scootbg | the first picture, ms by the clock | 1.8 | 1.6 | 50 of 60
+won | picture 1080 | png-rgb-8-5-l:noisy, ms | 33.1 | 21.6 | 12 of 12
+won | picture 1080 | png-rgb-8-5-p:noisy, ms | 28.2 | 19.1 | 12 of 12
+won | picture 1080 | png-rgba-8-5-p:noisy, ms | 39.5 | 22.0 | 12 of 12
+won | picture 1080 | png-g-8-5-p:noisy, ms | 20.8 | 14.0 | 12 of 12
+won | picture 1080 | png-pal-8-5-p:noisy, ms | 16.5 | 12.4 | 12 of 12
+won | picture 1080 | jpeg-420:noisy, ms | 19.8 | 16.7 | 11 of 12
+won | picture 1080 | jpeg-444:noisy, ms | 22.9 | 20.3 | 10 of 12
+won | picture 1080 | jpeg-gray:noisy, ms | 18.5 | 13.4 | 12 of 12
+won | picture 1080 | jpeg-420-prog:noisy, ms | 29.6 | 23.2 | 12 of 12
+won | picture 1080 | webp-lossy:noisy, ms | 40.9 | 33.3 | 12 of 12
+won | picture 1080 | webp-lossless:noisy, ms | 47.0 | 33.8 | 11 of 12
+won | picture 1080 | gif:noisy, ms | 39.9 | 15.9 | 12 of 12
+won | picture 16384 | png-rgb-8-5-p:noisy, ms | 2125.9 | 1007.3 | 12 of 12
+won | picture 16384 | jpeg-420:noisy, ms | 873.9 | 682.2 | 12 of 12
+won | picture 2160 | png-rgb-8-5-l:noisy, ms | 108.8 | 63.0 | 12 of 12
+won | picture 2160 | png-rgb-8-5-p:noisy, ms | 92.2 | 55.3 | 12 of 12
+won | picture 2160 | png-rgba-8-5-p:noisy, ms | 123.4 | 65.7 | 12 of 12
+won | picture 2160 | png-g-8-5-p:noisy, ms | 61.8 | 33.3 | 12 of 12
+won | picture 2160 | png-pal-8-5-p:noisy, ms | 48.0 | 34.0 | 12 of 12
+won | picture 2160 | jpeg-420:noisy, ms | 55.8 | 47.2 | 12 of 12
+won | picture 2160 | jpeg-444:noisy, ms | 64.1 | 53.9 | 12 of 12
+won | picture 2160 | jpeg-gray:noisy, ms | 48.2 | 29.5 | 12 of 12
+won | picture 2160 | jpeg-420-prog:noisy, ms | 89.1 | 66.8 | 12 of 12
+won | picture 2160 | webp-lossy:noisy, ms | 119.4 | 96.0 | 12 of 12
+won | picture 2160 | webp-lossless:noisy, ms | 159.5 | 108.1 | 12 of 12
+won | picture 2160 | gif:noisy, ms | 128.2 | 39.9 | 12 of 12
+won | picture 9000-60 | png-rgb-8-5-l:noisy, ms | 1085.5 | 488.9 | 60 of 60
+won | picture 9000 | png-rgb-8-5-l:noisy, ms | 1075.2 | 489.1 | 12 of 12
+won | picture 9000 | png-rgb-8-5-p:noisy, ms | 888.2 | 422.8 | 12 of 12
+won | picture 9000 | png-rgba-8-5-p:noisy, ms | 1315.5 | 539.5 | 12 of 12
+won | picture 9000 | png-g-8-5-p:noisy, ms | 493.1 | 186.2 | 12 of 12
+won | picture 9000 | png-pal-8-5-p:noisy, ms | 331.0 | 183.4 | 12 of 12
+won | picture 9000 | jpeg-420:noisy, ms | 379.3 | 284.3 | 12 of 12
+won | picture 9000 | jpeg-444:noisy, ms | 490.5 | 373.9 | 12 of 12
+won | picture 9000 | jpeg-gray:noisy, ms | 313.0 | 170.0 | 12 of 12
+won | picture 9000 | jpeg-420-prog:noisy, ms | 701.0 | 497.1 | 12 of 12
+won | picture 9000 | webp-lossy:noisy, ms | 923.1 | 734.1 | 12 of 12
+won | picture 9000 | webp-lossless:noisy, ms | 1805.4 | 1102.7 | 12 of 12

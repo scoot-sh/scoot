@@ -25,7 +25,7 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
   The row also moves by itself: Blood against its own copy had 0.067 and 0.095 ms, less in 2 of 12.
 - **The memory of one kind of picture**, an interlaced PNG of 12000x9000. Blood maps the file, and its pages count as Blood's memory, though the kernel can drop them at any time.
   Its own memory is 165 MB and Rust's 310, on our own machine and of `f7fb258ca`, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
-  Not mended yet: the pages could be given back as they are read.
+  **Mended since** (`0ffce1293`): the pages are given back as they are read. On our own machine 322 MB in Rust and 169 in Blood, 1,085 and 489 ms, 60 of 60 rounds.
 
 - **Not played on GitHub, and lost too**: how soon the launcher, the bar and a new panel are on the screen, by up to 9 ms. Mended since; [their own part](#until-something-new-is-on-the-screen) has all figures.
 
@@ -48,8 +48,8 @@ Between it and 0.10.0 one thing changed in the programs: when scoot tries the lo
 ## Until something new is on the screen
 
 A client films a headless output and has the next picture that looks another way (`compositor/first-shown.py`, 60 rounds on 29 December, ms by the clock, medians; each program on its own compositor).
-**"Now" is `02859c7ed` in all tables of this part.** The review found two faults there: a client could hear of two frames for one refresh, and a frame that waited behind one the screen had not answered counted as shown.
-They are mended since. The first mend held a client in a window of another desktop to 56 frames a second after one empty commit when the host shows more than 60, and that is mended too. Nothing was timed again after either. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
+**"Now" is `02859c7ed` in all tables of this part, except the last row, the one in a window of another desktop.** The review found two faults there: a client could hear of two frames for one refresh, and a frame that waited behind one the screen had not answered counted as shown.
+They are mended since. The first mend held a client in a window of another desktop to 56 frames a second after one empty commit when the host shows more than 60, and that is mended too. After the first mend only that last row was timed, of `c1449388a`, and after the second nothing. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
 **Three of these rows were lost** by `0787bf8c8`, and the launcher's by 0.10.0 too: this counts the wait for the compositor's frame, which the rows of 0.10.0 above do not. They are mended since.
 
 | Until it is seen | Rust | Blood before | Blood now | Now less than Rust in |
@@ -83,7 +83,8 @@ They are mended since. The first mend held a client in a window of another deskt
   | 2,000 empty commits a second, each with another margin | 16.2 | 2.78 | 2.74 | 25 of 60, level |
 
   The last row in a window of another desktop (`HOST=SCOOT`), of `c1449388a`, the first form of the mended code, 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
-
+- **A limit that is left.** In a window of a desktop that shows 144 frames a second, a client that needs 17 to 20 ms for a picture, beside one that commits only empty frames: 28 to 30 pictures a second. Alone it has 36 to 47, and beside the other it had 24 to 26 before the change (two live runs each, by the reviewer).
+  An empty frame that is told while the client draws holds back the news of its picture, by up to 16.7 ms.
 - **A run before it**, of `28613d150` with a first form of the script: the launcher 12.7 and 21.4 (8 of 60), the panel after 1.5 ms 7.08 and 14.3, after 60 ms 0.14 and 0.88 (40 rounds).
   That form took any new picture for the end. Rust hands out the same picture once more for an empty commit, so its figures there are too low, and the 0.14 is not one of the panel at all.
 - **The rows of the launcher's start that were made with screenshots decide nothing** (below, "start"). Two commands for each look take about 2 ms, more than the launcher needs, and a screenshot is drawn for who asks, whatever the screen waits for.
@@ -471,7 +472,98 @@ when the pairs of both times together say so. What is slower by 2 % or less is t
 Not played there: the lock, whose shipped program may meet a stand-in for PAM only on our own machine; the bar's networks and the pretended cards, which need kernel modules;
 the switcher at other scales and memory after 10 s, whose scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac.
 
-## The same programs on our own machine
+## 0.10.0 on our own machine
+
+A virtual machine with 12 cores on a Mac that others use. Rust and Blood of `28613d150`, by turns, medians, with what GitHub's machines cannot play: the lock, the switcher at three scales, popups with networks, pretended screens, memory after 10 s.
+Every row of all three runs is in `bench/speed/marks/0.10.0-own-machine.txt`.
+
+| | Rows | Won | Level | Lost |
+|---|---|---|---|---|
+| First run, 12 to 120 rounds | 328 | 287 | 40 | 1 |
+| Fresh rounds, mostly 60, of what the first left open | 158 | 138 | 19 | 1 |
+| The wallpaper of `0ffce1293`, a mend after 0.10.0, against the same Rust | 48 | 47 | 1 | 0 |
+
+- **The one row lost, in both runs:** the memory of an interlaced PNG of 12000x9000, 322 MB in Rust and 335 in Blood, as on GitHub. `0ffce1293` mends it: 322 and 169 MB, and the picture is there after 1,085 and 489 ms (60 of 60).
+- **What was played again was laid down before the first round:** a script with a row that was lost or won by little (p from .01 to .2), whichever side it leaned to, was played again whole. Both runs stand here.
+- In the second run many rows took up to twice as long, for both sides. We did not look into why; only the pairs of one run say something.
+- **A narrow row says little here.** Blood against its own copy had 2 of 19 rows as won or lost by chance.
+- The programs are the packages as they ship, byte for byte, with a stand-in for `libpam`: PAM's own time is in neither side's lock.
+- **None of these programs has the later change to when a panel's first picture is drawn** ([its own part](#until-something-new-is-on-the-screen)), and no row was played again after it or after the faults that its review found.
+- Building was not played again: GitHub's rows above have it, all won.
+
+**Level where it was last played.** Rust / Blood, and in how many rounds Blood took less:
+
+| | | First run | Fresh rounds | `0ffce1293` |
+|---|---|---|---|---|
+| Wallpaper | start, ms, files in memory | 1.05 / 0.98, 37 of 60, **level** | 1.20 / 1.09, 43 of 60 | 1.22 / 1.16, 37 of 60, **level** |
+| Launcher | start, ms | 5.09 / 5.51, 23 of 60, **level** | 5.99 / 5.94, 30 of 60, **level** |  |
+| Notifications | start, ms | 1.41 / 1.41, 33 of 60, **level** | 1.31 / 1.35, 34 of 60, **level** |  |
+|  | until rest, us | 1,044 / 1,014, 31 of 60, **level** | 2,343 / 2,055, 36 of 60, **level** |  |
+|  | step 4, us | 478 / 452, 34 of 60, **level** | 1,009 / 971, 36 of 60, **level** |  |
+|  | step 6, us | 477 / 481, 30 of 60, **level** | 951 / 1,004, 28 of 60, **level** |  |
+| Lock, ms, screens 1 | asked for the lock | 2.28 / 2.25, 54 of 120, **level** |  |  |
+| As shipped, scootlaunch | start by the clock, ms | 7.253 / 7.626, 5 of 12, **level** | 8.49 / 8.927, 25 of 60, **level** |  |
+| As shipped, scootnotify | start by the clock, ms | 6.437 / 6.438, 5 of 12, **level** | 6.532 / 6.159, 36 of 60, **level** |  |
+| Switcher, us, scale 1 | cancel | 58 / 60, 29 of 60, **level** | 102 / 87, 32 of 60, **level** |  |
+|  | cancel again | 52 / 50, 31 of 60, **level** | 103 / 97, 30 of 60, **level** |  |
+| Switcher, us, scale 1.5 | cancel again | 56 / 55, 30 of 60, **level** | 143 / 133, 37 of 60, **level** |  |
+| Switcher, us, scale 2 | cancel | 94 / 95, 30 of 60, **level** | 252 / 271, 32 of 60, **level** |  |
+|  | cancel again | 74 / 69, 30 of 60, **level** | 178 / 176, 34 of 60, **level** |  |
+| Reload, ms by the clock | the same | 0.345 / 0.454, 24 of 60, **level** | 0.432 / 0.379, 37 of 60, **level** |  |
+|  | a gap | 0.569 / 0.550, 27 of 60, **level** | 0.504 / 0.431, 28 of 60, **level** |  |
+|  | a look | 0.567 / 0.591, 25 of 60, **level** | 0.457 / 0.470, 25 of 60, **level** |  |
+| Cards over a frosted wallpaper | a move to another card, us | 775.5 / 760, 16 of 24, **level** | 866.5 / 859, 34 of 60, **level** |  |
+| As shipped, scootbg | start by the clock, ms | 5.444 / 4.903, 11 of 12 | 5.25 / 4.924, 37 of 60, **level** |  |
+| Popups | tray: the second, us | 357 / 303, 39 of 60 | 528 / 477, 35 of 60, **level** |  |
+
+Level by their nature are six more: a second at rest of the bar and of the lock (0 on both sides), screenshots refused (none, at two sizes), and the pointer on a pretended screen, 60 frames a second with the GPU and without.
+
+**Level in one run and won in the last:**
+
+| | | First run | Fresh rounds | `0ffce1293` |
+|---|---|---|---|---|
+| Bar | start, ms, files in memory | 2.49 / 2.22, 9 of 12, **level** | 3.07 / 2.32, 53 of 60 |  |
+| Notifications | start, ms, files in memory | 1.40 / 1.43, 35 of 60, **level** | 1.50 / 1.39, 42 of 60 |  |
+| Launcher | start, ms, programs installed before | 2.72 / 3.08, 32 of 60, **level** | 5.74 / 5.25, 42 of 60 |  |
+| Text login | waits, us | 946 / 854, 8 of 12, **level** | 971 / 827, 48 of 60 |  |
+| Launcher | until rest, us | 3,744 / 3,319, 37 of 60, **level** | 4,452 / 4,075, 45 of 60 |  |
+| Gallery | the same by the clock, us | 13,897 / 9,219, 9 of 12, **level** | 14,698 / 10,559, 58 of 60 |  |
+|  | until rest, us | 15,512 / 11,098, 9 of 12, **level** | 16,420 / 12,500, 57 of 60 |  |
+|  | step 6, us | 1,824 / 1,264, 9 of 12, **level** | 2,020 / 1,513, 56 of 60 |  |
+| Notifications | step 5, us | 538 / 573, 33 of 60, **level** | 980 / 881, 40 of 60 |  |
+| Switcher, us, scale 1 | fresh | 903 / 736, 36 of 60, **level** | 1559 / 1569, 40 of 60 |  |
+|  | open | 387 / 365, 34 of 60, **level** | 734 / 601, 45 of 60 |  |
+| Switcher, us, scale 1.5 | cancel | 78 / 71, 34 of 60, **level** | 211 / 186, 40 of 60 |  |
+| Switcher, us, scale 2 | fresh | 993 / 811, 37 of 60, **level** | 2080 / 1889, 44 of 60 |  |
+| Many who hold a question open | 5 held us, the slowest hundredth | 71.75 / 70.90, 20 of 30, **level** | 71.62 / 70.21, 51 of 60 |  |
+| Popups | tray: the first, us | 433 / 348, 36 of 60, **level** | 597 / 546, 41 of 60 |  |
+|  | wifi_tip: the first, us | 540 / 465, 14 of 20, **level** | 535 / 429, 45 of 60 |  |
+| Wallpaper | start, ms | 1.14 / 1.06, 39 of 60 | 0.98 / 1.02, 34 of 60, **level** | 0.95 / 0.86, 41 of 60 |
+
+Of the switcher's first opening at scale 1 Blood's median is the higher one in the second run, though it took less in 40 of 60 pairs. The first start of the launcher with programs installed before is won in the same way in the first run (4.27 and 4.51 ms, 40 of 60), and plainly in the second (7.48 and 6.52, 45).
+
+**Some of what was won**, all the rest is in the file:
+
+| | | First run | Fresh rounds | `0ffce1293` |
+|---|---|---|---|---|
+| From the start, scoot | the first answer, ms by the clock | 11.0 / 3.2, 60 of 60 |  |  |
+| From the start, scootbar | the first picture, ms by the clock | 2.6 / 1.9, 56 of 60 |  |  |
+| From the start, scootlaunch | the first picture, ms by the clock | 2.2 / 1.4, 59 of 60 |  |  |
+| From the start, scootbg | the first picture, ms by the clock | 3.2 / 2.8, 44 of 60 |  | 1.8 / 1.6, 50 of 60 |
+| From the start, scootnotify | the bus knows it, ms by the clock | 4.0 / 3.4, 50 of 60 |  |  |
+| Compositor | a letter in a terminal, us | 208 / 53.8, 12 of 12 |  |  |
+|  | a workspace switch, ms | 1.96 / 0.88, 12 of 12 |  |  |
+|  | memory with a window, KB | 22,605 / 12,788, 12 of 12 |  |  |
+| Lock, ms, screens 1 | locked | 12.62 / 2.69, 119 of 120 |  |  |
+|  | the first picture | 10.97 / 7.69, 112 of 120 |  |  |
+| Lock, ms, screens 2 | locked | 27.28 / 11.71, 120 of 120 |  |  |
+|  | the first picture | 16.77 / 10.86, 118 of 120 |  |  |
+| A frame, ms | layers stretched | 53.1 / 35.9, 16 of 16 |  |  |
+|  | layers turned | 55.7 / 34.8, 16 of 16 |  |  |
+| As shipped, scootbar | memory after 10 s, KB | 4558 / 2174, 12 of 12 | 4538 / 2175, 60 of 60 |  |
+| As shipped, scootlaunch | memory after 10 s, KB | 3436 / 2344, 12 of 12 | 3413 / 2349, 60 of 60 |  |
+
+## Before that, on our own machine: 0.10.0 but for its last change
 
 A virtual machine with 12 cores on a Mac that others use, 60 rounds in turns, medians. Blood is `f7fb258ca` with the lists of functions that 0.10.0 has:
 
