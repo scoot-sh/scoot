@@ -35,4 +35,6 @@ test "each kind of event has a place of its own" {
         assert one != 0 && one & (one - 1) == 0 && all & one == 0
         all |= one
     }
+    // A new kind is to be named above too.
+    assert all == 1023
 }

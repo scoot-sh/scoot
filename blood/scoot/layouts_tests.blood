@@ -78,7 +78,10 @@ test "a change of layout is told once, and to who asked for it" {
         r.tap(CAPS)
         r.house.run()
         assert std.text.from_utf8_lossy(heard(fd) ?? []) == "{\"type\":\"keyboard_changed\",\"name\":\"English (US)\",\"index\":0}\n"
-        assert r.house.asks("{\"type\":\"key\",\"keys\":\"Caps_Lock\"}")?.starts_with("{\"type\":")
+        // Here that key goes to the next layout, and locks nothing without Shift.
+        let said = r.house.asks("{\"type\":\"key\",\"keys\":\"Caps_Lock\"}")?
+        assert said.starts_with("{\"type\":\"error\"") && said.contains("unmodified level")
+        assert (heard(fd) ?? [1]).is_empty()
         scoot.sys.close(fd)
         r.close()
     } }

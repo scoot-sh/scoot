@@ -274,7 +274,7 @@ test "an event split across reads is taken whole" {
         assert rx.next()? is .None
         tx.write_out(10, tx.out.len())?
         rx.fill()?
-        let .Some(e) = rx.next()? else { return }
+        let .Some(e) = rx.next()? else { assert false; return }
         assert e.object == 9 && e.opcode == 1
         assert rx.bytes(e, 0).eq(b"DP-1\x00")
         assert rx.word(e, rx.after(e, 0)) == 42

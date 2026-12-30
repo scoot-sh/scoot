@@ -68,6 +68,9 @@ test "what is seen can be clicked and what cannot be seen cannot, whatever is op
                 std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
                 for (width, height) in [(1280i64, 800i64), (400, 800)] {
                     let r = up_on(dir, width, height)?
+                    // Else it holds nothing against anything.
+                    let face = r.c.faces.find_index({ f => f.id == r.g.trim.parent }) ?? 99
+                    assert face < r.c.faces.len() && r.c.whole(face).width == r.g.trim.parent_size[0] && r.c.whole(face).height == r.g.trim.parent_size[1]
                     assert touches(r.g, r.c) == ""
                     assert r.g.trim.spots is .Some(_)
                     let (chip, buttons) = if r.g.trim.spots is .Some(s) { (s.chip, s.buttons) } else { (scootui.draw.geom.NONE, [scootui.draw.geom.NONE; 3]) }

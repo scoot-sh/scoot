@@ -143,7 +143,7 @@ describe("terrain shape and hour", () => {
     expect(g.relight(terrain({}), { hour: "blue" }).layers[1]).toEqual({ type: "terrain3d", hour: "blue" })
   })
   it("generateScene refuses shape and hour for a scene without terrain", () => {
-    expect(g.generateScene({ spec: sceneOf(SECOND_SCENE_LOOK), hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
+    expect(g.generateScene({ spec: sceneOf(SECOND_SCENE_LOOK), hour: "golden" })).toMatchObject({ ok: false, error: "shape and hour apply to a terrain3d layer, and this scene has none" })
   })
   it("every terrain scene takes every shape and hour", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)

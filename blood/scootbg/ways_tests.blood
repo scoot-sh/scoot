@@ -73,8 +73,8 @@ test "a front drawn step by step is as if drawn at once, and changes only what i
     let (old, new) = (xrgb(HERE), even(Color { r: 200, g: 30, b: 90 }, HERE))
     let n = old.len()
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let (a, b) = (std.os.into_raw(scootkit.sys.memfd(n) catch { _ => return }), std.os.into_raw(scootkit.sys.memfd(n) catch { _ => return }))
-        let (step, whole) = (scootkit.sys.Shared.map(a, n) catch { _ => return }, scootkit.sys.Shared.map(b, n) catch { _ => return })
+        let (a, b) = (std.os.into_raw(scootkit.sys.memfd(n)?), std.os.into_raw(scootkit.sys.memfd(n)?))
+        let (step, whole) = (scootkit.sys.Shared.map(a, n)?, scootkit.sys.Shared.map(b, n)?)
         let all = ""
         let areas: Vec<Area> = []
         for kind in [Kind.Wipe, .Grow, .Bloom, .Curtain, .Dawn, .Dusk] {

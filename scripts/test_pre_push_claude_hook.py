@@ -21,6 +21,8 @@ import time
 import unittest
 from pathlib import Path
 
+import parallel_tests
+
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "scripts" / "pre-push-claude-hook"
 
@@ -275,8 +277,8 @@ class Hook(unittest.TestCase):
 
     def test_gates_of_one_command_share_the_time_limit(self):
         # Each gate alone fits in the limit; both do not.
-        self.plant(sleep=3)
-        self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = "5"
+        self.plant(sleep=1.5)
+        self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = "2.5"
         self.assert_fails_open(self.hook(f"git push; git -C {self.other} push"), "in time")
 
     # -- everything else passes at once --------------------------------------
@@ -470,7 +472,7 @@ class Hook(unittest.TestCase):
 
     def test_a_time_limit_that_is_no_number_of_seconds_is_the_default(self):
         # nan never runs out and inf cannot be waited for.
-        self.plant(sleep=1)
+        self.plant()
         for limit in ("nan", "inf", "-inf", "1e300", "-1", "soon", ""):
             with self.subTest(limit=limit):
                 self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = limit
@@ -493,7 +495,7 @@ class Hook(unittest.TestCase):
             with self.subTest(how=how):
                 pids.write_text("")
                 env = dict(self.env, TMPDIR=str(scratch),
-                           SCOOT_PRE_PUSH_HOOK_TIMEOUT="3" if how == "time limit" else "60")
+                           SCOOT_PRE_PUSH_HOOK_TIMEOUT="10" if how == "time limit" else "60")
                 hook = subprocess.Popen([str(HOOK)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
                 hook.stdin.write(event)
@@ -679,4 +681,4 @@ runpy.run_path({str(HOOK) + '.py'!r})["run_gate"]({str(self.repo)!r}, [], 60)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(parallel_tests.main(__file__))

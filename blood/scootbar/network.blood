@@ -411,7 +411,7 @@ test "the menu reads the names, and a second one ends the first" {
             assert w.act(s, "menu", .None, mut leaving) == ""
             let first = w.menu.pid
             let names = ""
-            for _ in 0..400 {
+            for _ in 0..12_000 {
                 names = std.sys.Fs.read_text("${dir}/names") ?? ""
                 if names != "" { break }
                 std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })

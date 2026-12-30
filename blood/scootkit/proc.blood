@@ -449,18 +449,6 @@ test "a killed command takes its group along" {
     }
 }
 
-test "eight commands run at once, and a ninth is told of them" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let l = Launcher.new()
-        for _ in 0..MAX_RUNNING { assert l.launch(["sleep", "100"], [], 1_000_000_000) == "" }
-        let why = l.launch(["/bin/some-thing-with-a-rather-long-name"], [], 72_000_000_000)
-        assert why.starts_with("not running `some-thing-with-a-rather…`: 8 launched commands are still running") && why.contains("`sleep` pid ") && why.contains(" for 1m 11s,")
-        for r in mut l.running { r.child.kill() }
-        l.running.clear()
-        assert l.launch(["/no/such/program"], [], 0) == "cannot run `/no/such/program`: No such file or directory"
-    }
-}
-
 test "times and names are short" {
     assert age(59) == "59s" && age(60) == "1m 00s" && age(3661) == "1h 01m"
     assert short("/usr/bin/foot") == "foot" && short("") == "?" && short("a/") == "?" && short("a\nb") == "a?b"

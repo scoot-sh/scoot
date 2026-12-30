@@ -96,11 +96,23 @@ test "what a TryExec names must be a file that may be run" {
     }
 }
 
+test "programs are looked for in whole paths, or where they usually are" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("XDG_DATA_HOME", "/own")
+        for (said, want) in [("/a:b:/c", ["/own", "/a", "/c"].to_vec()), ("a:b", ["/own", "/usr/local/share/", "/usr/share/"].to_vec()), ("", ["/own", "/usr/local/share/", "/usr/share/"].to_vec())] {
+            std.sys.Env.Test.set("XDG_DATA_DIRS", said)
+            assert Places.of(false).data == want
+        }
+    }
+}
+
 test "names are in the first language that is set" {
     provide { std.sys.Env.Test } {
         for (key, raw) in [("LC_ALL", ""), ("LC_MESSAGES", "de_DE.UTF-8"), ("LANG", "fr_FR")] { std.sys.Env.Test.set(key, raw) }
         assert Places.of(false).taste.locale.forms == scootkit.entry.Locale.of("de_DE.UTF-8").forms
         assert Places.of(true).taste.lenient && !Places.of(false).taste.lenient
+        std.sys.Env.Test.set("LC_ALL", "fr_FR")
+        assert Places.of(false).taste.locale.forms == scootkit.entry.Locale.of("fr_FR").forms
     }
 }
 

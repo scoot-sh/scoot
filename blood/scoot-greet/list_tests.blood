@@ -143,6 +143,12 @@ test "a login is remembered over what others wrote meanwhile, and over nothing u
         let path = "${dir.path()}/state"
         assert recall(path)?.0 == Memory {}
         assert remember(path, News { login: "ann", session: "scoot", listed: true, hidden: false })? == ""
+        // Not through a link that lies where it is put together.
+        put(dir.path(), "other", "mine")
+        let own = "${dir.path()}/own"
+        std.sys.Fs.symlink("${dir.path()}/other", "${own}.new")?
+        assert remember(own, News { login: "ann", session: "scoot", listed: true, hidden: false })? == ""
+        assert std.sys.Fs.read_text("${dir.path()}/other")? == "mine" && recall(own)?.0.last_user == "ann"
         // What a crash left, and a hand's edit.
         put(dir.path(), "state.new", "half")
         put(dir.path(), "state", "${std.sys.Fs.read_text(path)?}session bob sway\nnonsense\n")
@@ -259,6 +265,26 @@ test "a key nobody knows is told of so that it can be read, whatever is in it" {
     let notes: Vec<str> = []
     let _ = Settings.read(std.bytes.of_str("[power]\n\"\\U0000200b\\U000000e9\\U00000000\\U00000001\" = 1\n${"k".repeat(41)} = 1\n"), mut notes)
     assert notes.len() == 2 && notes[0] == "unknown setting `power.\\u{200b}\\u{e9}\\u{0}\\u{1}`" && notes[1] == "unknown setting `power.${"k".repeat(40)}`"
+}
+
+test "of 33 sessions 32 are offered and that is said, but not of 32 and one that would not be offered anyway" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let entry = "[Desktop Entry]\nExec=run\nName=S\n"
+        for i in 0..MAX_SESSIONS { put(root, "a/wayland-sessions/s${10 + i}.desktop", entry) }
+        // The user's own of a name that is there, one that hides itself, and one whose program is gone.
+        put(root, "b/wayland-sessions/s10.desktop", entry)
+        put(root, "b/wayland-sessions/x.desktop", "${entry}Hidden=true\n")
+        put(root, "b/wayland-sessions/y.desktop", "${entry}TryExec=no-such-program\n")
+        let notes: Vec<str> = []
+        assert list_sessions(["${root}/a", "${root}/b"], scootkit.entry.Locale {}, ["/bin"], mut notes).all.len() == MAX_SESSIONS
+        assert std.text.join(notes, "|") == ""
+        put(root, "b/wayland-sessions/z.desktop", entry)
+        assert list_sessions(["${root}/a", "${root}/b"], scootkit.entry.Locale {}, ["/bin"], mut notes).all.len() == MAX_SESSIONS
+        assert std.text.join(notes, "|") == "more than 32 sessions; the rest are not offered"
+    }
 }
 
 test "of a folder with too many sessions the first by name are read, and that is said" {

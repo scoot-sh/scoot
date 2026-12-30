@@ -116,6 +116,7 @@ on:
       - '.github/workflows/release-pr.yml'
       - 'scripts/release-pr'
       - 'scripts/test_release_pr.py'
+      - 'scripts/parallel_tests.py'
       - 'scripts/release-publish'
       - 'scripts/test_release_publish.py'
       # What a release PR changes (the version, and the changelog the notes

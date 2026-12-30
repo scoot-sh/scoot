@@ -125,15 +125,19 @@ describe("the hard ceiling", () => {
 describe("a hung IndexedDB", () => {
   const hangs = { open: () => ({}) } as unknown as IDBFactory
   it("times out an open that never settles, then stops using IndexedDB", async () => {
-    const store = idbStore(() => hangs, 30)
-    const t = Date.now()
-    expect(await store.get("live:x")).toBeNull()
-    expect(Date.now() - t).toBeLessThan(500)
-    // Off for the session: the next calls return at once.
-    const t2 = Date.now()
-    expect(await store.get("live:y")).toBeNull()
-    await store.put("live:y", new Blob(["x"]))
-    expect(Date.now() - t2).toBeLessThan(15)
+    vi.useFakeTimers()
+    try {
+      const store = idbStore(() => hangs, 30)
+      const first = store.get("live:x")
+      await vi.advanceTimersByTimeAsync(30)
+      expect(await first).toBeNull()
+      // Off for the session: the next calls wait for nothing, on a clock that stands still.
+      expect(await store.get("live:y")).toBeNull()
+      await store.put("live:y", new Blob(["x"]))
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it("times out a get whose transaction never completes", async () => {
     const stuck = {
@@ -147,13 +151,16 @@ describe("a hung IndexedDB", () => {
     expect(await store.get("k")).toBeNull()
   })
   it("paints anyway: a raster through a hung store draws and shows, and the next paint does not wait", async () => {
-    setBitmapStore(idbStore(() => hangs, 30))
+    let asks = 0
+    const counted = { open: () => (asks++, {}) } as unknown as IDBFactory
+    setBitmapStore(idbStore(() => counted, 30))
     const first = await rasterScene("live:h1", "<svg/>", 1920, 1080, 0, "image/png")
     expect(first.url).toMatch(/^blob:/)
-    const t = Date.now()
-    const second = await rasterScene("live:h2", "<svg/>", 1920, 1080, 0, "image/png")
+    vi.useFakeTimers()
+    // The clock stands still: a paint that waited for the store would never end.
+    const second = await rasterScene("live:h2", "<svg/>", 1920, 1080, 0, "image/png").finally(() => vi.useRealTimers())
     expect(second.url).toMatch(/^blob:/)
-    expect(Date.now() - t).toBeLessThan(15)
+    expect(asks).toBe(1)
     expect(draws).toBe(2)
   })
   it("uses a short timeout by default", async () => {

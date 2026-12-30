@@ -6,7 +6,7 @@
 // resolution, the BMP strips, composition, and determinism. Drawing itself
 // needs a browser: scripts/raster-fuzz.cjs (STYLE=only) and
 // scripts/gl-determinism.cjs cover it.
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE, type Env } from "../src/wallpaper/catalog"
@@ -321,13 +321,14 @@ describe("determinism and composition", () => {
 describe("the bitmap cache key", () => {
   it("hashes every wallpaper module that decides a scene's pixels (vite.config.ts), these new ones included", () => {
     const config = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf8")
-    // The validator's limits, the cost model, the library list and the page's
+    // The validator's limits, the cost model and the page's
     // bitmap cache decide no pixel; nor does the camera solver until a layer
     // calls it (then it joins the list), nor the bake checks' perceptual
     // comparison, nor the output-shape rule (which sizes are baked, never a
     // pixel at a size). Subdirectories (gl/, places/, ...) count too.
-    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts", "gl/bitmaps.ts", "aspects.ts"])
+    const pixelFree = new Set(["spec.ts", "cost.ts", "solve.ts", "perceptual.ts", "gl/bitmaps.ts", "aspects.ts"])
     const root = resolve(__dirname, "../src/wallpaper")
+    for (const f of pixelFree) expect(existsSync(resolve(root, f)), f).toBe(true)
     const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.split("\\").join("/")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f))
     expect(files).toContain("places/observatory.ts")
     expect(files).toContain("places/skyline.ts")

@@ -199,7 +199,11 @@ test "of a repository only plain files of a look are read" {
     assert listed("") == "0"
     assert listed("120000 blob ${ID} 3\tpreview.png\0") == "refused: preview.png is a symlink: ${ONLY}"
     assert listed("160000 commit ${ID} -\tsub\0") == "refused: sub is a submodule: ${ONLY}"
-    for bad in ["100644 blob ${ID} 3\tMakefile\0", "100644 blob ${ID} 3\t../a.png\0", "100644 blob ${ID} 3\ta\nb.png\0", "100644 blob --upload 3\tlook.toml\0", "100644 blob ${ID} x\tlook.toml\0", "100644 blob ${ID} 3 look.toml\0", "100644 blob\tlook.toml\0"] { assert listed(bad) != "1" }
+    for (bad, why) in [("Makefile", "refused: Makefile"), ("../a.png", "refused: ../a.png: file: "), ("a\nb.png", "refused: a path in the repository holds a control character: ")] {
+        let said = listed("100644 blob ${ID} 3\t${bad}\0")
+        if !said.starts_with(why) { assert said == why }
+    }
+    for bad in ["100644 blob --upload 3\tlook.toml\0", "100644 blob ${ID} x\tlook.toml\0", "100644 blob ${ID} 3 look.toml\0", "100644 blob\tlook.toml\0"] { assert listed(bad) == "git printed an unreadable tree listing" }
 }
 
 test "no more files of a repository are read than a look may have" {
@@ -333,7 +337,7 @@ test "a program is told to read its theme by the number this system has for that
 }
 
 test "without a word from the system a save is found by looking" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host } { provide { std.sys.Clock.Test } {
         std.r#test.with_temp_dir("looks") { d =>
             std.sys.Fs.create_dir("${d}/a")?
             let were = seen("${d}/a")
@@ -349,7 +353,7 @@ test "without a word from the system a save is found by looking" {
             std.sys.Fs.remove_tree("${d}/a")?
             assert look_again("${d}/a", mut were, -1) == .Gone
         }?
-    }
+    } }
 }
 
 test "the next install takes away what killed ones left, and nothing of one that runs" {

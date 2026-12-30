@@ -21,7 +21,7 @@ test "the supervisor leaves no core, nor does what it starts, and it ends with g
             let door = std.os.into_raw(std.os.unix_listen("${dir}/journal", 1)?)
             defer std.os.close_quiet(std.os.from_raw(door))
             assert dumpable()? == 1 && parting()? == 0
-            let end = supervise(Watched { log: "${dir}/log", journal: "${dir}/journal", parent: 1 })
+            let end = supervise(Watched { log: "${dir}/log", journal: "${dir}/journal", parent: scootkit.sys.Sys.getpid() })
             let (dumps, sig) = (dumpable()?, parting()?)
             as_before()?
             assert end == FAILED && dumps == 0 && sig == 15
@@ -30,7 +30,7 @@ test "the supervisor leaves no core, nor does what it starts, and it ends with g
             defer std.os.close_quiet(move line)
             let got: Vec<u8> = []
             while got.read_from_fd_upto(line, 4096)? > 0 {}
-            assert std.text.from_utf8_lossy(got).ends_with("scootgreet: process 1, named by --parent, is gone or did not start this directly\n") && !wait(door, 0)
+            assert std.text.from_utf8_lossy(got).ends_with("scootgreet: process ${scootkit.sys.Sys.getpid()}, named by --parent, is gone or did not start this directly\n") && !wait(door, 0)
             // Neither limit can be raised again: soft and hard.
             assert std.sys.Fs.read_text("/proc/self/limits")?.split("\n").any({ l => l.starts_with("Max core file size") && l.split(" ").filter({ w => w == "0" }).len() == 2 })
         }?

@@ -11,7 +11,7 @@ test "what would keep the locker from working is found without a lock" {
         assert fault(ready, [dir.clone()], LONG).contains("PAM has no service")
         std.sys.Fs.write("${dir}/other", b"auth required pam_deny.so\n")?
         assert fault(ready, [dir.clone()], LONG).contains("PAM has no service") && !serves(["/nowhere", dir.clone()])
-        std.sys.Fs.write("${dir}/other", b"@include common-auth\n")?
+        std.sys.Fs.write("${dir}/other", b"# auth required pam_deny.so\n@include common-auth # not pam_deny.so\n")?
         assert serves(["/nowhere", dir.clone()])
         std.sys.Fs.remove("${dir}/other")?
         std.sys.Fs.write("${dir}/scootlock", b"")?

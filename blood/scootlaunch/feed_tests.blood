@@ -65,6 +65,12 @@ test "scoot agrees, refuses, says something else, goes or keeps silent" {
             std.os.close_quiet(std.os.from_raw(theirs))
             std.os.close_quiet(std.os.from_raw(ours))
         }
+        // It hangs up once it was asked: nothing more comes of it.
+        let (asks, hears) = pair()?
+        let _ = std.os.Libc.shutdown(hears, 1)?
+        let g = over(asks)
+        assert (try { g.ask(std.sys.Clock.now() + 60_000_000_000)?; "" } catch { No { why } => why }) == "scoot answered the switcher subscription with something else"
+        for fd in [asks, hears] { std.os.close_quiet(std.os.from_raw(fd)) }
         let (ours, theirs) = pair()?
         std.os.close_quiet(std.os.from_raw(theirs))
         let f = over(ours)

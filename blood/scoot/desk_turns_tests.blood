@@ -237,6 +237,27 @@ test "the answers to what came together go out together, when the turn ends or t
     }
 }
 
+test "who waits for a still screen is told when it is, or that his time is up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { provide { std.sys.Clock.Test } {
+        let h = hall(3)?
+        let from = std.sys.Clock.now()
+        for (i, quiet_ms, timeout_ms) in [(0u64, 50u64, 1000u64), (1, 1000, 100), (2, 200, std.u64.MAX)] { let _ = h.desk.takes(h.desk.server.id(i), .WaitIdle { quiet_ms, timeout_ms }) }
+        // Something was drawn 40 ms ago, and again and again.
+        h.desk.finish(from + 60 * MS, from + 40 * MS)
+        assert h.read(0).is_empty() && h.read(1).is_empty()
+        h.desk.finish(from + 90 * MS, from + 40 * MS)
+        assert h.read(0) == "{\"type\":\"idle\",\"waited_ms\":90}\n" && h.read(1).is_empty()
+        h.desk.finish(from + 100 * MS, from + 99 * MS)
+        assert h.read(1).contains("timed out waiting for the screen to settle")
+        // Nobody waits for more than a minute.
+        h.desk.finish(from + LONGEST_WAIT_MS * MS - 1, from + LONGEST_WAIT_MS * MS - 1)
+        assert h.read(2).is_empty()
+        h.desk.finish(from + LONGEST_WAIT_MS * MS, from + LONGEST_WAIT_MS * MS)
+        assert h.read(2).contains("timed out waiting for the screen to settle")
+        h.close()
+    } }
+}
+
 test "a subscriber hears of an output once for each change, however many outputs there are" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let h = hall(1)?
@@ -246,11 +267,16 @@ test "a subscriber hears of an output once for each change, however many outputs
         for turn in 1u64..6 {
             // Something changed that no subscriber hears of.
             w.news += 1
+            // And once something that they do.
+            if turn == 4 { let _ = w.add_output("three", 400, 300, 120, .None) }
             h.desk.tell(w)
             h.desk.server.flush(0)
-            let lines = h.read(0).split("\n").len() - 1
-            // The columns of both, to begin with.
-            assert h.desk.told.len() == 2 && lines == (if turn == 1 { 2 } else { 0 })
+            let heard = h.read(0)
+            assert h.desk.told.len() == (if turn < 4 { 2 } else { 3 })
+            // The columns of both to begin with, then all of the new one alone.
+            if turn == 1 { assert heard.split("\"type\":\"columns\"").len() == 3 && heard.split("\"name\":\"two\"").len() == 2 && heard.split("\n").len() == 3 }
+            if turn == 4 { assert heard.split("\"name\":\"three\"").len() == 3 && heard.split("\n").len() == 3 }
+            if turn != 1 && turn != 4 { assert heard == "" }
         }
         h.close()
     }

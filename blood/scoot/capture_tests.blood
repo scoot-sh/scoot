@@ -72,7 +72,7 @@ fn usual_shot(mut p: Play, mut g: Guest, mut t: std.Tape) {
 }
 
 /// A session, a frame of it and what the frame is to be drawn in.
-priv fn Stage.shoots(mut e: Stage, session: u32, buffer: u32) -> u32 {
+fn Stage.shoots(mut e: Stage, session: u32, buffer: u32) -> u32 {
     let f = e.g.fresh()
     scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut e.g.out, session, f)
     e.g.say(mut e.w)
@@ -81,7 +81,7 @@ priv fn Stage.shoots(mut e: Stage, session: u32, buffer: u32) -> u32 {
     f
 }
 
-priv fn Stage.camera(mut e: Stage, options: u32) -> u32 {
+fn Stage.camera(mut e: Stage, options: u32) -> u32 {
     let source = e.g.fresh()
     scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut e.g.out, ALBUM, source, SCREEN)
     e.g.say(mut e.w)

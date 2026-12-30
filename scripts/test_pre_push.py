@@ -21,6 +21,8 @@ import time
 import unittest
 from pathlib import Path
 
+import parallel_tests
+
 ROOT = Path(__file__).resolve().parent.parent
 GATE = ROOT / "scripts" / "pre-push"
 CHECKS = ("check-repo-rules", "check-pr-title")
@@ -68,6 +70,9 @@ def stub(log):
     )
 
 
+TOOLS = "python3 git sh bash env basename cat chmod cp cut dirname grep head kill ls mkdir mv rm sed sleep sort touch tr uname".split()
+
+
 class Gate(unittest.TestCase):
     """The gate's own logic, on stub checks and stub tools."""
 
@@ -98,8 +103,16 @@ class Gate(unittest.TestCase):
         git(self.repo, "checkout", "-q", "-b", "topic")
         for tool in ("nix", "nixfmt"):
             executable(self.bin / tool, stub(self.log))
+        # Only what the gate needs: a nix, a nixfmt or a blood of the machine would
+        # answer where a test took ours away, wherever python3 comes from.
+        tools = self.state / "tools"
+        tools.mkdir()
+        for tool in TOOLS:
+            found = sys.executable if tool == "python3" else shutil.which(tool)
+            if found:
+                (tools / tool).symlink_to(found)
         self.env = dict(os.environ)
-        self.env["PATH"] = f"{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
+        self.env["PATH"] = f"{self.bin}{os.pathsep}{tools}"
         for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE", "SCOOT_PR_TITLE"):
             self.env.pop(var, None)
 
@@ -844,6 +857,8 @@ class PlantedViolations(unittest.TestCase):
         cls.repo = Path(cls.tmp.name) / "repo"
         git(ROOT, "clone", "-q", "--shared", str(ROOT), str(cls.repo))
         shutil.copytree(ROOT / "scripts", cls.repo / "scripts", dirs_exist_ok=True)
+        # In the shell that has Blood, the gate would run every test of blood/ here.
+        executable(cls.repo / "scripts" / "blood-test", "#!/bin/sh\n")
         lib = cls.repo / "blood" / "planted-lib"
         lib.mkdir()
         (lib / "package.blood").write_text('/// Planted by a test.\nPackage { name: "planted_lib" }\n')
@@ -903,4 +918,4 @@ class PlantedViolations(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(parallel_tests.main(__file__))

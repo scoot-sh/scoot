@@ -10,6 +10,15 @@ priv fn Peer.say(mut p: Peer, object: u32, opcode: u32, words: [u32]) needs { st
     p.wire.flush() catch { scootkit.wire.Lost { why } => std.r#test.fail_msg(why) }
 }
 
+/// Tells of a seat, by its name in the registry.
+priv fn Peer.seat(mut p: Peer, name: u32) {
+    p.wire.begin(2, 0)
+    p.wire.uint(name)
+    p.wire.text(b"wl_seat")
+    p.wire.uint(10)
+    p.wire.end()
+}
+
 /// Sends `text` as the keymap of keyboard `id`, said to be `size` long.
 priv fn Peer.keymap(mut p: Peer, id: u32, text: [u8], size: u64) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
     let file = scootkit.sys.memfd(text.len()) catch { std.os.Errno { .. } => { std.r#test.fail_msg("no memory"); return } }
@@ -39,6 +48,7 @@ priv fn news(mut sh: scootui.shell.Shell) -> str needs { std.os.Libc, std.sys.Cl
                     .Lights => "${all} lights"
                     .Pointer { surface, x, moved, .. } => "${all} ${if moved { "to" } else { "under" }}:${surface}@${x / 256}"
                     .PointerLeft => "${all} left"
+                    .Wheel(by) => "${all} wheel:${by}"
                     _ => all
                 }
             }
@@ -54,11 +64,7 @@ test "keys, repeats and focus come out as news" {
         defer std.os.close_quiet(move mine)
         defer std.os.close_quiet(move theirs)
         let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
-        p.wire.begin(2, 0)
-        p.wire.uint(1)
-        p.wire.text(b"wl_seat")
-        p.wire.uint(10)
-        p.wire.end()
+        p.seat(1)
         p.say(3, 0, [0])
         let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants {}, Keyboard.new("C"))?
         defer sh.keyboard.close()
@@ -75,7 +81,7 @@ test "keys, repeats and focus come out as news" {
         // Nothing of the key is left where it was read from.
         for from: u64 in 0..100 { assert sh.wire.word(scootkit.wire.Event { object: 0, opcode: 0, from, to: from + 4 }, 0) != 0x5ec4e7 }
         // Held: again at the time it says, until it is let go.
-        let .Some(at) = sh.wakes() else { return }
+        let .Some(at) = sh.wakes() else { std.r#test.fail_msg("a held key is not repeated"); return }
         assert sh.due(at - 1) is .None
         assert sh.due(at) is .Some(.Key { held: true, .. }) && sh.keyboard.typed().eq(b"a")
         assert sh.wakes() == .Some(at + 40_000_000)
@@ -104,6 +110,45 @@ test "keys, repeats and focus come out as news" {
     }
 }
 
+test "a seat that goes takes the focus and the held key along, and the next one works" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Xkb, Names } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
+        p.seat(1)
+        p.say(3, 0, [0])
+        let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants {}, Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        let us = std.bytes.of_str(keymap("us", ""))
+        p.say(4, 0, [2])
+        assert news(mut sh) == ""
+        p.keymap(5, us, us.len())
+        p.say(5, 1, [1, 77, 0])
+        p.say(5, 5, [25, 200])
+        p.say(5, 3, [1, 0, 30, 1])
+        assert news(mut sh) == " lights focus:77 a" && sh.wakes() is .Some(_)
+        // Another one goes, which is none of ours.
+        p.say(2, 1, [9])
+        assert news(mut sh) == "" && sh.wakes() is .Some(_)
+        p.say(2, 1, [1])
+        assert news(mut sh) == " focus:0" && sh.wakes() is .None
+        sh.flush()?
+        p.wire.fill()?
+        let released = false
+        while p.wire.next()? is .Some(e) { if e.object == 4 && e.opcode == 3 { released = true } }
+        assert released
+        // The next is object 6, its keyboard 7.
+        p.seat(2)
+        p.say(6, 0, [2])
+        assert news(mut sh) == ""
+        p.keymap(7, us, us.len())
+        p.say(7, 1, [1, 77, 0])
+        p.say(7, 3, [1, 0, 31, 1])
+        assert news(mut sh) == " lights focus:77 s"
+    }
+}
+
 test "a keymap that waits is read in time by whoever comes first" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Xkb, Names } {
         for early in [false, true] {
@@ -111,11 +156,7 @@ test "a keymap that waits is read in time by whoever comes first" {
             defer std.os.close_quiet(move mine)
             defer std.os.close_quiet(move theirs)
             let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
-            p.wire.begin(2, 0)
-            p.wire.uint(1)
-            p.wire.text(b"wl_seat")
-            p.wire.uint(10)
-            p.wire.end()
+            p.seat(1)
             p.say(3, 0, [0])
             let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants {}, Keyboard.sparing("C", false))?
             defer sh.keyboard.close()
@@ -146,11 +187,7 @@ test "a surface that comes to the pointer is told apart from a hand that moves i
         defer std.os.close_quiet(move mine)
         defer std.os.close_quiet(move theirs)
         let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
-        p.wire.begin(2, 0)
-        p.wire.uint(1)
-        p.wire.text(b"wl_seat")
-        p.wire.uint(10)
-        p.wire.end()
+        p.seat(1)
         p.say(3, 0, [0])
         let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants { pointer: true, touch: true }, Keyboard.none())?
         // The seat is object 4, its pointer 5, its touch 6.
@@ -166,6 +203,24 @@ test "a surface that comes to the pointer is told apart from a hand that moves i
         p.say(5, 2, [1, 21 * 256, 0])
         p.say(5, 1, [2, 77])
         assert news(mut sh) == " to:77@21 left"
+        // The wheel. Seats before version 8 tell a notch twice, in its length and as one: it is one.
+        p.say(5, 0, [3, 77, 20 * 256, 0])
+        p.say(5, 5, [])
+        assert news(mut sh) == " under:77@20"
+        p.say(5, 4, [1, 0, 15 * 256])
+        p.say(5, 8, [0, 1])
+        p.say(5, 5, [])
+        assert news(mut sh) == " wheel:120"
+        // Of a slow slide nothing is lost, and what goes sideways is nothing here.
+        p.say(5, 4, [1, 0, 16])
+        p.say(5, 5, [])
+        assert news(mut sh) == ""
+        p.say(5, 4, [1, 0, 16])
+        p.say(5, 5, [])
+        assert news(mut sh) == " wheel:1"
+        p.say(5, 4, [1, 1, 15 * 256])
+        p.say(5, 5, [])
+        assert news(mut sh) == ""
         p.say(4, 0, [5])
         // A finger is always there on purpose.
         p.say(6, 0, [3, 9, 77, 0, 30 * 256, 0])

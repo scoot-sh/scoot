@@ -82,12 +82,12 @@ test "one that cannot be ended does not keep the lock, until there are too many"
             c.stop()
             // The script is gone soon; the one that is stuck stays.
             scootkit.proc.see_off(mut c.leaving)
-            c.child = scootkit.proc.undying(4)?
+            c.child = scootkit.proc.undying(60)?
             let pid = c.child.pid
             c.stop()
             assert c.child.pid == 0 && c.leaving.len() == 1 && c.leaving[0].pid == pid && c.leaving[0].over(false) is .None
             if i + 1 < scootkit.proc.MOST_LEAVING { let _ = scootkit.sys.Sys.kill(pid, 9)?; continue }
-            while c.leaving.len() < scootkit.proc.MOST_LEAVING { c.leaving.push(scootkit.proc.undying(4)?) }
+            while c.leaving.len() < scootkit.proc.MOST_LEAVING { c.leaving.push(scootkit.proc.undying(60)?) }
         }
         assert c.start() != "" && c.socket == -1
         for x in c.leaving { let _ = scootkit.sys.Sys.kill(x.pid, 9)? }

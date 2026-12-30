@@ -125,7 +125,7 @@ test "a timer armed in the past fires, one in the future waits" {
         let raw = fd.borrow().raw_fd()
         arm(raw, 1)?
         let fds = std.os.poll_batch(raw, 1)
-        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 1000)? == 1
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)? == 1
         arm(raw, 4_000_000_000)?
         assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0)? == 0
     }

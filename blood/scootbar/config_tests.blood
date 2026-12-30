@@ -179,6 +179,17 @@ test "resources/default-bar.toml is the bar without a file" {
     }
 }
 
+/// The design lab writes bars, and its own tests hold these files against what it writes now.
+test "the bars that the design lab writes are taken" {
+    provide { std.sys.Host } {
+        for name in ["seed-1-calm-afterglow", "seed-2-dense-afterglow", "seed-3-floating-afterglow", "seed-4-flush-linen", "seed-5-floating-linen", "seed-7-any-afterglow"] {
+            let text = std.sys.Fs.read_text("../lab/tests/fixtures/bar-generator/${name}.toml")?
+            let c = taken(text)
+            assert "${name} ${c.font}" == "${name} " && c.places.len() > 3
+        }
+    }
+}
+
 test "an empty file is the plain bar, not the built-in one" {
     let c = parse(b"")?
     assert c.look.alpha == 255 && c.look.radius == 0 && c.stand.margin[0] == 0 && c.look.pill == .Square

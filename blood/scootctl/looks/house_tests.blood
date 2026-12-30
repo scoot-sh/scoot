@@ -78,8 +78,10 @@ fn short_link(whole: str) -> str needs { std.sys.Fs } {
 
 /// Three looks, `day` a light one, and a config that says one thing itself.
 fn house() -> House needs { std.sys.Host, std.os.Libc, Setting, std.test.Asserts } fails { std.sys.IoError, std.os.Errno } {
+    // Once for each process: that starts them all.
+    let known = std.sys.Env.var("HOUSE_TOOLS") is .Some(_)
     let tools = tools()
-    let lacking = unusable(tools)
+    let lacking = if known { "" } else { unusable(tools) }
     if lacking != "" { std.r#test.fail_msg("these programs do not start here, and the scenes need them:${lacking} (PATH=${tools})") }
     let whole = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("h")?)
     // Short, for the sockets in it.

@@ -141,10 +141,6 @@ pub fn list_sessions(dirs: [str], locale: scootkit.entry.Locale, programs: [str]
         if s.searched.any({ d => d == dir }) { continue }
         s.searched.push(dir.clone())
         for id in names(dir, mut notes) {
-            if s.all.len() == MAX_SESSIONS {
-                notes.push("more than ${MAX_SESSIONS} sessions; the rest are not offered")
-                return s
-            }
             if taken.any({ t => t == id }) { continue }
             taken.push(id.clone())
             let path = "${dir}/${id}.desktop"
@@ -152,7 +148,12 @@ pub fn list_sessions(dirs: [str], locale: scootkit.entry.Locale, programs: [str]
                 let e = entry_of(read_entry(path)?)?
                 // One whose program is not there is not for this machine, whatever else.
                 if !scootkit.entry.runs(e.raw(b"TryExec") ?? "", programs) { continue }
-                if session(id, e, locale, true)? is .Some(found) { s.all.push(found) }
+                let .Some(found) = session(id, e, locale, true)? else { continue }
+                if s.all.len() == MAX_SESSIONS {
+                    notes.push("more than ${MAX_SESSIONS} sessions; the rest are not offered")
+                    return s
+                }
+                s.all.push(found)
             } catch {
                 std.os.Errno { code } => notes.push("${path}: ${worded(std.os.Errno { code })}")
                 Useless { why } => notes.push("${path}: ${why}")

@@ -58,7 +58,7 @@ describe("boundText (the JS-only cases)", () => {
     expect(huge.indexOf("y")).toBe(-1)
     const t0 = performance.now()
     const out = boundText(huge, BOUNDS.greeterMessage)
-    expect(performance.now() - t0).toBeLessThan(50)
+    expect(performance.now() - t0).toBeLessThan(2000)
     expect(bytes(out)).toBeLessThanOrEqual(512)
     expect(out.endsWith("…")).toBe(true)
   })

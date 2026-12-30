@@ -57,7 +57,7 @@ test "a client that reads late hears all that was held for it, in order, and nob
             rest.truncate(left)
             // Nothing else wakes the server than the room that was made.
             if next < 2 + all {
-                assert h.is_called(5000)
+                assert h.is_called(60_000)
                 h.run()
             }
         }

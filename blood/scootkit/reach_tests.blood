@@ -23,7 +23,8 @@ test "a file that does not answer is told from those that do, and in time" {
         let program = played(dir)?
         for (paths, says) in [("a", "y"), ("dead", "n"), ("a dead b", "yny"), ("dead dead a", "nny"), ("a broken b", "yny")] {
             let (ours, theirs) = scootkit.sys.pair()?
-            let args: Vec<str> = ["800", program.clone()]
+            // Only who asks for one that is dead waits its time out.
+            let args: Vec<str> = [if paths.contains("dead") { "800" } else { "60000" }, program.clone()]
             for p in paths.split(" ") { args.push(p.clone()) }
             let from = std.sys.Clock.now()
             assert watch(args, theirs) == 0

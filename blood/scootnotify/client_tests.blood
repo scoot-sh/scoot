@@ -29,7 +29,7 @@ test "who waits for a card gets the first that fits, or gives up in time" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("n") { dir =>
             let server = scootkit.control.Server.claim("scootnotify", "${dir}/s")?
-            for (told, want) in [("mail", "{\"app_name\":\"mail\"}\n"), ("chat", "")] {
+            for (told, want, patience) in [("mail", "{\"app_name\":\"mail\"}\n", 60_000u64), ("chat", "", 30)] {
                 let news = scootkit.control.Call.to("${dir}/s", "listen\n")?
                 server.accept()
                 let i = server.len() - 1
@@ -38,7 +38,7 @@ test "who waits for a card gets the first that fits, or gives up in time" {
                 assert server.next_line(i, mut line)
                 server.reply(i, std.bytes.of_str("{\"notification\":{\"app_name\":\"${told}\"}}\n"))
                 server.flush(i)
-                assert (next_match(mut news, .Some("mail"), .None, std.perf.now_ns() / 1_000_000 + 30)? ?? "") == want
+                assert (next_match(mut news, .Some("mail"), .None, std.perf.now_ns() / 1_000_000 + patience)? ?? "") == want
                 news.close()
             }
             server.release()

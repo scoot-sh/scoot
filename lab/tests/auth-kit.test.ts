@@ -534,14 +534,18 @@ describe("the avatar table natively", () => {
 describe("the auth kit in the fidelity gate", () => {
   it("draws every auth-* gap while its surface shows, none in native mode", async () => {
     const { drawnGaps, state, AUTH_GAPS } = await import("../src/state")
+    const { GAP_BY_ID } = await import("../src/fidelity")
     const before = state.surfaces.authkit
-    state.surfaces.authkit = true
-    const drawn = drawnGaps(state.look, "aspirational")
-    for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
-    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(8)
-    expect(drawnGaps(state.look, "native")).toEqual([])
-    state.surfaces.authkit = false
-    expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)
-    state.surfaces.authkit = before
+    const auth = () => drawnGaps(state.look, "aspirational").filter((id) => id.startsWith("auth-"))
+    try {
+      state.surfaces.authkit = true
+      expect(AUTH_GAPS).toEqual(expect.arrayContaining(["auth-backdrop", "auth-access-settings", "auth-password-field"]))
+      expect(auth()).toEqual(AUTH_GAPS.filter((id) => GAP_BY_ID.get(id)?.rendered))
+      expect(drawnGaps(state.look, "native")).toEqual([])
+      state.surfaces.authkit = false
+      expect(auth()).toEqual([])
+    } finally {
+      state.surfaces.authkit = before
+    }
   })
 })

@@ -3,8 +3,8 @@ namespace scoot.trial
 test "a program that never answers is given up in its time" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let from = std.perf.now_ns()
-        assert ask_of(["sleep", "60"], 100) == .Silent
-        assert std.perf.now_ns() - from >= 100_000_000
+        assert ask_of(["sleep", "60"], 20) == .Silent
+        assert std.perf.now_ns() - from >= 20_000_000
     } }
 }
 

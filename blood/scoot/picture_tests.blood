@@ -23,7 +23,7 @@ priv fn difference(a: Vec<u8>, b: Vec<u8>, width: u64) -> str {
 }
 
 /// Clients do as they like, and the frame is checked whenever it is drawn.
-priv fn draws_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+priv fn draws_well(seed: u64, mut compared: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
     let t = std.tape.fresh(seed)
     let p = Play { w: World.new(400, 300), honest: true }
     p.w.keymap = -1
@@ -47,6 +47,7 @@ priv fn draws_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails 
             painter.face(p.w, o)
             whole.face(p.w, o)
             why = difference(painter.frame, whole.frame, whole.width.to_u64())
+            compared += 1
         }
         whole.close()
         if !why.is_empty() { why = "seed ${seed}, step ${step}: ${why}"; break }
@@ -89,12 +90,13 @@ priv fn tricks(mut p: Play, i: u64, mut t: std.Tape) -> bool {
 
 test "redrawing what changed gives the whole picture" {
     provide { std.os.Libc, scoot.sys.Sys } {
-        let bad: Vec<str> = []
+        let (bad, compared): (Vec<str>, u64) = ([], 0)
         for seed in 0u64..12 {
-            let why = draws_well(seed)?
+            let why = draws_well(seed, mut compared)?
             if !why.is_empty() { bad.push(why) }
         }
-        assert std.text.join(bad, "; ") == ""
+        // A walk ends early when its client was sent away.
+        assert std.text.join(bad, "; ") == "" && compared == 307
     }
 }
 
@@ -358,7 +360,7 @@ test "a pointer may be one pixel of a color, as large as its client says" {
 
 /// Two buffers of a screen that gives them back when it likes: each it is
 /// given must be the frame as it is, with the pointer on it.
-priv fn points_well(seed: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+priv fn points_well(seed: u64, mut compared: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     let t = std.tape.fresh(seed)
     let p = Play { w: World.new(400, 300), honest: true, fixed: true }
     p.w.keymap = -1
@@ -420,6 +422,7 @@ priv fn points_well(seed: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std
         whole.draw(mut p.w)
         let _ = whole.stamp(mut p.w, mut shapes)
         if why.is_empty() { why = difference(buffers[i], whole.frame, 400) }
+        compared += 1
         whole.close()
         if !why.is_empty() { why = "seed ${seed}, step ${step}: ${why}"; break }
     }
@@ -431,7 +434,9 @@ priv fn points_well(seed: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std
 
 test "a screen's buffers have the pointer where it is, and the frame never does" {
     provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
-        for seed in 0u64..12 { assert points_well(seed)? == "" }
+        let compared: u64 = 0
+        for seed in 0u64..12 { assert points_well(seed, mut compared)? == "" }
+        assert compared == 308
     }
 }
 

@@ -28,6 +28,22 @@ test "the first free name is taken, and is free again" {
         assert std.sys.Fs.list(d)?.len() == 0    }
 }
 
+test "there are 32 names, and the next one is refused until one is free" {
+    provide { std.sys.Host, std.os.Libc } {
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("all")?)
+        let all: Vec<Name> = []
+        for _ in 0..32 { all.push(take(d, "")?) }
+        assert all[31].word == "wayland-32"
+        let why = try { shut(take(d, "")?); "" } catch { scoot.server.Refused { why } => why, std.os.Errno { code } => "${code}" }
+        assert why == "wayland-1 to wayland-32 are all taken"
+        if all.try_remove(6) is .Some(seventh) { shut(seventh) }
+        let next = take(d, "")?
+        assert next.word == "wayland-7"
+        shut(next)
+        for n in all { shut(n) }
+    }
+}
+
 test "a name that was looked at is free, whoever has a copy of its lock" {
     provide { std.sys.Host, std.os.Libc } {
         let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("copy")?)

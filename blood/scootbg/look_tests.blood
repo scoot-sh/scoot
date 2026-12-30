@@ -13,11 +13,11 @@ test "a file that hangs keeps no other, and each that cannot be told of is said 
             (["a", "none", "b"].to_vec(), [Option<str>.None, .Some("gone"), .None].to_vec()),
             (["dead1", "a"].to_vec(), [silent.clone(), .None].to_vec()),
             (["a", "dead1", "none", "dead2", "b"].to_vec(), [Option<str>.None, silent.clone(), .Some("gone"), silent.clone(), .None].to_vec()),
-        ] { assert look_by(helper, paths, 150, mut leaving) == want }
+        ] { assert look_by(helper, paths, 500, mut leaving) == want }
         // Not more than so many processes at once.
         let many: Vec<str> = ["dead"]
         for _ in 0..APART + 2 { many.push("a") }
-        let got = look_by(helper, many, 300, mut leaving)
+        let got = look_by(helper, many, 1000, mut leaving)
         assert got.len() == many.len() && got[0] == silent && got[1] is .None && got[APART] is .None && got[APART + 1] == silent && got[APART + 2] == silent
         scootkit.proc.see_off(mut leaving)
         for _ in 0..STUCK { leaving.push(scootkit.proc.Child {}) }
@@ -39,7 +39,7 @@ test "a picture whose disk is slow shows once that answers, and keeps nobody wai
         b.near = false
         assert b.look_ms == 1000 && b.looker == ["/proc/self/exe", LOOK]
         b.looker = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
-        b.look_ms = 150
+        b.look_ms = 500
         let lost = b.take_in([Wish { show: shows_file("dead") }, Wish { show: shows_file("none"), output: .Some("A") }, Wish { show: shows_file("well"), output: .Some("B") }], "cannot restore")
         assert lost.len() == 2 && b.words[0].ends_with(": ${SILENT}; it shows there once it does") && b.words[1].contains("gone; showing the compositor's own")
         let says: Vec<(bool, bool)> = []

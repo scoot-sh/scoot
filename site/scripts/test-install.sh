@@ -969,35 +969,33 @@ grep -Fq "sh -s -- --system --notify" "$work/out" || { cat "$work/out"; fail "no
 ok "the --system command carries --notify"
 
 # 9. A system uninstall under sudo names the invoking user's config (N3),
-#    not root's; without sudo the message is unchanged. Needs a writable
-#    /usr/local/share/scoot for the manifest the uninstall reads.
-sys_manifest=/usr/local/share/scoot/install-manifest
-if mkdir -p /usr/local/share/scoot 2>/dev/null && printf '%s\n' "$work/nowhere" >"$sys_manifest" 2>/dev/null; then
-    h=$work/h-sudo-user
-    export SUDO_USER=scoot-probe-user
-    if ! run_in "$h" --system --uninstall --dry-run; then
-        cat "$work/out"
-        fail "system uninstall dry run"
-    fi
-    unset SUDO_USER
-    if ! grep -Fq "Your config in /home/scoot-probe-user/.config/scoot is untouched" "$work/out"; then
-        cat "$work/out"
-        fail "uninstall names no invoking-user config"
-    fi
-    if grep -Fq "/root/.config/scoot is untouched" "$work/out"; then fail "uninstall names root's config under sudo"; fi
-    if ! run_in "$h" --system --uninstall --dry-run; then
-        cat "$work/out"
-        fail "system uninstall dry run without sudo"
-    fi
-    if ! grep -Fq "Your config in $h/.config/scoot is untouched" "$work/out"; then
-        cat "$work/out"
-        fail "plain uninstall message changed"
-    fi
-    rm -f "$sys_manifest"
-    ok "system uninstall names the invoking user's config"
-else
-    ok "system uninstall message skipped (no /usr/local/share/scoot write)"
+#    not root's; without sudo the message is unchanged. The record is one of
+#    our own: this machine's may be of a real install.
+mkdir -p "$work/sys9"
+export SCOOT_INSTALL_SYSTEM_MANIFEST=$work/sys9/install-manifest
+printf '%s\n' "$work/nowhere" >"$SCOOT_INSTALL_SYSTEM_MANIFEST"
+h=$work/h-sudo-user
+export SUDO_USER=scoot-probe-user
+if ! run_in "$h" --system --uninstall --dry-run; then
+    cat "$work/out"
+    fail "system uninstall dry run"
 fi
+unset SUDO_USER
+if ! grep -Fq "Your config in /home/scoot-probe-user/.config/scoot is untouched" "$work/out"; then
+    cat "$work/out"
+    fail "uninstall names no invoking-user config"
+fi
+if grep -Fq "/root/.config/scoot is untouched" "$work/out"; then fail "uninstall names root's config under sudo"; fi
+if ! run_in "$h" --system --uninstall --dry-run; then
+    cat "$work/out"
+    fail "system uninstall dry run without sudo"
+fi
+if ! grep -Fq "Your config in $h/.config/scoot is untouched" "$work/out"; then
+    cat "$work/out"
+    fail "plain uninstall message changed"
+fi
+unset SCOOT_INSTALL_SYSTEM_MANIFEST
+ok "system uninstall names the invoking user's config"
 
 # 9b. Under sudo the look applies as the invoking user: the dry run
 #     prints the apply with their name in it (the command itself never

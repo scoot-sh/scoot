@@ -50,7 +50,9 @@ rm -rf "$where/tests/ui"
 for s in "old 90" "new 30"; do
     set -- $s
     mkdir -p "$where/tests/$1/k2-cache"
-    head -c 600000000 /dev/zero >"$where/tests/$1/k2-cache/memo.pack"
+    big=$where/tests/$1/k2-cache/memo.pack
+    # Its room is what counts, not what is in it.
+    fallocate -l 600000000 "$big" 2>/dev/null || head -c 600000000 /dev/zero >"$big"
     touch -d "$2 minutes ago" "$where/tests/$1/k2-cache" 2>/dev/null || touch -t "$(date -v-"$2"M +%Y%m%d%H%M)" "$where/tests/$1/k2-cache"
 done
 "$trim" 1 >"$dir/said"

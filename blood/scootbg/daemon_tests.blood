@@ -546,7 +546,7 @@ test "when many drawings hang on a disk, no more are started until one is gone" 
         assert b.art_of(w, Size { w: 1, h: 1 }) is .Some(i) && b.arts[i].child.pid > 0
         b.leaving.clear()
         b.arts[0].drop(mut b.leaving)
-        for _ in 0..5000 {
+        for _ in 0..60_000 {
             if b.leaving.len() == 0 { break }
             scootkit.proc.reap(mut b.leaving)
             std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })

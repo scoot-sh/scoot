@@ -29,6 +29,20 @@ test "each start is counted, in turn, and a held history is left alone" {
         assert !remember("", "b", 9) && !remember("/proc/nope", "b", 9) && !remember(state, "a\nb", 9)    }
 }
 
+priv fn failure(j: Job) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { try { let _ = j.start("t")?; "started" } catch { Failed { why } => why } }
+
+test "what cannot be started is said, by the program's name" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { provide { std.sys.Env.Test } {
+        // An address of a kind that is not known.
+        std.sys.Env.Test.set("DBUS_SESSION_BUS_ADDRESS", "tcp:host=x")
+        let j = Job.command(["/none/of/the/kind"].to_vec())
+        assert failure(j).starts_with("cannot start /none/of/the/kind: No such file")
+        j.argv = []
+        // Without a command only the bus is left.
+        assert failure(j) == "no session bus: set DBUS_SESSION_BUS_ADDRESS or XDG_RUNTIME_DIR"
+    } }
+}
+
 test "what was started is told as agents read it" {
     assert Report { end: .Scoped, pid: 7, unit: "u.scope", key: "" }.json() == "{\"ok\":true,\"pid\":7,\"scope\":\"u.scope\"}\n"
     assert Report { end: .Loose, pid: 7, key: "" }.json() == "{\"ok\":true,\"pid\":7}\n"

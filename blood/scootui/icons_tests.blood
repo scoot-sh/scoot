@@ -14,8 +14,10 @@ test "a theme tells its folders and their sizes, wherever the keys are" {
 
 test "the folder nearest in size is taken, and the larger of two as near" {
     let s: fn(i64) -> Sizes = |n| Sizes { size: n, least: n - 2, most: n + 2, scalable: false }
-    assert s(24).off(32) < s(16).off(32) && s(48).off(32) == s(48).off(32) && s(40).off(32) < s(24).off(32)
+    assert s(24).off(32) < s(16).off(32) && s(40).off(32) < s(24).off(32)
     assert s(24).fit(26) && !s(24).fit(27)
+    // One that scales is as near as the largest it is made for.
+    assert Sizes { size: 48, least: 8, most: 256, scalable: true }.off(300) < Sizes { size: 128, least: 126, most: 130, scalable: false }.off(300)
 }
 
 priv const RED: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>"

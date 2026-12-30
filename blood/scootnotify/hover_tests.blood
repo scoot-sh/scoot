@@ -83,6 +83,8 @@ priv fn try_all(what: Trial) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys
             // The cards are of frosted glass: what is behind them shows where they are.
             scootui.pretend.paper(1)?
             for x in all_cases() {
+                // A deck has no list to look at.
+                if what is .Looks && x.deck { continue }
                 let r = begin(x)?
                 let why = match what { .Near => r.held(x, false)?, .Far => r.held(x, true)?, .Looks => r.looks(x)?, .Rest => r.rests(x)? }
                 r.close()
@@ -125,7 +127,6 @@ priv fn Rig.held(mut r: Rig, x: Case, far: bool) -> str needs { std.sys.Host, st
 }
 
 priv fn Rig.looks(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
-    if x.deck { return "" }
     r.letters(3)?
     r.hand_to(r.card(x.bottom, true))
     r.pass(96)?

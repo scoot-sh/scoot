@@ -83,6 +83,12 @@ test "a file that cannot be used is told of and left, and none at all is no faul
                 let (s, why) = read_in(dir, "[screen-reader]\ncommand = ${none}\n")?
                 assert why.contains("must name a program first") && s.command == ["orca"]
             }
+            for bad in ["[1]", "[\"orca\", 1]", "[\"a\\u0000b\"]"] {
+                let (s, why) = read_in(dir, "[screen-reader]\ncommand = ${bad}\n")?
+                assert why.contains("must be a list of words") && s.command == ["orca"]
+            }
+            let (bare, said) = read_in(dir, "[screen-reader]\ncommand = \"my-reader\"\n")?
+            assert said.contains("`screen-reader.command`") && bare.command == ["orca"]
             let (s, why) = read_in(dir, "[screen-reader]\nkey = 3\n")?
             assert why == "${dir}/scoot/lock.toml: `screen-reader.key` must be true or false; using the defaults" && s.command == ["orca"]
         }?

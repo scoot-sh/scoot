@@ -15,11 +15,13 @@ test "a pattern matches what the obvious way says" {
         let letters = ["a", "b", "*", "?", "é", "*"]
         let (p, s) = ("", "")
         for _ in 0..t.pick(7) { p.push(letters[t.pick(6)]) }
-        for _ in 0..t.pick(8) { s.push(letters[t.pick(2) * 4 + t.pick(1)]) }
+        for _ in 0..t.pick(8) { s.push(letters[t.pick(2) * 4 + t.pick(2)]) }
         let g = Glob.new(p) catch { Refused { .. } => return false }
         let (a, b) = (std.bytes.of_str(p), std.bytes.of_str(s))
         g.matches(b) == plainly(a, b)
     }) == ""
+    // A star in a title is a letter like any other.
+    assert Glob.new("*")?.matches(b"*x") && Glob.new("*b")?.matches(b"*ab") && !Glob.new("a")?.matches(b"*")
 }
 
 test "the worst pattern on the longest title is soon done" {

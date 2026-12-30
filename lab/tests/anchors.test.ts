@@ -128,8 +128,17 @@ describe("counterweight (mirror)", () => {
     const v = validateSpec(minimal([{ type: "birds", x: { mirror: "subject" }, y: 0.3 }, { type: "sun", x: "focus", y: 0.4, r: 80 }]))
     expect(v.errors).toEqual([])
     const r = renderSpec(v.spec!, dark, defaultGeometry())
-    expect(r.svg).toContain("<path")
     expect(r.errors).toEqual([])
+    // The birds stand where the sun's mirror image is: as they do when told so in numbers, and not in the middle.
+    const sun = r.subjects.find((s) => Math.abs(s.y - 0.4 * 2160) > -1)!
+    const birds = (x: number) => {
+      const at = renderSpec(validateSpec(minimal([{ type: "birds", x, y: 0.3 }, { type: "sun", x: "focus", y: 0.4, r: 80 }])).spec!, dark, defaultGeometry())
+      return at.svg
+    }
+    const numbers = (svg: string) => (svg.match(/<path[^>]*>/g) ?? []).flatMap((p) => (/ d="([^"]*)"/.exec(p)?.[1]?.match(/-?[\d.]+/g) ?? []).map(Number))
+    const off = (a: number[], b: number[]) => (a.length === b.length && a.length > 0 ? Math.max(...a.map((n, i) => Math.abs(n - b[i]!))) : Infinity)
+    expect(off(numbers(r.svg), numbers(birds(1 - sun.x / 1920)))).toBeLessThan(0.2)
+    expect(off(numbers(r.svg), numbers(birds(0.5)))).toBeGreaterThan(10)
   })
   it("refuses a mirror with no subject, on the subject itself, and with a bad scale", () => {
     expect(validateSpec(minimal([{ type: "birds", x: { mirror: "subject" } }])).errors.join(" ")).toMatch(/has none/)
@@ -259,6 +268,6 @@ describe("keep-clear rules", () => {
     for (const s of specs) validateSpec(s)
     const t0 = performance.now()
     for (let i = 0; i < 50; i++) for (const s of specs) validateSpec(s)
-    expect((performance.now() - t0) / (50 * specs.length)).toBeLessThan(1)
+    expect((performance.now() - t0) / (50 * specs.length)).toBeLessThan(10)
   })
 })

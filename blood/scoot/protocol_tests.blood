@@ -2,24 +2,6 @@
 /// is taken, and nothing else is.
 namespace scoot.wire
 
-/// All that take requests.
-priv fn kinds() -> Vec<Kind> {
-    [
-        .WpCursorShapeManagerV1, .WpCursorShapeDeviceV1, .ExtDataControlManagerV1, .ExtDataControlDeviceV1, .ExtDataControlSourceV1, .ExtDataControlOfferV1, .ExtForeignToplevelListV1, .ExtForeignToplevelHandleV1,
-        .ExtIdleNotifierV1, .ExtIdleNotificationV1, .ExtImageCaptureSourceV1, .ExtOutputImageCaptureSourceManagerV1, .ExtForeignToplevelImageCaptureSourceManagerV1, .ExtImageCopyCaptureManagerV1, .ExtImageCopyCaptureSessionV1, .ExtImageCopyCaptureFrameV1,
-        .ExtImageCopyCaptureCursorSessionV1, .ExtWorkspaceManagerV1, .ExtWorkspaceGroupHandleV1, .ExtWorkspaceHandleV1, .WpFractionalScaleManagerV1, .WpFractionalScaleV1, .ZwpIdleInhibitManagerV1, .ZwpIdleInhibitorV1,
-        .ZwpInputMethodV2, .ZwpInputPopupSurfaceV2, .ZwpInputMethodKeyboardGrabV2, .ZwpInputMethodManagerV2, .ZwpPrimarySelectionDeviceManagerV1, .ZwpPrimarySelectionDeviceV1, .ZwpPrimarySelectionOfferV1, .ZwpPrimarySelectionSourceV1,
-        .ZwpTabletManagerV2, .ZwpTabletSeatV2, .ZwpTabletToolV2, .ZwpTabletV2, .ZwpTabletPadRingV2, .ZwpTabletPadStripV2, .ZwpTabletPadGroupV2, .ZwpTabletPadV2,
-        .ZwpTabletPadDialV2, .ZwpTextInputV3, .ZwpTextInputManagerV3, .WpViewporter, .WpViewport, .WlDisplay, .WlRegistry, .WlCompositor,
-        .WlShmPool, .WlShm, .WlBuffer, .WlDataOffer, .WlDataSource, .WlDataDevice, .WlDataDeviceManager, .WlShell,
-        .WlShellSurface, .WlSurface, .WlSeat, .WlPointer, .WlKeyboard, .WlTouch, .WlOutput, .WlRegion,
-        .WlSubcompositor, .WlSubsurface, .WlFixes, .ZwlrDataControlManagerV1, .ZwlrDataControlDeviceV1, .ZwlrDataControlSourceV1, .ZwlrDataControlOfferV1, .ZwlrForeignToplevelManagerV1,
-        .ZwlrForeignToplevelHandleV1, .ZwlrLayerShellV1, .ZwlrLayerSurfaceV1, .ZxdgDecorationManagerV1, .ZxdgToplevelDecorationV1, .ZxdgOutputManagerV1, .ZxdgOutputV1, .XdgWmBase,
-        .XdgPositioner, .XdgSurface, .XdgToplevel, .XdgPopup, .XdgToplevelIconManagerV1, .XdgToplevelIconV1,
-        .ZwlrOutputPowerManagerV1, .ZwlrOutputPowerV1, .ExtSessionLockManagerV1, .ExtSessionLockV1, .ExtSessionLockSurfaceV1,
-    ]
-}
-
 /// A table with objects of these kinds from 2 on, and 5 free.
 priv fn table(kinds: [Kind; 3]) -> Table {
     let t = Table.new()
@@ -47,7 +29,7 @@ priv fn body(shape: scoot.ask.Shape) -> Vec<u8> {
 test "every request is read when it is right, and only then" {
     let n: u64 = 0
     let refused: Vec<str> = []
-    for kind in kinds() {
+    for kind in scoot.ask.ASKED {
         for opcode in 0u32..64 {
             let .Some(shape) = scoot.ask.shape(kind, opcode) else {
                 assert scoot.ask.taken(kind, opcode, 99, [], Table.new(), [9]) == .None
@@ -75,13 +57,13 @@ test "every request is read when it is right, and only then" {
             }
         }
     }
-    assert n > 130
+    assert n == 375
     assert std.text.join(refused, ", ") == ""
 }
 
 test "no bytes make a reader fall over" {
     assert prove.flaw(verify.check(seed: 31, trials: 3000) { mut t =>
-        let all = kinds()
+        let all = scoot.ask.ASKED
         let kind = all[t.pick(all.len())]
         let body: Vec<u8> = []
         for _ in 0..t.pick(8) { body.push_u32_le([0u32, 1, 2, 3, 4, 5, 8, 0xffffffff, 0x80000000, 0xfffffffd, 0xff000000, t.pick(1 << 32).to_u32()][t.pick(12)]) }

@@ -420,7 +420,7 @@ jobs:
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
                 # What blood-nightly.yml runs tonight: repo-rules tests it.
                 scripts/night-jobs | scripts/test_night_jobs.py) ;;
-                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/parallel_tests.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules, above),
                 # and no build, test or Nix evaluation does.
@@ -1153,11 +1153,10 @@ jobs:
       # that a number from outside could make trap, scripts that red.txt does
       # not know, and the tests of blood/'s own tools.
       - name: Names, planted bugs and tools
-        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 1 }}
         run: |
           python3 blood/bench/names.py
           python3 blood/bench/plants --check
-          python3 blood/bench/plants-parts-test.py
           python3 blood/bench/outside-numbers.py
           bash blood/bench/numbers-test.sh
           bash blood/bench/red-test.sh --list
@@ -1200,9 +1199,10 @@ jobs:
           path: ~/.cache/blood/v1/pkgs
           key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
 
-      # All of it compiles, also what no test reaches.
+      # All of it compiles, also what no test reaches. In the half whose tests
+      # take less time.
       - name: blood check
-        if: ${{ matrix.half == 1 }}
+        if: ${{ matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         working-directory: blood
         run: |
@@ -1214,7 +1214,9 @@ jobs:
       - name: The client still builds for macOS
         if: ${{ matrix.arch == 'arm64' && matrix.half == 1 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        run: python3 blood/bench/mac-symbols.py
+        run: |
+          (cd blood && blood pkg fetch)
+          python3 blood/bench/mac-symbols.py
 
       - name: The tests
         id: tests

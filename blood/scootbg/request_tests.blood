@@ -63,8 +63,8 @@ test "a section means the same in any spelling, and its one spelling stays" {
         let again = read_section(s.canonical) catch { _ => return false }
         again.canonical == s.canonical && again.fingerprint() == s.fingerprint() && again.tables.len() == s.tables.len() && again.variants == s.variants && again.aspects == s.aspects && again.hours == s.hours
     }) == ""
-    let a = read_section("{\"color\":\"#000000\",\"output\":{\"b\":{},\"a\":{}}}") catch { _ => return }
-    let b = read_section("{\"output\":{\"a\":{},\"b\":{}},\"color\":\"#000000\"}") catch { _ => return }
+    let a = read_section("{\"color\":\"#000000\",\"output\":{\"b\":{},\"a\":{}}}")?
+    let b = read_section("{\"output\":{\"a\":{},\"b\":{}},\"color\":\"#000000\"}")?
     assert a.fingerprint() == b.fingerprint() && a.tables[1].output == .Some("a")
 }
 

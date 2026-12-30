@@ -5,12 +5,12 @@
 // `scootbar daemon --check --config FILE` on every golden.
 
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse, stringify } from "smol-toml"
-import { beforeAll, describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest"
 import { native } from "./native"
 import { BAR_MOODS, critiqueBar, generateBar, rng } from "../src/bar/generate"
 import { BAR_MODULES, BAR_TOML_PATH, barCost, barJsonSchema, barToml, validateBar, type BarDesign } from "../src/bar/spec"
@@ -255,6 +255,7 @@ describe("bar.toml path, look.nix and the title dot", () => {
 
   it.skipIf(!process.env.SCOOTBAR)("look.nix's bar settings, written as TOML, pass scootbar daemon --check", () => {
     const dir = mkdtempSync(join(tmpdir(), "bar-nix-"))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     for (const name of ["seed-1-calm-afterglow.toml", "seed-3-floating-afterglow.toml", "seed-4-flush-linen.toml"]) {
       const file = join(dir, name)
       writeFileSync(file, stringify(barSettings(goldenDesktop(name))))

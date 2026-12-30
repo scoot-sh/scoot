@@ -161,6 +161,9 @@ describe("agent bridge: the greeter", () => {
 })
 
 describe("agent bridge: never throws", () => {
+  // From a look with a scene (the shipped looks wear photos, which a generated look never inherits).
+  const harbor = () => lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor", from: SCENE_LOOK })
+
   it("seed and token setters refuse bad input with { ok: false }", async () => {
     for (const r of [
       await lab.generateFromSeeds({ base: "zz", accent: "#ff0000" }),
@@ -200,8 +203,7 @@ describe("agent bridge: never throws", () => {
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "Bad Name" }).ok).toBe(false)
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "afterglow" }).ok).toBe(false)
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "ok-name", wallpaperSpec: { version: 1, layers: [] } }).ok).toBe(false)
-    // From a look with a scene (the shipped looks wear photos, which a generated look never inherits).
-    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor", from: SCENE_LOOK })
+    const r = harbor()
     expect(r.ok).toBe(true)
     expect(state.look.name).toBe("harbor")
     expect(state.look.polarity).toBe("dark")
@@ -209,6 +211,7 @@ describe("agent bridge: never throws", () => {
   })
 
   it("critique returns machine-readable checks (the pixel check needs a browser)", async () => {
+    expect(harbor().ok).toBe(true)
     const r = await lab.critique()
     expect(r.ok).toBe(true)
     if (r.ok) {
@@ -223,6 +226,7 @@ describe("agent bridge: never throws", () => {
   })
 
   it("exportLook returns look.toml, the scene JSON and look.nix", () => {
+    expect(harbor().ok).toBe(true)
     const r = lab.exportLook()
     expect(r.ok).toBe(true)
     if (r.ok) {

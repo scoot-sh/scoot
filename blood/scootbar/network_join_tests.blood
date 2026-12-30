@@ -71,7 +71,7 @@ test "a command that cannot end keeps nobody, until there are too many" {
         w.sheet(s, mut rows)
         let all: Vec<i32> = []
         while leaving.len() < scootkit.proc.MOST_LEAVING {
-            let c = scootkit.proc.undying(6)?
+            let c = scootkit.proc.undying(60)?
             all.push(c.pid)
             let full = all.len() == scootkit.proc.MOST_LEAVING
             // The menu and the joining, by turns.
@@ -88,7 +88,7 @@ test "a command that cannot end keeps nobody, until there are too many" {
         }
         assert w.act(s, "menu", .None, mut leaving) == CROWDED && w.join(s, 0, mut leaving) == CROWDED
         let _ = leaving.try_remove(0)
-        w.menu = scootkit.proc.undying(6)?
+        w.menu = scootkit.proc.undying(60)?
         w.close(mut leaving)
         assert w.menu.pid == 0 && leaving.len() == scootkit.proc.MOST_LEAVING
         for c in leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }

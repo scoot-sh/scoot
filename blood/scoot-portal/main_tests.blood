@@ -147,8 +147,12 @@ test "a shortcut from an app's first call to its end" {
         let _ = r.said()
         assert r.asks((OBJECT, SHORTCUTS, "BindShortcuts"), "ooa(sa{sv})sa{sv}", bind_body(["x"], "why"))? == ""
         assert line_at(r.asks) == "{\"type\":\"shortcut_register\",\"app_id\":\"org.a\",\"shortcut_id\":\"x\",\"preferred_trigger\":\"why\",\"description\":\"why\"}\n"
+        // For so long, and no longer: a scoot that hangs keeps no app waiting.
+        let left = r.p.turn.timeout(std.perf.now_ns())
+        assert left > 0 && left <= 5001
         say(r.asks, "{\"type\":\"shortcuts\",\"shortcuts\":[{\"app_id\":\"org.a\",\"shortcut_id\":\"x\",\"bound\":\"super+x\"}]}\n")?
         r.p.step()
+        assert r.p.turn.timeout(std.perf.now_ns()) == -1
         let bound = r.said()
         assert bound.starts_with("${OBJECT} ShortcutsChanged oa(sa{sv}) ") && bound.contains("\n9 ua{sv} ") && bound.contains("super+x")
         assert r.asks(("/r", REQUEST, "Close"), "", [])? == "9 \n"
@@ -202,9 +206,10 @@ test "a scoot that is not there is called again later, and ever later" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         let p = Portal { bus: dbus.Link.open(.Unusable, MOST), turn: scootkit.turn.Turn.new(), path: "/none/of/this" }
         for ms in [200i32, 400, 800, 1600, 3200, 5000, 5000] {
+            let before = std.perf.now_ns()
             p.subscribe()
-            let left = p.turn.timeout(std.perf.now_ns())
-            assert p.calling && p.events.fd < 0 && left > ms - 100 && left <= ms + 1
+            let after = std.perf.now_ns()
+            assert p.calling && p.events.fd < 0 && p.turn.timeout(before) >= ms && p.turn.timeout(after) <= ms + 1
         }
         p.bus.close()
     }

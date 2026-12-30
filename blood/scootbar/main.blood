@@ -32,18 +32,3 @@ priv fn ended(why: str, status: u8) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("scootbar: ${why}")
     status
 }
-
-test "a descriptor crosses a socket pair" {
-    provide { std.os.Libc, scootkit.sys.Sys } {
-        let (a, b) = std.os.unix_pair()?
-        defer std.os.close_quiet(move a)
-        defer std.os.close_quiet(move b)
-        let fd = scootkit.sys.memfd(4096)?
-        defer std.os.close_quiet(move fd)
-        let m = scootkit.sys.Message.new()
-        assert m.send(a.borrow().raw_fd(), b"hello", fd.borrow().raw_fd())? == 5
-        let into: Vec<u8> = [0, 0, 0, 0, 0, 0, 0, 0]
-        assert m.receive(b.borrow().raw_fd(), mut into.view_of_mut())? == 5
-        assert into[0] == 'h' && into[4] == 'o'
-    }
-}

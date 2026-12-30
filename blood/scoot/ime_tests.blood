@@ -151,7 +151,7 @@ test "its popup lies under the line, or over it, and always on the output" {
     scoot.ask.wl_surface_commit(mut d.m.out, s)
     assert d.go() == "" && !d.e.w.stack.any({ r => r.spot.client == d.m.c })
     // The window begins at (12, 12), the popup is 50 by 40.
-    for (x, y, left, top) in [(10i32, 20i32, 22i64, 48i64), (380, 20, 350, 48), (10, 250, 22, 222), (-500, 0, 0, 28)] {
+    for (x, y, left, top) in [(10i32, 20i32, 22i64, 48i64), (380, 20, 350, 48), (10, 250, 22, 222), (-500, 0, 0, 28), (10, 5000, 22, 260), (10, -500, 22, 0)] {
         scoot.ask.zwp_text_input_v3_enable(mut d.e.g.out, d.input)
         scoot.ask.zwp_text_input_v3_set_cursor_rectangle(mut d.e.g.out, d.input, x, y, 2, 16)
         scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)

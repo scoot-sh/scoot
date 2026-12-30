@@ -45,12 +45,13 @@ test "without the program there is no display, and with it one that costs two so
         h.run()
         assert !h.server.xserver.is_up()
         // One that cannot be ended does not hold up the end of the session.
-        h.server.xserver.child = scootkit.proc.undying(3)?
+        h.server.xserver.child = scootkit.proc.undying(60)?
         let pid = h.server.xserver.child.pid
         h.server.close_x()
         assert std.sys.Fs.exists("/proc/${pid}")? && h.server.xserver.child.pid == 0
         // All that is left is the word of its end.
         assert open_files() == before + 1 && !h.server.told.any({ t => t.starts_with("DISPLAY=") })
+        let _ = scootkit.sys.Sys.kill(pid, 9)?
         h.close()
     } }
 }

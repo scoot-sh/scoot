@@ -46,7 +46,8 @@ fn serves(folders: [str]) -> bool needs { std.sys.Fs } {
     for f in folders { if std.sys.Fs.exists("${f}/scootlock") ?? false { return true } }
     for f in folders {
         let other = std.sys.Fs.read_text("${f}/other") ?? ""
-        if !other.is_empty() { return !other.contains("pam_deny") }
+        // What stands behind a '#' is no rule.
+        if !other.is_empty() { return !other.lines().any({ l => (l.split("#")[0]).contains("pam_deny") }) }
     }
     false
 }

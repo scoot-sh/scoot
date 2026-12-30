@@ -3,7 +3,7 @@
 namespace scootnotify
 
 @derive(Copy, Eq, Hash, Show)
-priv enum Turnout { News, SameNews, Point, Unpoint, Answer, NoBell, Refuse, Absent, Lose, Time, Appear, Replace }
+priv enum Turnout { News, SameNews, Point, Unpoint, Answer, Refuse, Absent, Lose, Time, Appear, Replace }
 
 /// The feed, a bar, and the call between them.
 @derive(Eq, Hash)
@@ -67,11 +67,6 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             if w.replaced { w.f.appeared() }
             let reply = if line.contains("\"layout\"") { BELL } else { "{\"type\":\"ok\"}" }
             if w.f.reached(.Said(reply), w.at) != "" { w.broke = "a complaint though all is well" }
-        }
-        .NoBell => {
-            let end = w.call.find("\n") ?? 0
-            w.call = w.call[end + 1..w.call.len()].clone()
-            let _ = w.f.reached(.Said("{\"type\":\"error\",\"message\":\"module notifications is not placed\"}"), w.at)
         }
         .Refuse | .Absent | .Lose => {
             // A bar that went away forgets. If another is there, the daemon sees it,

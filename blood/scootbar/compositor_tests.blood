@@ -315,7 +315,7 @@ test "a bar without the workspaces is told nothing of them, from the start and f
 
 test "a wheel that spins runs its command once a frame, and what waits is not forgotten" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
-        let p = pair(dir, "left = ['one']\n[button.one]\ntext = 'one'\non-scroll-up = { exec = ['sleep', '3'] }\n")?
+        let p = pair(dir, "left = ['one']\n[button.one]\ntext = 'one'\non-scroll-up = { exec = ['sleep', '20'] }\n")?
         p.meets()?
         p.says(p.b.screens[0].layer, 0, [1, 400, 28])
         p.says(p.b.link.seat, 0, [1])
@@ -561,7 +561,7 @@ test "in one turn clients take away what has spoken, and one goes for the next, 
         p.meets()?
         for s in p.b.modules.scripts {
             let fds = std.os.poll_batch(s.fds().0, 1)
-            assert (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 10_000) ?? 0) == 1
+            assert (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 1
         }
         std.sys.Fs.write("${dir}/bar.toml", b"left = ['one']\n[button.one]\ntext = 'one'\n")?
         // As many as there may be, and one at the door.
@@ -623,9 +623,11 @@ test "colors that change take their time on every bar and popup, and end as the 
         let fresh = scootbar.config.start(.Some("${dir}/new.toml"), mut disks)?
         let goal = fresh.config.look.theme()
         assert goal != old
+        let steps = 0u32
+        // By a clock of its own: however long the machine stops, no step is left out.
+        provide { std.sys.Clock.Test } {
         p.b.config.look.wear(p.b.glide.turn(old, goal, scootkit.ease.Fade.new(40, .Linear), std.sys.Clock.now()))
         assert p.b.glide.moving() && p.b.config.look.theme() != goal
-        let steps = 0u32
         while p.b.glide.moving() && steps < 1000 {
             p.b.pops.undressed = false
             let before = [p.b.screens[0].now.layout, p.b.screens[1].now.layout]
@@ -636,10 +638,11 @@ test "colors that change take their time on every bar and popup, and end as the 
             steps += 1
             std.sys.Clock.sleep(std.time.millis(5))
         }
-        assert steps > 1 && p.b.config.look.theme() == goal
+        assert steps == 9 && p.b.config.look.theme() == goal
         p.b.pops.undressed = false
         p.b.fade()
         assert !p.b.pops.undressed
+        }
         p.ends()
     }? }
 }

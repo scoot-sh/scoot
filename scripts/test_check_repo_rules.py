@@ -9,9 +9,12 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import parallel_tests
 
 SCRIPT = Path(__file__).with_name("check-repo-rules")
 RULES = importlib.machinery.SourceFileLoader("check_repo_rules", str(SCRIPT)).load_module()
@@ -1012,4 +1015,4 @@ class HomePathForms(Case):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(parallel_tests.main(__file__))

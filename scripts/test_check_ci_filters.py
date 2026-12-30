@@ -22,6 +22,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import parallel_tests
+
 
 def repo_root():
     # argv[1] is an optional repo root for both runner and unittest paths.
@@ -1498,44 +1500,5 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                                  {name, "blood_audit"})
 
 
-def _run_one(test_id):
-    """One test in a worker process: (tests run, passed, report)."""
-    import io
-    stream = io.StringIO()
-    suite = unittest.defaultTestLoader.loadTestsFromName(test_id, sys.modules[__name__])
-    result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
-    return result.testsRun, result.wasSuccessful(), stream.getvalue()
-
-
-def _flatten(suite):
-    for item in suite:
-        if isinstance(item, unittest.TestSuite):
-            yield from _flatten(item)
-        else:
-            yield item
-
-
-def main():
-    """Every test, one per worker across the machine's cores: most of them
-    build a scratch tree and run the whole check, and they share nothing,
-    so this is the suite's wall time divided by the cores (the changes job,
-    on every PR's critical path, runs it)."""
-    import os
-    import time
-    from concurrent.futures import ProcessPoolExecutor
-    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    ids = [t.id().split(".", 1)[1] for t in _flatten(suite)]
-    start = time.monotonic()
-    with ProcessPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-        results = list(pool.map(_run_one, ids))
-    failed = [(i, out) for i, (_n, ok, out) in zip(ids, results) if not ok]
-    for test_id, out in failed:
-        print(f"=== {test_id}\n{out}")
-    ran = sum(n for n, _ok, _out in results)
-    print(f"Ran {ran} tests in {time.monotonic() - start:.1f}s on {os.cpu_count()} cores: "
-          + (f"FAILED ({len(failed)})" if failed else "OK"))
-    return 1 if failed or ran != len(ids) else 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(parallel_tests.main(__file__))

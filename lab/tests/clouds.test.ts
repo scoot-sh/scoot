@@ -68,6 +68,8 @@ describe("the clouds program", () => {
 describe("clouds' coverage", () => {
   // The deviation constant the shader's threshold uses.
   const K = Number(/float sd = ([0-9.]+) \* sqrt\(all2\) \/ total;/.exec(PROGRAM_DEFS.clouds.body)?.[1])
+  // And the divisor of its probit.
+  const PROBIT = Number(/float t0 = sd \* log\(\(1\.0 - c0\) \/ c0\) \/ ([\d.]+);/.exec(PROGRAM_DEFS.clouds.body)?.[1])
   const sample = (octaves: number, seed: number, count = 60000) => {
     let r = 12345
     const rnd = () => (r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -90,11 +92,12 @@ describe("clouds' coverage", () => {
     }
   })
   it("covers about the share asked: within 0.04 from 0.15 to 0.85", () => {
+    expect(PROBIT).toBeGreaterThan(0)
     for (const [octaves, seed] of [[5, 11], [3, 7]] as const) {
       const { out, k } = sample(octaves, seed)
       for (const c of [0.15, 0.4, 0.6, 0.85]) {
         // The shader's threshold (t0): the logistic probit on the modelled deviation.
-        const t0 = (K * k * Math.log((1 - c) / c)) / 1.7
+        const t0 = (K * k * Math.log((1 - c) / c)) / PROBIT
         const share = out.filter((n) => n > t0).length / out.length
         expect(Math.abs(share - c), `coverage ${c}, octaves ${octaves}: ${share}`).toBeLessThan(0.04)
       }

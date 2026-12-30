@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import parallel_tests
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts/release-pr"
 GH = '''#!/usr/bin/env python3
@@ -498,4 +500,4 @@ class ReleasePrTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(parallel_tests.main(__file__))

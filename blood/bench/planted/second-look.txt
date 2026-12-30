@@ -1,0 +1,59 @@
+<<<< scoot-greet/memory.blood  # who signed in last is written through a link
+    std.os.unlink_quiet(new)
+    try {
+        let fd = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL |
+====
+    try {
+        let fd = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC |
+>>>>
+
+<<<< scoot-greet/journal.blood  # the diary is written through a link
+    std.os.unlink_quiet(new)
+    try {
+        let to = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL |
+====
+    try {
+        let to = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC |
+>>>>
+
+<<<< scoot/server.blood  # a command without a token takes over that of another
+        if given is .Some(_) { s.world.tokens.started(c.pid) }
+====
+        s.world.tokens.started(c.pid)
+>>>>
+
+<<<< scoot/ime.blood  # the words an input method offers lie below the screen
+    let y = std.num.max(std.num.min(beside, all.y1 - e.h), all.y0)
+====
+    let y = beside
+>>>>
+
+<<<< scootbg/slides.blood  # a slideshow leaves out what it cannot read and says nothing
+    try { type_of(std.os.stat_bytes(path)?) == REGULAR } catch { std.os.Errno { code } => fail refuse("${dir} cannot be fully listed: cannot read the entry ${scootkit.words.debug(std.text.from_utf8_lossy(path))} (${trouble(code)}); nothing was changed") }
+====
+    try { type_of(std.os.stat_bytes(path)?) == REGULAR } catch { std.os.Errno { .. } => false }
+>>>>
+
+<<<< scootctl/looks/sync.blood  # a record of the look with the highest number ends the command
+last.generation.wrapping_add(1)
+====
+last.generation + 1
+>>>>
+
+<<<< scootlock/checks.blood  # a comment that names pam_deny is taken for a rule
+(l.split("#")[0]).contains("pam_deny")
+====
+l.contains("pam_deny")
+>>>>
+
+<<<< scoot-portal/main.blood  # a program that says nothing keeps its place for ever
+p.turn.wake(.Silent, std.perf.now_ns() + PATIENCE)
+====
+p.turn.still(.Silent)
+>>>>
+
+<<<< scoot/shade.blood  # the shadow above and below a window is flipped
+        .Across => (if low { y } else { reach - 1 - y }).to_f64() + 0.5
+====
+        .Across => (if low { reach - 1 - y } else { y }).to_f64() + 0.5
+>>>>

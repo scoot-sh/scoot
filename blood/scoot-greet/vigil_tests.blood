@@ -96,8 +96,14 @@ test "the log of text logins is written neither through a link nor into a pipe, 
             assert (try write_diary("${dir}/link", "end")).err() is .Some(_) && std.sys.Fs.read("${dir}/other")?.eq(b"mine\n")
             std.sys.Fs.symlink("${dir}/none", "${dir}/loose")?
             assert (try write_diary("${dir}/loose", "end")).err() is .Some(_) && !std.sys.Fs.exists("${dir}/none")?
-            let _ = std.sys.run_argvs([["mkfifo", "${dir}/pipe"]], 1)?
+            // Nor through one at the name it is put together under.
+            std.sys.Fs.symlink("${dir}/other", "${log}.new")?
+            write_diary(log, "end 70")?
+            assert std.sys.Fs.read("${dir}/other")?.eq(b"mine\n") && std.sys.Fs.read_text(log)?.lines().len() == 64
+            let made = std.sys.run_argvs([["mkfifo", "${dir}/pipe"]], 1)?
+            assert made[0].status is .Code { code: 0 }
             write_diary("${dir}/pipe", "end")?
+            assert std.sys.Fs.stat("${dir}/pipe")?.kind is .Other
         }?
     }
 }

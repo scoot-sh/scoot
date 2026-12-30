@@ -639,7 +639,7 @@ test "a zone on a disk that does not answer keeps neither the clock nor the pass
                 std.sys.Fs.write("${dir}/zone.go", b"")?
                 let fds = std.os.poll_batch(r.l.home.by.fd(), 1)
                 while r.l.home.by.fd() >= 0 {
-                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)?
                     r.go(1)?
                 }
                 // The clock goes by it at once, not when the next minute begins.

@@ -101,3 +101,8 @@ test "a wide blur is as wide as asked, in even and odd steps, and leaves a color
 test "where there is nothing a matrix finds no color either" {
     assert through("<feColorMatrix values='0 0 255 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1'/>", "").at(5, 20) == BLACK
 }
+
+test "a filter's lengths may be shares of what it is on" {
+    let wide = shot("<filter id='f' x='-1' y='-1' width='3' height='3' primitiveUnits='objectBoundingBox'><feOffset dx='.5'/></filter>${BOX}", 40)
+    assert wide.px == through("<feOffset dx='2'/>", "").px && wide.px != through("<feOffset dx='.5'/>", "").px
+}

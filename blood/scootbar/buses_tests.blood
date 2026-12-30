@@ -4,7 +4,7 @@ test "a menu that cannot end is left behind when the buses are let go" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         let b = Buses.off()
         let leaving: Vec<scootkit.proc.Child> = []
-        b.menu = scootkit.proc.undying(5)?
+        b.menu = scootkit.proc.undying(60)?
         let pid = b.menu.pid
         b.close(mut leaving)
         assert b.menu.pid == 0 && leaving.len() == 1 && leaving[0].pid == pid && leaving[0].over(false) is .None
@@ -74,7 +74,7 @@ test "icons in the apps' own folders are waited for by nobody, and each comes to
         b.look_up()
         assert b.seeks.len() == 1
         // With too many that hang, the themes alone are looked at.
-        for _ in 0..scootkit.proc.MOST_LEAVING { b.leaving.push(scootkit.proc.undying(4)?) }
+        for _ in 0..scootkit.proc.MOST_LEAVING { b.leaving.push(scootkit.proc.undying(60)?) }
         b.tray.items[0].want = .Some(ask.clone())
         b.look_up()
         assert b.tray.items[0].icons == [dot(9)] && b.seeks.len() == 1

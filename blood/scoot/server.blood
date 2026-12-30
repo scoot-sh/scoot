@@ -482,7 +482,8 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.sys.Fs, std.s
     try {
         // It may bring its own window to the front.
         let told = s.told.clone()
-        if s.world.tokens.for_command(s.world.idle.now) is .Some(token) {
+        let given = s.world.tokens.for_command(s.world.idle.now)
+        if given is .Some(token) {
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
@@ -490,7 +491,8 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.sys.Fs, std.s
         // They are looked after by the clock. A session may start hundreds, and
         // the locker must always start.
         if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
-        s.world.tokens.started(c.pid)
+        // Without one of its own, the last is another command's.
+        if given is .Some(_) { s.world.tokens.started(c.pid) }
         s.children.push(c)
         ""
     } catch {

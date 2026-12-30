@@ -11,6 +11,25 @@ test "each key sets its own" {
     assert k.background == gray(1) && k.foreground == gray(2) && k.dim == gray(3) && k.accent == gray(4) && k.urgent == gray(5) && k.surface == gray(6) && k.focus == gray(7) && k.found == gray(8) && k.accent_fg == .Some(gray(9)) && k.selection == .Some(gray(10))
 }
 
+test "colors given as options each go to their own place" {
+    let .Do(a) = scootlaunch.args.read(["--background-color=102030cc", "--text-color=010101ff", "--border-color=020202ff", "--selection-color=030303ff", "--selection-text-color=040404ff", "--match-color=050505ff"])? else { std.r#test.fail_msg("not read"); return }
+    let l = Look {}
+    l.options(a)
+    let gray: fn(u8) -> scootkit.tile.Color = |n| scootui.draw.geom.rgb(n, n, n)
+    assert l.surface == scootui.draw.geom.rgb(16, 32, 48) && l.opacity == 0.8 && l.foreground == gray(1) && l.focus == gray(2) && l.selection == .Some(gray(3)) && l.background == gray(4) && l.found == gray(5)
+    let none = Look {}
+    none.options(scootlaunch.args.Args {})
+    assert none.surface == (Look {}).surface && none.opacity == (Look {}).opacity && none.selection is .None
+}
+
+test "the reader's own effects are the last word, and their faults name the file" {
+    let l = parse(b"radius = 3\nshadow = \"glow\"\n[icons]\ntheme = \"two words\"\n")
+    assert l.look.glows && l.look.icon_theme == (Look {}).icon_theme && l.notes == ["`icons.theme` is not an icon theme: value ignored"].to_vec()
+    let .Table { entries } = toml.parse("radius = 9\nopacity = 7.0\n")? else { std.r#test.fail_msg("no table"); return }
+    l.effects(entries, "/c/launch.toml")
+    assert l.look.radius == 9 && l.look.opacity == (Look {}).opacity && l.notes.len() == 2 && l.notes[1].starts_with("/c/launch.toml: ")
+}
+
 test "a value that will not do is told of, and the rest counts" {
     assert notes("radius = 65\nfont-size = 16") == "`radius` refused (apps.scootlaunch[radius]: must be a whole number from 0 to 64): value ignored|"
     let l = parse(b"radius = 65\nfont-size = 16\nopacity = 1.5\ncolors = 3\nwhat = 1\nshadow = \"big\"\napp-accent = 1\n")

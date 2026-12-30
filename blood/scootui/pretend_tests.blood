@@ -9,7 +9,7 @@ test "who stands in for a slow disk ends when the folder of the test is gone" {
             let argv = late_reader()
             argv.push("${there}/zone")
             let c = scootkit.proc.start(argv, [], false)?
-            let by = std.sys.Clock.now() + (if goes { 20_000 } else { 200 }) * 1_000_000
+            let by = std.sys.Clock.now() + (if goes { 20_000 } else { 60 }) * 1_000_000
             if goes { std.sys.Fs.remove_tree(there)? }
             let ended = false
             while !ended && std.sys.Clock.now() < by {

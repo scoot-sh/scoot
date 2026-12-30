@@ -63,6 +63,7 @@ describe("clipArc", () => {
   })
   it("never keeps a point outside the band, never loses one inside it (random arcs)", () => {
     const r = rng(42)
+    const bad: string[] = []
     for (let n = 0; n < 2000; n++) {
       const cy = (r() - 0.5) * 2000
       const rad = 1 + r() * 3000
@@ -76,15 +77,14 @@ describe("clipArc", () => {
         const t = a + ((b - a) * k) / 40
         const y = cy + rad * Math.sin(t)
         // Away from the band's edges (rounding), membership must agree.
-        if (y > lo + 1e-6 && y < hi - 1e-6) expect(inside(t), `in ${n}`).toBe(true)
-        if (y < lo - 1e-6 || y > hi + 1e-6) expect(inside(t), `out ${n}`).toBe(false)
+        if (y > lo + 1e-6 && y < hi - 1e-6) { if (!inside(t)) bad.push(`lost in ${n}`) }
+        if (y < lo - 1e-6 || y > hi + 1e-6) { if (inside(t)) bad.push(`kept outside in ${n}`) }
       }
       for (const [s, e] of pieces) {
-        expect(s).toBeGreaterThanOrEqual(a - 1e-12)
-        expect(e).toBeLessThanOrEqual(b + 1e-12)
-        expect(e).toBeGreaterThan(s)
+        if (!(s >= a - 1e-12 && e <= b + 1e-12 && e > s)) bad.push(`piece ${s} to ${e} in ${n}`)
       }
     }
+    expect(bad).toEqual([])
   })
 })
 

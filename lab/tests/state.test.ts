@@ -246,7 +246,7 @@ describe("storage round trip", () => {
       basePreset: other.name,
       desktop: other.desktop,
       fidelity: "native",
-      drafts: { [PRESETS[0]!.name]: { look: PRESETS[0]!.look, desktop: PRESETS[0]!.desktop }, __proto__: { look: 1 } },
+      drafts: { [PRESETS[0]!.name]: { look: PRESETS[0]!.look, desktop: PRESETS[0]!.desktop }, ["__proto__"]: { look: 1 } },
     })
     restoreState(saved)
     expect(state.basePreset).toBe(other.name)

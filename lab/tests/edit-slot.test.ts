@@ -101,7 +101,7 @@ describe("bar variants", () => {
     expect(r.variants[0]!.seed).toBe(SEED_MAX - 1)
   })
 
-  it("stops after the tries it was given, with fewer designs when seeds repeat one", () => {
+  it("stops after the tries it was given", () => {
     const r = barVariants({ seed: 0, mood: "flush" }, 50, 5)
     expect(r.ok && r.last).toBe(4)
     expect(r.ok && r.variants.length).toBeLessThanOrEqual(5)

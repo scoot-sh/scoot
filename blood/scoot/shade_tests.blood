@@ -15,3 +15,42 @@ test "no shadow falls under the window itself, which may be see-through" {
         }
     }
 }
+
+/// Walks outward along the strip of a side: it meets the corner's picture pixel for pixel, and is
+/// darker the nearer it is. What is wrong, or nothing.
+priv fn falls(flip: u32, corner: (i64, i64), across: i64, along: i64, at: (Side, i64, i64) -> f64) -> str {
+    let (right, low) = (flip & 1 != 0, flip & 2 != 0)
+    let (w, h) = corner
+    // The corner's column and row that a strip goes on from.
+    let (x, y) = (if right { 0 } else { w - 1 }, if low { 0 } else { h - 1 })
+    for (side, n) in [(Side.Across, across), (.Along, along)] {
+        let (first, last) = (2.0f64, 2.0f64)
+        for i in 0..n {
+            let k = if (if side is .Across { low } else { right }) { i } else { n - 1 - i }
+            let strip = if side is .Across { at(side, 0, k) } else { at(side, k, 0) }
+            let there = if side is .Across { at(.Corner, x, if low { h - n + k } else { k }) } else { at(.Corner, if right { w - n + k } else { k }, y) }
+            if std.f64.abs(strip - there) > 0.01 { return "${side} ${flip}, ${i} out: ${strip} beside ${there} in the corner" }
+            if strip > last { return "${side} ${flip}: more light ${i} out than before" }
+            last = strip
+            if i == 0 { first = strip }
+        }
+        if n > 0 && first < last + 0.05 { return "${side} ${flip}: as strong outside as at the window" }
+    }
+    ""
+}
+
+test "along a side a shadow and a glow go on from the corner, and are less the farther out" {
+    // As round as the lowest shadow is low: less round, a corner is lighter than the strip beside it.
+    let m = scoot.corner.Mask.new(20, 0, .Circular)
+    for scale in [120i64, 180, 240] {
+        for flip in 0u32..4 {
+            for style in [Style.Soft, .Deep, .Glow] {
+                let c = Cast.new(style, scale, 20)
+                assert falls(flip, c.size(.Corner, flip), c.size(.Across, flip).1, c.size(.Along, flip).0, |side, x, y| c.share(m, side, flip, x, y)) == ""
+            }
+            let reach = glow_reach(0xff8040ff, scale, 1.0)
+            assert falls(flip, (reach + 20, reach + 20), reach, reach, |side, x, y| glow_share(20, scale, 1.0, reach, side, flip, x, y)) == ""
+        }
+    }
+    assert glow_reach(0, 120, 1.0) == 0 && glow_reach(0xff8040ff, 120, 0.0) == 0
+}

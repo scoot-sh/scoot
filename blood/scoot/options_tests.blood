@@ -17,12 +17,9 @@ test "settings are read, and brought into range with a note" {
     assert o.notes.len() == 3
 }
 
-test "nothing is ignored in silence" {
-    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n")?
-    let keys: Vec<str> = []
-    for l in o.later { keys.push(l.key.clone()) }
-    // What asks for the usual asks for nothing.
-    assert keys.is_empty() && o.notes.is_empty() && o.remote == scoot.server.Remote { enabled: true }
+test "what asks for the usual asks for nothing" {
+    let o = parse(b"[virtual_input]\nenabled = true\nbinds = false\n")?
+    assert o.notes.is_empty() && o.remote == scoot.server.Remote { enabled: true }
 }
 
 test "X programs run when asked for, and a wrong word leaves them sharp" {

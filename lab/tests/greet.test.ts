@@ -219,9 +219,19 @@ describe("what each scenario shows", () => {
 
   it("shows the session chip only with more than one session, and the layout chip only with more than one group", () => {
     const v = greetView(defaultGreet())
-    expect(v.sessionChip).toBe(GREET_SAMPLE.sessions.length > 1)
-    expect(v.layout).toEqual(GREET_SAMPLE.layouts.length > 1 ? GREET_SAMPLE.layouts[0] : null)
+    expect(v.sessionChip).toBe(true)
     expect(v.layout?.name).toBe("English (US)")
+    const sample = GREET_SAMPLE as unknown as { sessions: unknown[]; layouts: unknown[] }
+    const [sessions, layouts] = [sample.sessions, sample.layouts]
+    try {
+      sample.sessions = sessions.slice(0, 1)
+      sample.layouts = layouts.slice(0, 1)
+      const one = greetView(defaultGreet())
+      expect(one.sessionChip).toBe(false)
+      expect(one.layout).toBe(null)
+    } finally {
+      Object.assign(sample, { sessions, layouts })
+    }
   })
 
   it("says Restart, not Reboot, and confirms Suspend, Restart and Shut down", () => {
