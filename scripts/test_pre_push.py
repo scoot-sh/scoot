@@ -6,6 +6,7 @@ tools (nix, nixfmt) are stubs, to pin what runs when and the exit
 codes. `PlantedViolations` runs it on a clone of this repository with the
 real checks and plants one violation per check: each must fail the gate.
 """
+import ctypes
 import importlib.machinery
 import importlib.util
 import os
@@ -413,32 +414,75 @@ class Gate(unittest.TestCase):
                 self.gate(*args)
                 self.assertEqual(list(scratch.iterdir()), [])
 
-    def test_a_stopped_gate_ends_its_checks_and_removes_its_temporary_files(self):
+    def assert_stops(self, signum, send):
+        """The gate, once `send` has signalled it while its checks run, ends them and leaves nothing."""
         scratch = self.scratch()
         pids = self.state / "pids"
         # One check dies on SIGTERM, the other, and its child, ignore it.
         for name, ignore in (("check-repo-rules", ""), ("check-pr-title", "trap '' TERM\n")):
             executable(self.repo / "scripts" / name,
                        f'#!/bin/sh\n{ignore}sleep 60 &\necho $$ $! >>"{pids}"\nwait\nsleep 60\n')
-        commit(self.repo, "docs: slow")
+        if not pids.exists():
+            commit(self.repo, "docs: slow")
+        pids.write_text("")
+        gate = subprocess.Popen([sys.executable, str(GATE), "--quick", "--root", str(self.repo)],
+                                env=self.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        deadline = time.monotonic() + 30
+        while len(pids.read_text().split()) < 4 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(len(list(scratch.iterdir())), 1)
+        send(gate)
+        try:
+            output = gate.communicate(timeout=30)[0]
+        except subprocess.TimeoutExpired:
+            # Its checks end by themselves, a minute after they began.
+            gate.kill()
+            gate.communicate()
+            for left in scratch.iterdir():
+                shutil.rmtree(left)
+            self.fail("the signal did not end the gate")
+        self.assertEqual(gate.returncode, 128 + signum, output)
+        self.assertEqual(list(scratch.iterdir()), [])
+        started = pids.read_text().split()
+        self.assertEqual(len(started), 4)
+        for pid in started:
+            self.assertTrue(gone(pid), f"{pid} still runs")
+
+    def test_a_stopped_gate_ends_its_checks_and_removes_its_temporary_files(self):
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             with self.subTest(signum=signum):
-                pids.write_text("")
-                gate = subprocess.Popen([sys.executable, str(GATE), "--quick", "--root", str(self.repo)],
-                                        env=self.env, stdin=subprocess.DEVNULL,
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                deadline = time.monotonic() + 30
-                while len(pids.read_text().split()) < 4 and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertEqual(len(list(scratch.iterdir())), 1)
-                gate.send_signal(signum)
-                output = gate.communicate(timeout=30)[0]
-                self.assertEqual(gate.returncode, 128 + signum, output)
-                self.assertEqual(list(scratch.iterdir()), [])
-                started = pids.read_text().split()
-                self.assertEqual(len(started), 4)
-                for pid in started:
-                    self.assertTrue(gone(pid), f"{pid} still runs")
+                self.assert_stops(signum, lambda gate: gate.send_signal(signum))
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux signals a thread of another process")
+    def test_a_signal_that_another_thread_gets_stops_the_gate_too(self):
+        def send(gate):
+            other = max(int(thread) for thread in os.listdir(f"/proc/{gate.pid}/task"))
+            self.assertNotEqual(other, gate.pid)
+            self.assertEqual(ctypes.CDLL(None).tgkill(gate.pid, other, signal.SIGTERM), 0)
+
+        self.assert_stops(signal.SIGTERM, send)
+
+    def test_a_signal_while_the_gate_holds_a_lock_of_its_checks_stops_it(self):
+        # The gate's own wait for its checks takes this lock for a moment, and a check that ends needs it.
+        code = ("import os, runpy, signal, sys\n"
+                f"scope = runpy.run_path({str(GATE)!r})['main'].__globals__\n"
+                "real, sent = scope['wait'], []\n"
+                "def wait(futures, timeout):\n"
+                "    if not sent:\n"
+                "        sent.append(1)\n"
+                "        futures[0]._condition.acquire()\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                "        futures[0]._condition.release()\n"
+                "    return real(futures, timeout=timeout)\n"
+                "scope['wait'] = wait\n"
+                f"sys.exit(scope['main'](['--quick', '--root', {str(self.repo)!r}]))\n")
+        self.change("README.md")
+        executable(self.repo / "scripts" / "check-repo-rules", "#!/bin/sh\nsleep 1\n")
+        commit(self.repo, "docs: slow")
+        result = subprocess.run([sys.executable, "-c", code], env=self.env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 128 + signal.SIGTERM, result.stdout + result.stderr)
 
     def test_a_changed_nix_file_goes_to_nix_fmt(self):
         self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
