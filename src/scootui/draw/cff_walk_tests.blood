@@ -147,6 +147,7 @@ test "whatever a program draws, each pixel is as dark as the points it means mak
     provide { std.sys.Host } {
         let few: Vec<u64> = []
         for seed in 1..301u64 { few.push(seed) }
+        for seed in [36_177u64, 101_490, 106_866, 112_305] { few.push(seed) }
         for seed in scootui.pretend.plays(few).seeds {
             let t = std.tape.fresh(seed)
             let (s, routines): (Sketch, [Vec<Vec<u8>>; 2]) = (Sketch {}, [[], []])

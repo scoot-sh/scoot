@@ -75,3 +75,35 @@ test "a change whose ends are not around its highest place is not held by that a
     put(mut f.data, [4096, 8192, 16384, 12288, 0, 8192, 8192, -8192, 16384, 8192, 4096, 16384])
     for (k, want) in [(0u64, 1.0f32), (1, 1.0), (2, 1.0), (3, 0.0)] { assert weight(f, [2048], at + k * 6, .Some(at + k * 6 + 2)) == want }
 }
+
+test "nothing is behind a letter one of whose lines ends right at its left edge" {
+    let p = Pen.new()
+    p.empty()
+    p.move_to(0.0, 46.0)
+    p.line_to(36.0, 59.0)
+    p.line_to(148.0, 28.0)
+    p.close()
+    let .Drawn(b) = p.bounds(0.026, 0.025) else { std.r#test.fail_msg("it is not drawn"); return }
+    let out: Vec<u8> = []
+    p.fill(b, 0.026, 0.025, mut out)
+    // As FreeType 2.14.3 draws it.
+    let want = [57i64, 80, 17, 0, 0, 7, 33, 13]
+    assert out.len() == want.len()
+    for i in 0..want.len() { if (out[i].to_i64() - want[i]).abs() > 2 { std.r#test.fail_msg("it is ${out}, off at ${i}") } }
+}
+
+test "a letter a hair wider than its box leaves nothing at the left of the next row" {
+    let p = Pen.new()
+    p.empty()
+    p.move_to(32.0, 0.0)
+    for (x, y) in [(32.0f32, 128.0f32), (64.9, 128.0), (64.9, 0.0)] { p.line_to(x, y) }
+    p.close()
+    // Its foot goes to the left, in the last row.
+    p.move_to(0.0, 0.0)
+    for (x, y) in [(0.0f32, 32.0f32), (32.0, 32.0), (32.0, 0.0)] { p.line_to(x, y) }
+    p.close()
+    let .Drawn(b) = p.bounds(0.03125, 0.03125) else { std.r#test.fail_msg("it is not drawn"); return }
+    let out: Vec<u8> = []
+    p.fill(b, 0.03125, 0.03125, mut out)
+    if out != [0u8, 255, 0, 255, 0, 255, 255, 255] { std.r#test.fail_msg("it is ${out}") }
+}

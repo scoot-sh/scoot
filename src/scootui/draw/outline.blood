@@ -710,7 +710,7 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
     let (ax, ay, bx, by) = if falling { (px, py, qx, qy) } else { (qx, qy, px, py) }
     let slope = (bx - ax) / (by - ay)
     let x = if ay < 0.0 { ax - ay * slope } else { ax }
-    let len = cells.len().to_i64()
+    let wide = a.width.to_f32()
     for row in std.num.max(ay.to_i64(), 0)..std.num.min(a.height, by.ceil().to_i64()) {
         let start = row * a.width
         let dy = std.f32.min((row + 1).to_f32(), by) - std.f32.max(row.to_f32(), ay)
@@ -718,14 +718,18 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
         x = next
         let d = dy * way
         let (lo, hi) = if from < next { (from, next) } else { (next, from) }
+        // A line that ends right at an edge of the cells may be a hair beside them. Left of them
+        // it still darkens the whole row, and right of them nothing.
+        if lo < 0.0 || hi > wide {
+            lo = std.f32.clamp(lo, 0.0, wide)
+            hi = std.f32.clamp(hi, 0.0, wide)
+        }
         let (lo_floor, hi_ceil) = (lo.floor(), hi.ceil())
         let (first, end) = (lo_floor.to_i64(), hi_ceil.to_i64())
         let at = start + first
-        // What a slope has outside the cells is dropped.
-        if at < 0 || start + std.num.max(end, first + 1) >= len { continue }
         let cell = at.to_u64()
         if end <= first + 1 {
-            let share = 0.5 * (from + next) - lo_floor
+            let share = 0.5 * (lo + hi) - lo_floor
             cells[cell] += d - d * share
             cells[cell + 1] += d * share
         } else {
@@ -789,5 +793,7 @@ test "a line that begins beside the cells is where it should be once it is among
     let a = Area { width: 4, height: 4 }
     let cells: Vec<f32> = Vec.filled(20, 0.0)
     a.line(mut cells, -4.0, 0.0, 4.0, 4.0)
+    // Where it is still beside them, it darkens the whole row.
+    assert cells.view_of()[0..8].to_vec() == [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
     assert cells.view_of()[8..11].to_vec() == [0.25f32, 0.5, 0.25] && cells.view_of()[14..17].to_vec() == [0.25f32, 0.5, 0.25]
 }

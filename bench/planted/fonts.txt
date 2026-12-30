@@ -499,3 +499,15 @@ k.id.to_u64() == l.id &&
 ====
 { c.x } else
 >>>>
+
+<<<< scootui/draw/outline.blood  # a line that ends a hair left of the first cell is left out
+        if lo < 0.0 || hi > wide {
+====
+        if lo < 0.0 && row == 0 { continue }
+        if lo < 0.0 || hi > wide {
+>>>>
+
+<<<< scootui/draw/outline.blood  # what is a hair right of the cells goes into the next row
+            hi = std.f32.clamp(hi, 0.0, wide)
+====
+>>>>
