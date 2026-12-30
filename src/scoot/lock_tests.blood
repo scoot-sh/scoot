@@ -76,12 +76,15 @@ priv fn remake_pane(mut p: Play, mut g: Guest, mut t: std.Tape) {
     let .Some(at) = screens.find_index({ x => slot_of(p.w, g, x).to_u64() == p.w.panes[i].output }) else { return }
     if p.w.panes[i].object != old || p.w.panes[i].phase is .Over || g.is_spent(keeper.id) || is_attached(p.w.clients[g.c].surfaces[slot]) { return }
     let s = p.w.clients[g.c].surfaces[slot].id
+    let output = p.w.panes[i].output
     if t.pick(4) != 0 { g.fills_twice(mut p.w, old, buffers, mut t) }
     scoot.ask.ext_session_lock_surface_v1_destroy(mut g.out, old)
     g.say(mut p.w)
     let new = g.fresh()
     scoot.ask.ext_session_lock_v1_get_lock_surface(mut g.out, keeper.id, new, s, screens[at])
     g.say(mut p.w)
+    // Shown out by now it has none, and why is judged below; else it has to be there and be asked.
+    if p.broken.is_empty() && !p.w.clients[g.c].failed && p.w.output_at(output) is .Some(_) && (slot_of(p.w, g, new) != slot || p.w.pane_of(g.c, slot) is .None || p.w.clients[g.c].surfaces[slot].asked.is_empty()) { p.broken = "a locker that began again got no lock surface" }
     if t.bool() { g.fills_twice(mut p.w, new, buffers, mut t) }
     mind_manners(mut p, g, "a locker that began again")
 }
@@ -89,7 +92,7 @@ priv fn remake_pane(mut p: Play, mut g: Guest, mut t: std.Tape) {
 /// As `fills`, and once more without a word of the size, which is said already.
 priv fn Guest.fills_twice(mut g: Guest, mut w: World, p: u32, buffers: Vec<u32>, mut t: std.Tape) {
     let slot = slot_of(w, g, p)
-    if w.clients[g.c].surfaces[slot].asked.is_empty() { return }
+    if slot == NONE || w.clients[g.c].surfaces[slot].asked.is_empty() { return }
     g.fills(mut w, p, buffers[t.pick(buffers.len())])
     let s = w.clients[g.c].surfaces[slot].id
     scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
