@@ -698,7 +698,7 @@ pub fn Pen.fill_leaning(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: 
 /// Signed area: each cell holds how the coverage changes from the cell before
 /// it, so a running sum gives the coverage.
 @derive(Copy)
-priv struct Area {
+struct Area {
     width: i64
     height: i64
 }
@@ -753,7 +753,7 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
     }
 }
 
-priv fn Area.curve(a: Area, mut cells: Vec<f32>, ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32) {
+fn Area.curve(a: Area, mut cells: Vec<f32>, ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32) {
     let (dx, dy) = (ax - 2.0 * bx + cx, ay - 2.0 * by + cy)
     let bend = dx * dx + dy * dy
     if bend < 0.333 { return a.line(mut cells, ax, ay, cx, cy) }
@@ -776,7 +776,7 @@ priv fn Area.curve(a: Area, mut cells: Vec<f32>, ax: f32, ay: f32, bx: f32, by: 
 priv const MAX_HALVES: u64 = 16
 
 /// Halves the curve until each piece is as good as straight.
-priv fn Area.cubic(a: Area, mut cells: Vec<f32>, p: [f32; 8], halved: u64) {
+fn Area.cubic(a: Area, mut cells: Vec<f32>, p: [f32; 8], halved: u64) {
     let around = apart(p[0], p[1], p[2], p[3]) + apart(p[2], p[3], p[4], p[5]) + apart(p[4], p[5], p[6], p[7])
     let across = apart(p[0], p[1], p[6], p[7])
     if halved == MAX_HALVES || !(around * around - across * across > 0.35f32 * 0.35f32) { return a.line(mut cells, p[0], p[1], p[6], p[7]) }
