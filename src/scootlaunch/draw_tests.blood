@@ -120,3 +120,34 @@ test "a mark that moves is drawn in each row that it touches" {
         p.text.close()
     }
 }
+
+test "a row that the mark is just leaving looks other than one whose letters were found" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Rows are by name: Qz, Zebra quiz, Zqueeze.
+        let p = panel(.Rich, ["Zqueeze", "Qz", "Zebra quiz"], .Entries)?
+        p.motion = scootlaunch.motion.Motion.new(scootkit.timing.Timing { kind: .EaseOut, ms: 100 })
+        for _ in 0..2u64 { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b"") }
+        p.plan(0)
+        let now: u64 = 1_000_000_000
+        p.plan(now)
+        let _ = p.ui.key(scootkit.keysyms.UP, false, b"")
+        p.plan(now)
+        // Until one line of it is left in the last row.
+        let left = false
+        for _ in 0..1000u64 {
+            now += 100_000
+            p.plan(now)
+            if p.mark is .Some(m) && p.marked(2, m) == .Some(1 - p.layout.row_h) { left = true; break }
+        }
+        assert left
+        let last = p.now.len() - 2
+        p.paint(last, p.place(last))
+        let (was, before) = (p.now[last], p.band.pixels.clone())
+        let _ = p.ui.key('q', false, b"q")
+        p.plan(now)
+        p.paint(last, p.place(last))
+        assert p.band.pixels != before
+        assert p.now[last] != was
+        p.text.close()
+    }
+}
