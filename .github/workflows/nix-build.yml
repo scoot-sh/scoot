@@ -209,10 +209,6 @@ jobs:
           echo "ok: packaged scoot links no libgbm, opens it by name, and can reach libgbm.so.1 through its RUNPATH"
           ./result-scootbg/bin/scootbg --version | grep -qF "scootbg $ver (protocol "
 
-      # After our own, so that one of nixpkgs' that does not build hides none of it.
-      - name: What else the desktop needs that no other cache has
-        run: nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"
-
       - name: nix build .#scootbar .#scootbar-demo, what it links, its closure
         run: |
           built=$(nix build .#scootbar --no-link --print-out-paths)
@@ -240,6 +236,10 @@ jobs:
             exit 1
           fi
           echo "ok: no font in scootbar's closure"
+
+      # After our own, so that one of nixpkgs' that does not build hides none of it.
+      - name: What else the desktop needs that no other cache has
+        run: nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"
 
   # Publish the flake to FlakeHub once both arch builds pushed their
   # binaries to Cachix, so a published flake version always has its

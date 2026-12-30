@@ -49,7 +49,7 @@ an error. Take the line out, or keep it and pin the flake to `v0.10.0`, and plea
 is built in, so the `features` lists do nothing and warn, and `.override` on
 a package fails with that reason. To patch the source, use `overrideAttrs` with
 `patches`, `prePatch`, `postPatch` or `src`; paths are as in the
-repository's `src/`.
+repository's `src/`. Other hooks do not reach the compiler.
 
 A config that names a package itself, such as
 `inputs.scoot.packages.${system}.scoot` or the overlay's `pkgs.scoot`, had the

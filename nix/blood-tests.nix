@@ -159,4 +159,20 @@ assert lib.assertMsg (lib.all
     "scootbar-blood"
   ]
 ) "an override from the days of Rust is told why it fails";
+# The package only gathers the programs, so a patch has to get to where each is compiled.
+assert lib.assertMsg
+  (
+    let
+      all = packages.scoot-blood-all;
+      changed = change: all.overrideAttrs (_: change);
+    in
+    (changed { }).drvPath == all.drvPath
+    && lib.all (change: (changed change).buildPhase != all.buildPhase) [
+      { src = pkgs.emptyDirectory; }
+      { patches = [ ./blood-tests.nix ]; }
+      { prePatch = "true"; }
+      { postPatch = "true"; }
+    ]
+  )
+  "a user's own source and patches reach the programs, and without any the package is the cached one";
 runCommand "scoot-blood-switch" { } "touch $out"
