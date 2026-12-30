@@ -265,8 +265,7 @@ priv fn held_after(path: str, max: Option<u32>, row: Option<u32>, gives: bool) -
 }
 
 /// Each of `kinds` is cut in several places. What is held where reading ends is what was held there of the
-/// whole one, also amid what is read in one go. The kernel looks at each page for that: what else runs on
-/// the machine, on how many cores, and how large its pages are changes nothing.
+/// whole one, also amid what is read in one go. The kernel looks at each page for that, and estimates nothing.
 priv fn hold_a_part(dir: str, kinds: Vec<(str, Vec<u8>)>) needs { std.r#test.Asserts, std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno, Undrawn, Refused } {
     let path = "${dir}/picture"
     for (name, file) in kinds {
@@ -307,6 +306,29 @@ test "of a picture's file only a part is held at a time, whatever kind it is, an
             ("a WebP with alpha", with_opaque(2048, 2000)),
             ("a lossless WebP", noisy_exact(1000, 1500)),
         ])?
+    }? }
+}
+
+// The look's own way in opens the file and closes it, so only the most that was held can be asked, which the
+// kernel estimates. The file is so large that a few megabytes of error do not matter.
+@target(os: "linux")
+test "a look's picture is checked while only a part of its file is held" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let path = "${dir}/picture"
+        let long: u64 = 28 << 20
+        put_file(path, with_more(long))?
+        let before = anew()?
+        let got = check_picture(std.bytes.of_str(path), .Some(16))?
+        let held = more_than(before)?
+        assert got.bytes > long - (1 << 20)
+        // The same if nobody gives it back.
+        let map = map_picture(std.bytes.of_str(path))?
+        defer unmap(move map)
+        let before = anew()?
+        let (_, want) = read_through(map.view_of(), rows.Pages {}, .Some(16))?
+        let all = more_than(before)?
+        assert got.sample == want
+        if held > long / 2 || all < long / 2 { std.r#test.fail_msg("${held} bytes are held, and ${all} if nothing is given back") }
     }? }
 }
 
