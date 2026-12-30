@@ -100,6 +100,7 @@ own in CI's docs-site job.
 | `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
 | `test-search` | a typo doesn't find its page, or a query without one gives other results than redpen's own search |
 | `test-polish` | the coloring, heading links or quotes regress |
+| `test-page-script` | `static/js/page.js` fails on one of the runs that a page gives it |
 | `test-install` | `static/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
 | `look-tokens.py --check`, `test-look-tokens.py` | the colors are not the looks' (see [Brand](OUTLINE.md#brand)) |
 

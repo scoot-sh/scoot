@@ -1,7 +1,8 @@
 // What a page needs before it shows. The head loads this file and waits for it, so the tags further
 // down, right after what they change, run the copy the browser already holds: no request stands
 // between a part of the page and its script. `data-run` says which part runs.
-const run = {
+// `var`, as a second `const` of one name in a page is an error.
+var run = {
   // The theme picker. In the head, so no page shows in the other theme first.
   theme() {
     (()=>{const r=document.documentElement,k="starlight-theme";let t="";try{t=localStorage.getItem(k)||""}catch{}const f=()=>{if(t=="dark"||t=="light")r.dataset.theme=t;else delete r.dataset.theme};f();addEventListener("DOMContentLoaded",()=>{const s=document.getElementById("theme");s.value=r.dataset.theme||"auto";s.parentNode.hidden=!1;s.addEventListener("change",()=>{t=s.value;f();try{localStorage.setItem(k,t=="auto"?"":t)}catch{}})})})()
