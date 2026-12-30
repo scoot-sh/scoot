@@ -133,12 +133,6 @@ if (try std.sys.Fs.read_text(path)).ok() is .Some(text) { return .Some(text) }
                 dbus.sys.close(fd)
 >>>>
 
-<<<< scootkit/proc.blood  # a command that is ended runs on
-pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 {
-====
-pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if false {
->>>>
-
 <<<< scoot-portal/main.blood  # a program that says nothing keeps its place for ever
 p.turn.wake(.Silent, std.perf.now_ns() + PATIENCE)
 ====
