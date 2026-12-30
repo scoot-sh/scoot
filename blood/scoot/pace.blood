@@ -13,10 +13,21 @@ pub struct Pace {
     /// Nobody hears of another frame before this: once for each refresh is enough,
     /// whatever the frames had.
     priv hush: u64 = 0
-    /// What they heard of last showed nothing.
-    priv hollow: bool = false
+    /// What they heard of last.
+    priv heard: News = .Shown
     /// Frames that showed nothing new since the last beat.
     priv blanks: u32 = 0
+}
+
+/// What a frame was that clients heard of.
+@derive(Copy, Eq, Hash)
+priv enum News {
+    /// A display showed it.
+    Shown
+    /// It had nothing new.
+    Empty
+    /// The same, and a host has shown one since that they are yet to hear of.
+    Held
 }
 
 pub fn Pace.new() -> Pace { Pace {} }
@@ -51,7 +62,8 @@ pub fn Pace.blank(mut p: Pace, now: u64, next: u64) -> bool {
     let first = now >= p.hush
     if first {
         p.hush = next
-        p.hollow = true
+        // What was held is what they hear of now, so the host's next is told at once.
+        p.heard = if p.heard is .Held { .Shown } else { .Empty }
         p.blanks = 0
     }
     p.blanks += 1
@@ -67,7 +79,9 @@ pub fn Pace.sent(mut p: Pace, now: u64, waits: bool) -> bool {
     p.next = now + FRAME_NS
     p.blanks = 0
     p.coming = if waits { .Some(now) } else { .None }
-    !waits && now >= p.hush
+    let told = !waits && now >= p.hush
+    if told { p.heard = .Shown }
+    told
 }
 
 /// The beat that frames keep to when nobody's display does: the last one at or
@@ -113,16 +127,17 @@ pub fn Pace.shown(mut p: Pace, refresh: u64) -> bool {
     p.coming = .None
     p.next = 0
     p.hush = refresh
-    p.hollow = false
+    p.heard = .Shown
     true
 }
 
 /// The same from a host, which may say so at once and not at a refresh. Clients who just
-/// heard of a frame that showed nothing hear of this one when that one's time is over.
+/// heard of a frame that showed nothing hear of this one when that one's time is over; but not
+/// twice running, or a host faster than that would be held to it for good.
 pub fn Pace.passed_on(mut p: Pace, now: u64) -> bool {
     let hush = p.hush
-    let early = p.hollow && now < hush
+    let early = !(p.heard is .Shown) && now < hush
     if !p.shown(now + FRAME_NS) { return false }
-    if early { p.hush = hush; p.hollow = true }
+    if early { p.hush = hush; p.heard = .Held }
     !early
 }

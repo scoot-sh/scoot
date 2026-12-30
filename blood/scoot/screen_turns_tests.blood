@@ -38,8 +38,11 @@ enum Act {
     Blanks
     BlanksDrawn
     BlanksBeside
+    /// How often clients hear of a frame (`hears_tests.blood`), also on a slow and a fast screen.
     Hears
     HearsDrawn
+    HearsSlow
+    HearsFast
 }
 
 /// Socket `i` has a screen that says it is that number, 0 for one that does not say; or none.
@@ -128,7 +131,8 @@ priv fn rode(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> u64 { 
 /// of a GPU's need a system that makes dma-bufs; without it they show nothing.
 fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // Whatever has a screen may ask how the GPU does.
-    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks && act != .Blanks && act != .BlanksBeside && act != .Hears
+    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks && act != .Blanks && act != .BlanksBeside && act != .Hears && act != .HearsSlow && act != .HearsFast
+    let hz: u32 = if act == .HearsSlow { 30 } else if act == .HearsFast { 144 } else { 60 }
     let images = act == .Cut || act == .Solid || act == .Goes || act == .Shut
     let (file, memory) = scoot.sys.shared([0])?
     for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
@@ -138,6 +142,7 @@ fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control
     let books = scoot.drm.Books.new(scoot.drm.Kind { pointers: drawn && act != .Lends, overlays: drawn, sheer: act == .Solid, named: true, scale: 3 }, room.at, 1)
     if act == .Docks || act == .BlanksBeside { books.add(3, 0); for i in 0u32..3 { books.wired(i, 7) } } else { books.add(1, 1) }
     books.plug(0, 1)
+    if hz != 60 { for k in 0..books.sockets[0].sizes.len() { books.sockets[0].sizes[k].hz = hz } }
     let fd = scoot.tty.card_file()?
     books.files.push(fd)
     room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
@@ -386,7 +391,7 @@ fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control
                 }
             }
             .Blanks | .BlanksDrawn | .BlanksBeside => if wrong.is_empty() { wrong = c.blanks(ledger, clock, act == .BlanksBeside)? }
-            .Hears | .HearsDrawn => if wrong.is_empty() { wrong = c.hears(ledger, clock)? }
+            .Hears | .HearsDrawn | .HearsSlow | .HearsFast => if wrong.is_empty() { wrong = c.hears(ledger, clock, hz.to_u64())? }
             .Docks => {
                 c.plugs(ledger, [.Some(7), .Some(1), .Some(2)])
                 let names = [o.name.clone() for o in c.s.world.outputs]

@@ -49,7 +49,7 @@ Between it and 0.10.0 one thing changed in the programs: when scoot tries the lo
 
 A client films a headless output and has the next picture that looks another way (`compositor/first-shown.py`, 60 rounds on 29 December, ms by the clock, medians; each program on its own compositor).
 **"Now" is `02859c7ed` in all tables of this part.** The review found two faults there: a client could hear of two frames for one refresh, and a frame that waited behind one the screen had not answered counted as shown.
-They are mended since, and nothing was timed again. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
+They are mended since. The first mend held a client in a window of another desktop to 56 frames a second after one empty commit when the host shows more than 60, and that is mended too. Nothing was timed again after either. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
 **Three of these rows were lost** by `0787bf8c8`, and the launcher's by 0.10.0 too: this counts the wait for the compositor's frame, which the rows of 0.10.0 above do not. They are mended since.
 
 | Until it is seen | Rust | Blood before | Blood now | Now less than Rust in |
@@ -82,7 +82,7 @@ They are mended since, and nothing was timed again. That a picture right after a
   | A panel commits nothing new for each frame | 14.9 | 3.57 | 3.58 | 27 of 60, level |
   | 2,000 empty commits a second, each with another margin | 16.2 | 2.78 | 2.74 | 25 of 60, level |
 
-  The last row in a window of another desktop (`HOST=SCOOT`), of the final code (`c1449388a`), 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
+  The last row in a window of another desktop (`HOST=SCOOT`), of `c1449388a`, the first form of the mended code, 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
 
 - **A run before it**, of `28613d150` with a first form of the script: the launcher 12.7 and 21.4 (8 of 60), the panel after 1.5 ms 7.08 and 14.3, after 60 ms 0.14 and 0.88 (40 rounds).
   That form took any new picture for the end. Rust hands out the same picture once more for an empty commit, so its figures there are too low, and the 0.14 is not one of the panel at all.

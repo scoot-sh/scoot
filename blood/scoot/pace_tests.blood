@@ -90,6 +90,21 @@ test "clients hear of a frame once for each time, whether a host says at once th
     assert !p.sent(1_100, true) && p.passed_on(2_000) && p.due(true) == 2_000 + FRAME_NS
     // After one that showed something nobody waits, however fast the host is.
     assert !p.sent(2_100, true) && p.passed_on(2_200)
+    // One that was held is told by the next empty frame, or by one that no display has; the host's
+    // next is not held then.
+    for empty in [true, false] {
+        let q = Pace.new()
+        assert q.blank(100, 1_000) && !q.sent(200, true) && !q.passed_on(300)
+        assert if empty { q.blank(1_000, 2_000) } else { q.sent(1_000, false) }
+        if !empty { assert q.blank(1_001, 2_000) && !q.sent(1_002, true) && !q.passed_on(1_003) && q.blank(2_000, 3_000) }
+        assert !q.sent(2_001, true) && q.passed_on(2_002) && !q.sent(2_003, true) && q.passed_on(2_004)
+        // An empty one after that counts again.
+        let next = q.due(true)
+        assert q.blank(next, next + 1_000) && !q.sent(next + 1, true) && !q.passed_on(next + 2)
+    }
+    // Nor after one that came when the empty frame's time was over.
+    let late = Pace.new()
+    assert late.blank(100, 1_000) && !late.sent(200, true) && late.passed_on(1_100) && !late.sent(1_200, true) && late.passed_on(1_300)
     // What was not sent is not shown.
     assert !p.passed_on(2_300) && !p.shown(2_300)
 }

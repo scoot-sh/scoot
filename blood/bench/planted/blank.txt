@@ -46,9 +46,9 @@ else if calls { std.num.max(p.next, p.hush) }
 >>>>
 
 <<<< scoot/pace.blood  # blank-both: a picture right after an empty frame is told at once as well
-    !waits && now >= p.hush
+    let told = !waits && now >= p.hush
 ====
-    !waits
+    let told = !waits
 >>>>
 
 <<<< scoot/pace.blood  # blank-after: an empty frame right after a refresh is told at once as well
@@ -57,20 +57,50 @@ else if calls { std.num.max(p.next, p.hush) }
 >>>>
 
 <<<< scoot/pace.blood  # blank-host: a host that answers at once is passed on at once
-    let early = p.hollow && now < hush
+    let early = !(p.heard is .Shown) && now < hush
 ====
     let early = false
 >>>>
 
 <<<< scoot/pace.blood  # blank-host-fast: nobody hears of a fast host's frames
-    let early = p.hollow && now < hush
+    let early = !(p.heard is .Shown) && now < hush
 ====
     let early = now < hush
 >>>>
 
 <<<< scoot/pace.blood  # blank-host-late: they wait a whole time more
-    if early { p.hush = hush; p.hollow = true }
+    if early { p.hush = hush; p.heard = .Held }
 ====
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-again: after one empty frame a fast host is held to sixty for good
+        p.heard = if p.heard is .Held { .Shown } else { .Empty }
+====
+        p.heard = .Empty
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-forgets: nobody remembers that a frame of the host's was held
+p.heard = .Held }
+====
+p.heard = .Empty }
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-second: while one is held the next is told at once
+    let early = !(p.heard is .Shown) && now < hush
+====
+    let early = p.heard is .Empty && now < hush
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-told: one that was held and is told by another frame still counts as held
+    if told { p.heard = .Shown }
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-shown: an empty frame of long ago still counts
+    p.heard = .Shown
+    true
+====
+    true
 >>>>
 
 <<<< scoot/server.blood  # blank-seen: a picture counts as nothing
@@ -173,6 +203,18 @@ if i == 0 && s.world.animates_on(t.heads[i].output) {
 s.tell_screen(t.heads[i], now, false) }
 ====
 s.tell_screen(t.heads[i], now, true) }
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-beat: every screen has the usual refresh for who hears of an empty frame
+blank(now, next_refresh(t.heads[i].way.mode, now))
+====
+blank(now, now + scoot.pace.FRAME_NS)
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-hurry: who commits nothing on a fast screen hears of each refresh
+std.num.max(scoot.drm.refresh_of(mode).to_u64(), scoot.pace.FRAME_NS) }
+====
+scoot.drm.refresh_of(mode).to_u64() }
 >>>>
 
 <<<< scoot/stage.blood  # blank-screen-slow: a slow screen's clients hear more often than it shows anything

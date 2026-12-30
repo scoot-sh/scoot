@@ -10,6 +10,8 @@ enum Habit {
     Idles
     /// One time this, one time that.
     Turns
+    /// It commits nothing new once, and from then on it draws.
+    Begins
 }
 
 struct Listener { p: Panel, habit: Habit, calls: u32 = 0, pictures: u32 = 0, said: Said = Said {} }
@@ -21,26 +23,45 @@ fn Listener.goes_on(mut l: Listener, w: scoot.world.World) needs { scoot.sys.Sys
 }
 
 fn Listener.commits(mut l: Listener, w: scoot.world.World) needs { scoot.sys.Sys } {
-    if l.habit is .Draws || l.habit is .Turns && l.calls & 1 == 1 { l.pictures += 1; l.p.shows(w, true, true) } else { l.p.asks(true, 0, true) }
+    if l.habit is .Draws || l.habit is .Turns && l.calls & 1 == 1 || l.habit is .Begins && l.calls > 0 { l.pictures += 1; l.p.shows(w, true, true) } else { l.p.asks(true, 0, true) }
 }
 
-/// What is wrong with a second in which these heard that much and there were `drew` new pictures.
-fn often(all: Vec<Listener>, drew: u64) -> str {
+fn Listener.is_busy(l: Listener) -> bool { l.habit is .Draws | .Begins }
+
+/// What is wrong with a second in which these heard that much and there were `drew` new pictures,
+/// on a display that shows `hz`. Who draws gets all of them, and nobody more. `idle`: how often
+/// they may hear where nobody has anything new.
+fn often(all: Vec<Listener>, drew: u64, hz: u64, idle: u64) -> str {
+    let usual = std.num.min(hz, 60)
+    let alone = all.all({ l => l.habit is .Idles })
     for l in all {
-        if l.calls < 55 || l.calls > 62 { return "it hears of ${l.calls} frames in a second; " }
+        let least = if l.is_busy() { hz } else { usual }
+        let most = if alone { idle } else if l.is_busy() { hz } else { std.num.max(hz, idle) }
+        if l.calls.to_u64() * 12 < least * 11 || l.calls.to_u64() * 30 > most * 31 { return "it hears of ${l.calls} frames in a second, at ${hz}; " }
     }
-    let least: u64 = if all.any({ l => l.habit is .Draws }) { 55 } else { 26 }
-    if drew < least || drew > 62 { return "${drew} new pictures in a second; " }
+    let least = if all.any({ l => l.is_busy() }) { hz * 11 / 12 } else if all.any({ l => l.habit is .Turns }) { usual * 13 / 30 } else { 0 }
+    if drew < least || drew * 30 > hz * 31 { return "${drew} new pictures in a second, at ${hz}; " }
     ""
 }
 
 /// Who is there: beside one that draws, and alone. The first commits first.
-fn listeners(i: u64) -> Vec<Habit> { if i == 0 { [.Idles, .Draws] } else if i == 1 { [.Turns] } else { [.Idles, .Turns] } }
+fn listeners(i: u64) -> Vec<Habit> {
+    match i {
+        0 => [.Idles, .Draws]
+        1 => [.Turns]
+        2 => [.Idles, .Turns]
+        3 => [.Idles]
+        4 => [.Begins]
+        _ => [.Begins, .Idles]
+    }
+}
+
+const CASTS: u64 = 6
 
 test "a client hears of a frame once for each beat, though another draws or it draws only sometimes" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
         let odd = ""
-        for i in 0u64..3 {
+        for i in 0u64..CASTS {
             later(NOON)
             let h = house()?
             let all: Vec<Listener> = []
@@ -53,7 +74,7 @@ test "a client hears of a frame once for each beat, though another draws or it d
                 for k in 0..all.len() { h.spins(); all[k].goes_on(h.server.world) }
                 later(MS)
             }
-            odd = "${odd}${often(all, h.server.world.outputs[0].version - before)}"
+            odd = "${odd}${often(all, h.server.world.outputs[0].version - before, 60, 60)}"
             for l in all { l.p.leaves() }
             h.close()
         }
@@ -61,11 +82,11 @@ test "a client hears of a frame once for each beat, though another draws or it d
     } } }
 }
 
-/// The same on a screen of 60 Hz that is played, and then a screen that does not answer.
-fn Scene.hears(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> str needs { Boards } fails { std.os.Errno } {
+/// The same on a screen that is played, and then a screen that does not answer.
+fn Scene.hears(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, hz: u64) -> str needs { Boards } fails { std.os.Errno } {
     c.s.world.rest_at(1.0, 1.0)
     let odd = ""
-    for i in 0u64..3 {
+    for i in 0u64..CASTS {
         let all: Vec<Listener> = []
         for habit in listeners(i) { all.push(Listener { p: c.panel(ledger, 0xff102030)?, habit }) }
         for k in 0..all.len() { all[k].p.asks(); c.turn(ledger); all[k].p.shows(c.s.world); c.turn(ledger) }
@@ -74,11 +95,11 @@ fn Scene.hears(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Bo
         for k in 0..all.len() { all[k].commits(c.s.world) }
         let before = c.taken(0)
         for ms in 0u64..1_000 {
-            if ms * 60 / 1_000 != (ms + 1) * 60 / 1_000 { c.answer(ledger, 7) }
+            if ms * hz / 1_000 != (ms + 1) * hz / 1_000 { c.answer(ledger, 7) }
             for k in 0..all.len() { c.turn(ledger); c.turn(ledger); all[k].goes_on(c.s.world) }
             passes(clock, 1)
         }
-        odd = "${odd}${often(all, c.taken(0) - before)}"
+        odd = "${odd}${often(all, c.taken(0) - before, hz, std.num.min(hz, 60))}"
         if i == 1 { odd = "${odd}${c.says_which(ledger, clock, mut all[0])?}${c.waits_long(ledger, clock, mut all[0])?}" }
         for l in all { l.p.leaves() }
         c.turn(ledger)
@@ -129,7 +150,7 @@ priv fn Scene.says_which(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<sc
 
 test "on a screen, too, a client hears of a frame once for each refresh, and of none that the screen did not take" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
-        for act in [Act.Hears, .HearsDrawn] {
+        for act in [Act.Hears, .HearsDrawn, .HearsSlow, .HearsFast] {
             let wrong = playing(act)?
             assert wrong == ""
         }
@@ -160,7 +181,7 @@ priv fn both(mut h: House, mut g: House) needs { Machine, std.Unsafe } {
 test "in a window of another desktop a client hears of a frame once for each of the host's" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
         let odd = ""
-        for i in 0u64..3 {
+        for i in 0u64..CASTS {
             later(NOON)
             let h = house()?
             let g = nested_in(mut h)?
@@ -174,7 +195,7 @@ test "in a window of another desktop a client hears of a frame once for each of 
                 for k in 0..all.len() { both(mut h, mut g); all[k].goes_on(g.server.world) }
                 later(MS)
             }
-            odd = "${odd}${often(all, g.server.world.outputs[0].version - before)}"
+            odd = "${odd}${often(all, g.server.world.outputs[0].version - before, 60, 60)}"
             // The host is silent. The clients go on now and then, and not as if it showed their frames.
             for k in 0..all.len() { all[k].habit = .Draws; all[k].calls = 0 }
             for _ in 0..1_000 {
@@ -183,6 +204,53 @@ test "in a window of another desktop a client hears of a frame once for each of 
                 later(MS)
             }
             for l in all { if l.calls < 1 || l.calls > 5 { odd = "${odd}with a silent host it hears of ${l.calls} frames; " } }
+            for l in all { l.p.leaves() }
+            g.close()
+            h.close()
+        }
+        assert odd == ""
+    } } }
+}
+
+/// A host whose display shows `hz` pictures a second, for one second: it looks at what came only then.
+fn second(mut all: Vec<Listener>, mut h: House, mut g: House, hz: u64) -> u64 needs { Machine, std.sys.Clock.TestControl, std.Unsafe } {
+    let before = g.server.world.outputs[0].version
+    for ms in 0u64..1_000 {
+        if ms * hz / 1_000 != (ms + 1) * hz / 1_000 {
+            g.server.painter.close()
+            h.server.pace = scoot.pace.Pace.new()
+            h.spins()
+            h.server.painter.close()
+        }
+        for k in 0..all.len() { g.spins(); all[k].goes_on(g.server.world) }
+        later(MS)
+    }
+    g.server.world.outputs[0].version - before
+}
+
+test "in a window on a slow or a fast display who draws gets every frame, also after an empty one" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        let odd = ""
+        for i in 0u64..CASTS {
+            later(NOON)
+            let h = house()?
+            let g = nested_in(mut h)?
+            let all: Vec<Listener> = []
+            for habit in listeners(i) { all.push(Listener { p: g.panel(0xff102030)?, habit }) }
+            for k in 0..all.len() { all[k].p.asks(); both(mut h, mut g); all[k].p.shows(g.server.world); both(mut h, mut g) }
+            for _ in 0..5 { later(20 * MS); both(mut h, mut g) }
+            for k in 0..all.len() { all[k].commits(g.server.world) }
+            // The window moves from one display to the next while they go on.
+            for hz in [144u64, 60, 240, 75, 30, 144] {
+                for k in 0..all.len() { all[k].calls = 2 + (all[k].calls & 1) }
+                let drew = second(mut all, mut h, mut g, hz)
+                for k in 0..all.len() { all[k].calls -= 2 }
+                // The host does not say how often its display shows something.
+                let wrong = often(all, drew, hz, 60)
+                if !wrong.is_empty() { odd = "${odd}${i}: ${wrong}" }
+                // Nothing new and something new by turns: no more than sixty, however fast the host.
+                for l in all { if l.habit is .Turns && l.calls > 63 { odd = "${odd}${i}: by turns it hears of ${l.calls}, at ${hz}; " } }
+            }
             for l in all { l.p.leaves() }
             g.close()
             h.close()
