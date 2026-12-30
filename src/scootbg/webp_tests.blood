@@ -248,23 +248,38 @@ test "a WebP drawn as it is read is the one that is drawn from all of it" { prov
     }) == ""
 } }
 
-test "a lossy WebP that ends in its picture is refused, unless nothing of it is lost" { provide { scootkit.sys.Sys } {
-    let refused: u64 = 0
+test "a lossy WebP that is cut short is drawn as if one byte of nothing followed, or refused" { provide { scootkit.sys.Sys } {
+    let (refused, shown) = (0u64, 0u64)
     assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
         let (w, h) = (t.pick(60) + 17, t.pick(60) + 17)
         let whole = any_frame(mut t, w, h)
+        let _ = read_bitmap(riff(chunk(b"VP8 ", whole)), UNDER) catch { _ => return false }
         // Past what is said of the picture, and short of what its blocks take.
         let blocks = ((w + 15) / 16) * ((h + 15) / 16)
-        let cut = whole.view_range(0, 10 + 200 + blocks * 12 + 21 + t.pick(20)).to_vec()
-        let all = read_bitmap(riff(chunk(b"VP8 ", whole)), UNDER) catch { _ => return false }
-        // Blocks that hold nothing take next to no room.
-        let part = read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER) catch { _ => { refused += 1; return true } }
-        if part.px == all.px { return true }
-        // The last numbers may hang on the byte after them: with that one nothing is lost.
-        let more = read_bitmap(riff(chunk(b"VP8 ", whole.view_range(0, cut.len() + 1))), UNDER) catch { _ => return false }
-        more.px == all.px
+        let least = 10 + 200 + blocks * 12 + 21
+        for n in least..least + 20 {
+            let cut = whole.view_range(0, n).to_vec()
+            let ours: Option<Bitmap> = try { .Some(read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER)?) } catch { Undrawn { .. } => .None }
+            // The library makes nothing up, as libwebp does not. Given that byte it shows and refuses the same.
+            cut.push(0)
+            let file = riff(chunk(b"VP8 ", cut))
+            let theirs: Option<image.Image> = try { .Some(image.decode_source(file, image.image_source(file, image.Caps {})?, image.Caps {}, .Fancy)?) } catch { _ => .None }
+            match (ours, theirs) {
+                (.Some(a), .Some(b)) => { shown += 1; if a.px != b.pixels { return false } }
+                (.None, .None) => refused += 1
+                // The library sees that bits are missing only when it wants more after them. Ours sees it when
+                // they are the last, too, and with that byte shows the same.
+                (.None, .Some(b)) => {
+                    let more = read_bitmap(file, UNDER) catch { _ => return false }
+                    if more.px != b.pixels { return false }
+                }
+                _ => return false
+            }
+        }
+        true
     }) == ""
-    assert refused > 60
+    // Blocks that hold nothing take next to no room.
+    assert refused > 1200 && shown > 0
 } }
 
 /// The bytes that lines of digits stand for.
@@ -294,6 +309,27 @@ test "the largest numbers of a lossy WebP are read as libwebp reads them" { prov
     assert sum_of(got.px) == "2a7b23e636d4"
 } }
 
+/// A frame of 24 by 46 of 325 bytes, and seven more.
+priv const LONGER: [str; 6] = [
+    "1622009d012a18002e00110f0d1d151515e4fc2b2af416f5d113ba8aa1927c7f341cdc320b4c286114a63f4741bedbb092502349e8c100880cc41ec5",
+    "587a0fac0b53f8a109587b5799adc20c492c5e53623293a8213e7f88390fe129eb48852ea39fa3e63ad14b2055300ae6bdc0b1d693e1b40bc576079b",
+    "f401bf40e5081f84dd08f242510dc1e1815a597c4e8d82d1c6dd18d0b91bb2ed7ae05d4edfebe4568d0c0fa4d24a61c91bdca6470e7bc6b70fa49059",
+    "2ff818ac13d440debebdb8d987bea8e8a36d95cb30a951695d6bec78b3071e80acdcf20ca67d7165e788fd1507b9b6bf86bc00d88ad8e69bb4baf155",
+    "148c38f50076b67ef11ae8797cce8f3fb3e5bc2c5172d6dcac4bfd69a0329dbffc944e93e7c8fd49e550f80200f80200f80200f80200f80200f80200",
+    "f80200119729dbdda4a6e7cf94bb452a305e1eaddf83ae72b7e7f58354c6eb3a",
+]
+
+test "a lossy WebP cut in its last bits may end a block too soon, and is refused with a byte more" { provide { scootkit.sys.Sys } {
+    let d = of_digits(LONGER)
+    // Ours and Rust's allow one byte of nothing after the end. With it 321 bytes say that a block has no
+    // more numbers; with the next real bytes it has, and those are missing in turn. By dwebp 1.6.0, given
+    // that byte in the file: without it, it refuses all of these but the last.
+    for (n, sum) in [(319u64, ""), (320, "9bdacff85fc3"), (321, "c04596897628"), (322, "c04596897628"), (323, ""), (324, ""), (325, "898cfb280c0b"), (332, "898cfb280c0b")] {
+        let got: Option<Bitmap> = try { .Some(read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, n))), UNDER)?) } catch { Undrawn { .. } => .None }
+        assert (if got is .Some(g) { sum_of(g.px) } else { "" }) == sum
+    }
+} }
+
 /// A frame of 37 by 44 whose last number hangs on its 346th byte, and seven bytes more.
 priv const BARELY: [str; 6] = [
     "9426009d012a25002c00005f111521150d5df2085d2145ac1a3b49219751271a9a53dd9dfb25b87329dd4abbc214e48aa8a232824f1bc34e07774a50",
@@ -304,9 +340,10 @@ priv const BARELY: [str; 6] = [
     "624bc14b982455aced62d8a7e2624385d1a0ac0300ac0300ac0300ac0300ac0300ac0300ac0300ea36d8c3c10f8c7fc6202d5159c0",
 ]
 
-test "a lossy WebP that ends one byte early is shown as libwebp shows it" { provide { scootkit.sys.Sys } {
+test "a lossy WebP that ends one byte early is drawn as if a byte of nothing followed" { provide { scootkit.sys.Sys } {
     let d = of_digits(BARELY)
-    // By dwebp 1.6.0. It refuses 346 bytes, though nothing of the picture is lost: ours shows that whole.
+    // By dwebp 1.6.0, given a byte of nothing after each. Without it, it refuses 345 bytes and 346, though
+    // with 346 nothing of the picture is lost.
     for (n, sum) in [(345u64, "8293532f1c7a"), (346, "c53dd873fac3"), (353, "c53dd873fac3")] {
         let got = read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, n))), UNDER) catch { _ => { assert false; return } }
         assert sum_of(got.px) == sum

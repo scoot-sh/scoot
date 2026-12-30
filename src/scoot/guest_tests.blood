@@ -365,6 +365,9 @@ fn Guest.take(mut g: Guest, object: u32, opcode: u32, body: [u8]) -> str {
 
 /// What the event means for what the client believes.
 fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: Vec<u32>, text: [u8]) -> str {
+    // Said before the server knew that the client destroyed it, and with it what it believed of it. What
+    // is said later comes after the number was given back, and so to nothing. What it was given counts.
+    if g.is_spent(object) && !gives(kind, opcode) { return "" }
     match (kind, opcode) {
         (.WlDisplay, 1) => {
             if x[0].to_u64() >= g.own.len() || g.own[x[0]].kind is .Nothing || !g.spent[x[0]] && !(g.own[x[0]].kind is .WlCallback) { return "an id given back that was not given up" }
@@ -372,7 +375,7 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.spent[x[0]] = false
         }
         (.WlBuffer, 0) => g.released.push(object)
-        (.ZwpLinuxBufferParamsV1, _) => if !g.is_spent(object) && !put(mut g.answered, object, true) { return "a buffer made twice" }
+        (.ZwpLinuxBufferParamsV1, _) => if !put(mut g.answered, object, true) { return "a buffer made twice" }
         (.WlRegistry, 0) => if x[0] == FIRST_OUTPUT || x[0] > GLOBALS {
             if g.plugged.contains((object, x[0])) { return "an output plugged in twice" }
             g.plugged.push((object, x[0]))
@@ -412,13 +415,11 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.inside.retain { k => k.0 != object }
         }
         (.WpFractionalScaleV1, _) => {
-            if g.is_spent(object) { return "" }
             if g.scales.contains((object, x[0])) { return "told its scale again" }
             g.scales.retain { k => k.0 != object }
             g.scales.push((object, x[0]))
         }
         (.ZwlrOutputPowerV1, _) => {
-            if g.is_spent(object) { return "" }
             let now: u32 = if opcode == 1 { 9 } else { x[0] }
             if g.lights.any({ k => k.0 == object && (k.1 == 9 || k.1 == now) }) { return "told of its power again" }
             g.lights.retain { k => k.0 != object }
@@ -523,6 +524,9 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
     }
     ""
 }
+
+/// Whether the event brings an object that is the client's from then on.
+priv fn gives(kind: scoot.wire.Kind, opcode: u32) -> bool { if scoot.ask.heard(kind, opcode) is .Some(shape) { std.bytes.of_str(shape.args).any({ x => x == 'n' }) } else { false } }
 
 /// How often it heard `opcode` from `object` the last time it listened.
 pub fn Guest.times(g: Guest, object: u32, opcode: u32) -> u64 { g.heard.count { k => k.0 == object && k.1 == opcode } }

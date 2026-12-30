@@ -102,6 +102,18 @@ test "the keyboard leaving, or either end going, ends the composing" {
     assert d.e.go() == "" && said(d.e.g, d.input) == [1u32] && d.e.w.ime.id == 0
 }
 
+test "an application that is done with a text input may yet hear that it left" {
+    let d = composing()
+    // The input method goes, and before the application hears of that it destroys its text input.
+    d.e.w.part(d.m.c)
+    scoot.ask.zwp_text_input_v3_destroy(mut d.e.g.out, d.input)
+    assert d.e.go() == "" && said(d.e.g, d.input) == [1u32]
+    // The next has the same number, and knows nothing of that.
+    let next = d.e.g.fresh()
+    scoot.ask.zwp_text_input_manager_v3_get_text_input(mut d.e.g.out, TEXTS, next, SEAT)
+    assert next == d.input && d.e.go() == "" && said(d.e.g, next).is_empty()
+}
+
 test "there is one input method, and the next one after it" {
     let d = composing()
     let second = d.m.fresh()

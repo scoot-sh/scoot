@@ -191,6 +191,16 @@ false { return }
 ====
 >>>>
 
+<<<< scoot/ime.blood  # a text input is told of what happens after it was destroyed
+        let _ = w.clients[c].inputs.try_remove(i)
+====
+>>>>
+
+<<<< scoot/ime.blood  # a text input is told each time that it left, though it was nowhere
+        w.clients[c].inputs[i].inside = 0
+====
+>>>>
+
 <<<< scoot/drag.blood
     if w.seat.press_client != c { w.cancel(from); return }
 ====
