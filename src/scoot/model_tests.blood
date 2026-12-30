@@ -313,8 +313,9 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
         }
         8 => {
             // Shows nothing: a window that hides.
-            if !surfaces.is_empty() {
-                let s = surfaces[t.pick(surfaces.len())]
+            let all = g.unlocking(p.w)
+            if !all.is_empty() {
+                let s = all[t.pick(all.len())]
                 scoot.ask.wl_surface_attach(mut g.out, s, 0, 0, 0)
                 scoot.ask.wl_surface_commit(mut g.out, s)
             }
