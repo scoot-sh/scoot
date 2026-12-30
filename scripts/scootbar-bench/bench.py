@@ -108,9 +108,9 @@ def machine():
 
 def code_size(source):
     """scootbar's own size, the ratchet's maintainability rows: lines of
-    ``blood/scootbar`` in the tree ``source`` (the one the binary was built
+    ``src/scootbar`` in the tree ``source`` (the one the binary was built
     from), all and without ``*_tests.blood``, and the packages it uses."""
-    root = os.path.join(source, "blood", "scootbar")
+    root = os.path.join(source, "src", "scootbar")
     lines = outside = 0
     for name in sorted(os.listdir(root)):
         if name.endswith(".blood") and name != "package.blood":

@@ -131,7 +131,7 @@ in
       drm_info                what virtio-gpu exposes
       sudo libinput list-devices
       sway                    reference compositor; WLR_RENDERER=pixman is quicker here
-      nix develop /mnt/scoot#blood-ci   the compiler and fonts for blood/
+      nix develop /mnt/scoot#blood-ci   the compiler and fonts for src/
 
     ssh dev@localhost -p 2222 from the Mac.
   '';

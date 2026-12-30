@@ -223,7 +223,7 @@ function importLookOrThrow(text: string, label: string) {
 }
 
 // The translucent surfaces' pairs over any wallpaper and the opacity floors
-// (blood/scoot-look/contrast.blood), number for number: the
+// (src/scoot-look/contrast.blood), number for number: the
 // lab's port (src/tokens/wallpaper-contrast.ts) against `scoot-look contrast`.
 describe("parity with scoot-look contrast (wallpaper pairs and floors)", () => {
   if (!enabled) {

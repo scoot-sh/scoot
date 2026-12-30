@@ -5,7 +5,7 @@ The user guide is on the site: [scootbar](https://www.scoot.sh/scootbar/),
 with [modules](https://www.scoot.sh/scootbar/modules/),
 [the CLI and agent interface](https://www.scoot.sh/scootbar/cli/) and
 [the config file](https://www.scoot.sh/scootbar/configure/). Testing is in
-[`blood/TESTS.md`](../../blood/TESTS.md); the plan is in the
+[`docs/TESTS.md`](../../docs/TESTS.md); the plan is in the
 [backlog](https://linear.app/yackey-labs/document/scoot-c973b50a80c4).
 
 ```sh

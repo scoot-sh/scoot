@@ -9,12 +9,12 @@
 # nix/blood.nix, which `nix develop .#blood` and the agents' skill read. The
 # hashes are the ones in the release's SHA256SUMS.txt, and Nix refuses an
 # archive that has another. Then, unless --pin-only, it fetches and locks
-# Blood's packages (blood/package.lock) with the new compiler, brings
-# blood/licenses up to date and checks all of blood/. What the new release refuses stays for you to fix; the pin and the
+# Blood's packages (package.lock) with the new compiler, brings
+# src/licenses up to date and checks all of src/. What the new release refuses stays for you to fix; the pin and the
 # lock are kept, and `git diff` shows them. On Linux it also writes the hash of
 # those packages into nix/blood-apps.nix.
 #
-# Tests are not run: `blood test` in blood/, on Linux. BLOOD_RELEASES is
+# Tests are not run: `blood test` in src/, on Linux. BLOOD_RELEASES is
 # another place to take releases from (scripts/test_update_blood.py).
 set -eu
 
@@ -77,11 +77,10 @@ cd "$root"
 for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
     curl -fsSL --retry 4 -o "$work/$text" "https://raw.githubusercontent.com/anomalyco/blood/v$version/$text" || die "Blood $version has no $text: look where its licenses are now"
 done
-for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cat "$work/$text" >"blood/licenses/$text"; done
-printf '%s\n' "$version" >blood/licenses/VERSION
+for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cat "$work/$text" >"src/licenses/$text"; done
+printf '%s\n' "$version" >src/licenses/VERSION
 # shellcheck disable=SC2016
 nix develop .#blood -c sh -euc '
-    cd blood
     blood --version
     # A lock names the release that its packages come from.
     keep=$(mktemp); [ ! -f package.lock ] || cp package.lock "$keep"
@@ -95,9 +94,9 @@ nix develop .#blood -c sh -euc '
     bash bench/cache-order.sh >/dev/null 2>&1 || order=$?
     python3 bench/cache-edits.py --steps 40 >/dev/null 2>&1 || edits=$?
     if [ $order = 1 ] || [ $edits = 1 ]; then
-        echo "This release takes old code for new: believe only scripts/blood-fresh, and say so in blood/README.md."
+        echo "This release takes old code for new: believe only scripts/blood-fresh, and say so in docs/README.md."
     elif [ $order != 0 ] || [ $edits != 0 ]; then
-        echo "Not known whether this release takes old code for new: blood/bench/cache-order.sh ended with $order, cache-edits.py with $edits (127: no python3). Run both by hand."
+        echo "Not known whether this release takes old code for new: bench/cache-order.sh ended with $order, cache-edits.py with $edits (127: no python3). Run both by hand."
     else
         echo "This release was not seen to take old code for new. Go on testing and shipping with scripts/blood-fresh."
     fi
@@ -118,5 +117,5 @@ if [ "$(uname -s)" = Linux ]; then
 else
     echo "On Linux, run this again: only there it can write the packages' hash into nix/blood-apps.nix"
 fi
-echo "Checked. Next, on Linux: scripts/blood-fresh scripts/blood-test, then blood/bench/package/order.sh for all programs"
-echo "(another compiler makes other functions, and with an old list programs hold more memory: blood/PACKAGE.md)"
+echo "Checked. Next, on Linux: scripts/blood-fresh scripts/blood-test, then bench/package/order.sh for all programs"
+echo "(another compiler makes other functions, and with an old list programs hold more memory: docs/PACKAGE.md)"

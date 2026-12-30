@@ -138,7 +138,7 @@ class PromoShotsRefusals(unittest.TestCase):
         # `scoot look apply` finds a font's file with fc-match, and without
         # it draws the bar and the terminals in some other font.
         self.assertIn("fontconfig", (SCRIPT.parent / "promo-packages").read_text().splitlines())
-        # The note's wording is pinned by blood/scootctl/looks/said/.
+        # The note's wording is pinned by src/scootctl/looks/said/.
         log = self.tmp / "look.log"
         for note, found in (("note: font ui `Inter`: /fonts/Inter.ttc", True),
                             ("note: no `fc-match` on PATH: font files unchecked", False)):

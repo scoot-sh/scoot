@@ -97,7 +97,7 @@ const KIT_ONLY = ["CHIP_HEIGHT", "BUTTON_SPINNER", "USER_ROW", "POPUP_MS", "POPU
 
 const twin = auth as unknown as Record<string, unknown>
 
-describe("the auth tokens (twin of what blood/scootui/draw and blood/scoot-greet draw)", () => {
+describe("the auth tokens (twin of what src/scootui/draw and src/scoot-greet draw)", () => {
   it.each(Object.entries(SCREEN))("%s is the screens' own", (name, [file, line, unit = 1]) => {
     expect(twin[name]).toBeCloseTo(drawn(file, line) * unit, 6)
   })

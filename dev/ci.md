@@ -10,7 +10,7 @@ the one required check.
 | Job | Runs for | Does |
 |---|---|---|
 | `changes`, `repo-rules` | everything | which jobs a change needs; that this filter is right, the repository's rules, the tests of its scripts, and the title |
-| `blood` | `blood/` and what its tests read | `blood check` and every test, from nothing, in two halves: on arm64, and but for a pull request on x86-64 too |
+| `blood` | `src/` and what its tests read | `blood check` and every test, from nothing, in two halves: on arm64, and but for a pull request on x86-64 too |
 | `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines |
 | `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
 | `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check`, `nix flake show --all-systems` |
@@ -18,11 +18,11 @@ the one required check.
 | `lab`, `lab-gl`, `docs-site`, `session-and-promo` | their folders and what they read outside them | their tests and builds |
 | `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
 
-[`blood/PACKAGE.md`](../blood/PACKAGE.md), "CI", has what the jobs of the programs
+[`docs/PACKAGE.md`](../docs/PACKAGE.md), "CI", has what the jobs of the programs
 cost and what may be cached. `blood-nightly.yml` runs what takes hours, two of
 its jobs once a week (`scripts/night-jobs`).
 
-- **No job runs on a Mac:** scoot is a Linux compositor. `blood/PACKAGE.md`, "On a
+- **No job runs on a Mac:** scoot is a Linux compositor. `docs/PACKAGE.md`, "On a
   Mac", has what Linux jobs prove of the client there; the Darwin flake checks
   are local-only.
 - **A pull request that changes a program** runs its tests and the lab, whose
@@ -54,7 +54,7 @@ Two things can land and be found red up to a day later. Both were weighed agains
   runs it. `blood-nightly.yml` runs it on every system, and `release.yml`
   builds and tests the same before it publishes anything.
 
-An old list in `blood/order` (`blood/PACKAGE.md`, "The order of functions") is seen where the packages are built.
+An old list in `src/order` (`docs/PACKAGE.md`, "The order of functions") is seen where the packages are built.
 The queue warns, and refuses one that is far too old; the night is red already for the warning.
 A pull request builds them only when it changes what they are made of. A step that told the others took 164 s
 each time and never warned the 23 times it ran, in the day after the lists were traced anew; the queue refused none in 34.
@@ -67,7 +67,7 @@ file runs fewer jobs than read it:
 
 - what `flake.nix` and `nix/` name by a path literal needs `nix-check`, or for
   the packages (`nix/blood*.nix`) `blood-packages`;
-- what a string in `blood/`'s sources and tests names outside `blood/` needs
+- what a string in `src/`'s sources and tests names outside `src/` needs
   `blood`;
 - every path outside `lab/` that a string in `lab/src`, `lab/tests` or
   `lab/scripts` names relative to its file (an import, a glob,
@@ -189,7 +189,7 @@ at their end say which of the packages that failed bloodtest would have passed o
 (`scripts/bloodtest-audit`). It stops nobody: the job is not in `ci-ok`, and in `blood` no
 step of it can fail the job.
 
-- **When:** when `blood/` or what builds it changes, on a pull request against its
+- **When:** when `src/` or what builds it changes, on a pull request against its
   base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
   `origin/main`. Never in the queue, on main or at night.
 - **What it says:** a table for each half in the run's summary: how many packages were picked,
@@ -199,8 +199,8 @@ step of it can fail the job.
 - **How to read it:** "cannot be told" is no pass: the log named no package, only a part of one
   was picked, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
   everything was picked neither.
-  The stronger proof is `blood/bench/bloodtest-plants.py`: it plants every bug of
-  `blood/bench/planted` and asks whether the test that notices it is picked
-  (`blood/TESTS.md` has when it last did, and what it said).
+  The stronger proof is `bench/bloodtest-plants.py`: it plants every bug of
+  `bench/planted` and asks whether the test that notices it is picked
+  (`docs/TESTS.md` has when it last did, and what it said).
 - **Not asked about:** `scripts/test_update_blood.py`, which is no package and runs before the tests.
 - **Nothing is kept between runs** but downloads, as in the `blood` job.

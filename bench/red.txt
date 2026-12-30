@@ -1,0 +1,390 @@
+# What each script here is, for red-test.sh. One a line:
+#   verdict NAME [WHICH]: COMMAND   it says good or bad by how it ends. COMMAND runs it on the programs
+#                                   in $IT, held against those in $OLD, and may write in $AT.
+#                                   $HOST has the good compositor that shows them
+#   needs NAME (WHAT): COMMAND      the same, but only with --all, as it needs WHAT
+#   counts NAME        it measures or prints, and leaves the judging to who reads it
+#   helps NAME         others use it, or it makes something for them
+#   apart NAME: WHY    it gives a verdict, but cannot be run like this
+# [the bar]
+verdict bar/bell.sh: SCALES=1 CASES=plain RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/bell.sh $AT
+verdict bar/custom.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot SCALES=1 bash bar/custom.sh $AT
+verdict bar/icons.sh: RUST=${OLD/#$HOST/$PROGRAMS}/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/icons.sh $AT
+verdict bar/network.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/network.sh $AT
+verdict speed/last-lines.py: python3 speed/last-lines.py $OLD $IT
+verdict bar/parity.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/parity.sh $AT
+verdict bar/power.sh: PROBE=$PROGRAMS/dbus-probe RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot BRIEF=1 bash bar/power.sh $AT
+verdict bar/sound.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/sound.sh $AT
+verdict bar/wear-bar.sh: WHICH=worn RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/wear-bar.sh $AT
+verdict bar/wear-bar.sh (odd looks): WHICH=odd RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/wear-bar.sh $AT
+verdict bar/looks.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash bar/looks.sh $AT plain dots
+verdict bar/windows.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot SCALES=1 unshare -rm bash bar/windows.sh $AT
+verdict bar/tick.sh: bash bar/tick.sh $OLD/scootbar $IT/scootbar $HOST/scoot $AT
+verdict bar/bar-flags.pl: perl bar/bar-flags.pl --font $FONT $HOST/scoot $OLD/scootbar $IT/scootbar
+verdict bar/bar-words.pl: perl bar/bar-words.pl --count 60 --font $FONT $OLD/scootbar $IT/scootbar
+verdict bar/bus-modules.py: python3 bar/bus-modules.py $AT $OLD/scootbar $IT/scootbar $HOST/scoot settings
+verdict bar/bar-storm.py: STEPS=12 python3 bar/bar-storm.py $HOST/scoot $IT/scootbar 1 1
+verdict bar/popups.py: SCALES=1 python3 bar/popups.py $AT $OLD/scootbar $IT/scootbar $HOST/scoot volume
+verdict speed/idle.py: python3 speed/idle.py $PROGRAMS/scoot bar=$IT/scootbar
+verdict bar/sound-rest.py: python3 bar/sound-rest.py $PROGRAMS/scoot $IT/scootbar
+needs bar/wifi.sh (root and a kernel module): bash bar/wifi.sh $AT $OLD/scootbar $IT/scootbar $HOST/scoot
+# [the notifications]
+verdict notify/notify.sh: bash notify/notify.sh $OLD/scootnotify $IT/scootnotify $AT
+verdict notify/notify-shows.sh: SCOOT=$HOST/scoot WHICH="look hands" bash notify/notify-shows.sh $OLD/scootnotify $IT/scootnotify $AT
+verdict notify/notify-frost-parity.sh: SCOOT=$HOST/scoot LOOK_NAMES=afterglow bash notify/notify-frost-parity.sh $OLD/scootnotify $IT/scootnotify
+verdict notify/notify-shapes.sh: bash notify/notify-shapes.sh $OLD/notify-shapes $IT/notify-shapes $FONT 1 300
+verdict notify/notify-rest.sh: BAR=$PROGRAMS/scootbar TELL=$PROGRAMS/scootctl SCOOT=$PROGRAMS/scoot bash notify/notify-rest.sh $IT/scootnotify 1
+verdict notify/notify-soak.sh: SCOOT=$PROGRAMS/scoot bash notify/notify-soak.sh $IT/scootnotify 1 2
+verdict notify/notify-disk.py: python3 notify/notify-disk.py $PROGRAMS/scoot $IT/scootnotify
+verdict notify/notify-swap.py: python3 notify/notify-swap.py $IT/scootnotify
+# [the launcher]
+verdict launch/launch.py: python3 launch/launch.py $OLD/scootlaunch $IT/scootlaunch 1
+verdict launch/launch-ends.py: SCOOT=$HOST/scoot python3 launch/launch-ends.py $OLD/scootlaunch $IT/scootlaunch
+verdict launch/launch-kept.py: python3 launch/launch-kept.py $OLD/scootlaunch $IT/scootlaunch 4
+verdict launch/launch-looks.py: SCOOT=$HOST/scoot SCALES=1 python3 launch/launch-looks.py $OLD/scootlaunch $IT/scootlaunch open escape
+verdict launch/launch-panel.py: SCOOT=$HOST/scoot LOOKS= SCALES=1 PART=1/8 python3 launch/launch-panel.py $OLD/scootlaunch $IT/scootlaunch
+verdict launch/launch-start.py: python3 launch/launch-start.py $OLD/scootlaunch $IT/scootlaunch
+verdict launch/launch-switcher.py: SCOOT=$HOST/scoot SCALES=1 ROUNDS=1 python3 launch/launch-switcher.py $OLD/scootlaunch $IT/scootlaunch
+verdict launch/launch-icons.py: SCOOT=$HOST/scoot python3 launch/launch-icons.py $OLD/scootlaunch $IT/scootlaunch $HERE/../src/scoot-cursor/mocu/{alias,copy,cell,help,move,text,wait}.svg
+# [the wallpaper]
+verdict wallpaper/bg-cli.pl: perl wallpaper/bg-cli.pl $OLD/scootbg $IT/scootbg 100
+verdict wallpaper/bg-copies.sh: SCOOT=$HOST/scoot bash wallpaper/bg-copies.sh $OLD/scootbg $IT/scootbg
+verdict wallpaper/bg-cut.py: python3 wallpaper/bg-cut.py $PROGRAMS/scoot $IT/scootbg
+verdict wallpaper/bg-daemon.sh: bash wallpaper/bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg wallpaper/bg-basic.steps
+verdict wallpaper/bg-pictures.sh: bash wallpaper/bg-pictures.sh $OLD/scootbg $IT/scootbg 2
+verdict wallpaper/bg-room.py: python3 wallpaper/bg-room.py $PROGRAMS/scoot $IT/scootbg
+verdict wallpaper/bg-storm.py: python3 wallpaper/bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
+verdict hostile/stuck-disk.py: python3 hostile/stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify $IT/scootbar
+verdict hostile/stuck-home.py: python3 hostile/stuck-home.py $PROGRAMS/scoot $IT/scootlock
+verdict hostile/stuck-desktop.py: python3 hostile/stuck-desktop.py $IT/scoot
+needs hostile/stuck-files.py (sudo, for a user of its own): python3 hostile/stuck-files.py $IT/scoot
+verdict hostile/stuck-apps.py: python3 hostile/stuck-apps.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootbg $IT/scootlaunch
+needs wallpaper/bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash wallpaper/bg-ways.sh $TREE $AT 40
+# [the lock]
+verdict lock/lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock/lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
+verdict lock/lock-hosts.sh: OUT=$AT/out bash lock/lock-hosts.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot idle typed
+verdict lock/lock-auto.sh: bash lock/lock-auto.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot
+verdict lock/lock-nested.sh: bash lock/lock-nested.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot
+verdict lock/lock-try.sh: SCOOT=$PROGRAMS/scoot bash lock/lock-try.sh $IT/lock-probe $AT/out
+verdict lock/lock-faults.sh: mkdir $AT/bare; cp $IT/scootlock $AT/bare/; SCOOT=$PROGRAMS/scoot bash lock/lock-faults.sh $IT/lock-probe $AT/bare/scootlock
+verdict compositor/sleep.py: python3 compositor/sleep.py $IT/scoot
+needs lock/lock-in.py (root, for a user of its own): MSG=$PROGRAMS/scoot bash as-other.sh python3 $HERE/lock/lock-in.py $IT/scoot
+needs compositor/sleep-full.py (root, for a user of its own): MSG=$PROGRAMS/scoot bash as-other.sh python3 $HERE/compositor/sleep-full.py $IT/scoot
+# [the login]
+verdict lock/greet.sh: bash lock/greet.sh $IT/scootgreet $IT/greet-probe $OLD/greet-probe 30
+verdict lock/greet-cli.pl: EVERY=40 perl lock/greet-cli.pl --count 60 $OLD/scootgreet $IT/scootgreet
+verdict lock/greet-parity.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash lock/greet-parity.sh $OLD/scootgreet $IT/scootgreet heard
+verdict lock/greet-session.sh: bash lock/greet-session.sh $IT/scootgreet $OLD/scootgreet
+verdict lock/greet-storm.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash lock/greet-storm.sh $IT/scootgreet 1 3
+# [the compositor]
+verdict compositor/compositor-compare.sh: bash compositor/compositor-compare.sh $IT/scoot $OLD/scoot $RUST/scootbar $AT
+verdict compositor/compositor-config.pl: perl compositor/compositor-config.pl $OLD/scoot $IT/scoot compositor/compositor-config.txt
+verdict compositor/compositor-looks.py: python3 compositor/compositor-looks.py $OLD/scoot $IT/scoot $LOOKS
+verdict compositor/compositor-probe.sh: bash compositor/compositor-probe.sh $IT/scoot $OLD/scoot $AT/out
+verdict compositor/compositor-talk.py: python3 compositor/compositor-talk.py $OLD/scoot $IT/scoot clipboard primary
+verdict compositor/compositor-words.pl: perl compositor/compositor-words.pl --only version $OLD/scoot $IT/scoot $(command -v foot)
+verdict hostile/closed.sh: bash hostile/closed.sh $IT
+verdict hostile/gone-reader.py: python3 hostile/gone-reader.py $PROGRAMS/scoot $IT
+verdict package/desktop.sh: SCOOT=$PROGRAMS/scoot bash package/desktop.sh $IT/ $AT/out
+verdict compositor/far-hostile.py: python3 compositor/far-hostile.py $IT/scoot 10
+verdict compositor/frames.sh: FRESH=1 QUICK=1 SCALES=1.25 bash compositor/frames.sh $IT/scoot $OLD/scoot $AT/out
+verdict speed/hangup.sh: bash speed/hangup.sh $IT/scoot
+verdict compositor/layer-try.sh: SCOOT=$PROGRAMS/scoot bash compositor/layer-try.sh $IT/layer-probe $AT/out
+verdict compositor/nested-compare.sh: HOST= bash compositor/nested-compare.sh $IT/scoot $OLD/scoot $AT/out
+verdict compositor/nested-host.py: python3 compositor/nested-host.py $OLD/scoot $IT/scoot "gestures 3"
+verdict compositor/twin-storm.py: SECONDS=100 JOBS=4 python3 compositor/twin-storm.py $OLD/scoot $IT/scoot 100 24
+verdict compositor/twin-ends.py: python3 compositor/twin-ends.py $IT/scoot
+verdict compositor/request-storm.py: python3 compositor/request-storm.py $IT/scoot --rounds 1 --seconds 5
+verdict compositor/number-storm.py: python3 compositor/number-storm.py $IT/scoot --rounds 1 --seconds 5
+verdict compositor/record.pl: perl compositor/record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
+verdict compositor/scoot-texts.sh: bash compositor/scoot-texts.sh $OLD/scoot $IT/scoot
+verdict compositor/session-live.sh: bash compositor/session-live.sh $OLD/scoot $IT/scoot $LOOKS
+verdict compositor/stalled.py: python3 compositor/stalled.py $IT/scoot
+verdict compositor/typing-signs.py: python3 compositor/typing-signs.py $IT/scoot
+needs compositor/compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor/compositor-fence.py $OLD/scoot $IT/scoot /tmp/blood-fence-card
+needs compositor/compositor-video.sh (GStreamer in GSTBIN and GSTPLUG): bash no-card.sh bash $HERE/compositor/compositor-video.sh $IT/scoot
+needs compositor/cursor-shapes.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash compositor/cursor-shapes.sh $TREE $AT/out
+needs compositor/far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash compositor/far-tools.sh $OLD/scoot $IT/scoot
+needs card/gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/card/gpu-absent.py $OLD/scoot $IT/scoot
+needs card/gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/card/gpu-outputs.py $OLD/scoot $IT/scoot
+needs card/seat.py (STANDIN_SO, which card/standin/make.sh builds): MSG=$PROGRAMS/scoot python3 card/seat.py $IT/scoot pointing two plugs
+needs card/seat-soak.py (STANDIN_SO, as for seat.py): MSG=$PROGRAMS/scoot python3 card/seat-soak.py $IT/scoot 2
+needs card/seat-talk.py (STANDIN_SO): python3 card/seat-talk.py $OLD/scoot $IT/scoot
+needs card/vkms-colors.py (vkms, root and REFUSE_SO): python3 card/vkms-colors.py $IT/scoot
+needs card/vkms-hostile.py (vkms, root and REFUSE_SO): python3 card/vkms-hostile.py $IT/scoot 1
+needs card/vkms-screens.py (vkms, root and REFUSE_SO): python3 card/vkms-screens.py $OLD/scoot $IT/scoot
+needs card/vkms-session.py (vkms, root and REFUSE_SO): python3 card/vkms-session.py $OLD/scoot $IT/scoot
+needs card/vkms-steer.py (vkms, root and REFUSE_SO): python3 card/vkms-steer.py $OLD/scoot $IT/scoot
+needs card/vkms-storm.py (vkms, root and REFUSE_SO): python3 card/vkms-storm.py $IT/scoot random
+needs compositor/xwayland-compare.sh (X programs in TOOLS): bash compositor/xwayland-compare.sh $IT/scoot $OLD/scoot $AT/out
+needs compositor/xwayland-faults.sh (X programs in TOOLS): bash compositor/xwayland-faults.sh $IT/scoot $AT/out kill leaves frozen
+needs compositor/xwayland-forged.sh (X programs in TOOLS): MSG=$PROGRAMS/scoot bash compositor/xwayland-forged.sh $IT/scoot $AT/out
+# [looks and the command line]
+verdict look/look.sh: bash look/look.sh $OLD/scoot-look $IT/scoot-look $LOOKS 20
+verdict look/look-ctl.pl: perl look/look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/30
+verdict look/look-hold.py: python3 look/look-hold.py $LOOKS $IT/scootctl
+verdict look/look-make.pl: perl look/look-make.pl $OLD/scoot-look $IT/scoot-look $AT/out 20
+verdict look/look-parts.pl: perl look/look-parts.pl $OLD/look-probe $IT/look-probe $LOOKS $AT/out 20
+verdict look/look-take.py: PART=1/8 python3 look/look-take.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look/terminals.py: python3 look/terminals.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look/look-watch.py: python3 look/look-watch.py $OLD/scoot $IT/scootctl $LOOKS linked
+verdict ctl/cli.pl: perl ctl/cli.pl --count 40 $OLD/scoot $IT/scootctl
+verdict ctl/codec.sh: PROBE_RUST=$OLD/ctl-probe PROBE_BLOOD=$IT/ctl-probe bash ctl/codec.sh 1 200
+verdict ctl/edges.sh: bash ctl/edges.sh $OLD/scoot $IT/scootctl
+verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v foot)
+verdict ctl/stuck.py: python3 ctl/stuck.py $OLD/scoot $IT/scoot
+verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
+# [several programs]
+verdict compositor/at-rest.py: ONLY=list python3 compositor/at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict hostile/soak.py: python3 hostile/soak.py $IT $PROGRAMS/lock-check 1
+verdict hostile/wrong-start.py: python3 hostile/wrong-start.py $HOST/scoot $IT
+verdict hostile/wrong-settings.py: python3 hostile/wrong-settings.py $TREE $OLD $IT notify.toml
+verdict hostile/door.py: python3 hostile/door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch panel=$IT/scootlaunch
+verdict speed/ends.sh: bash speed/ends.sh $OLD $IT
+verdict compositor/log-lines.py: python3 compositor/log-lines.py $OLD $IT
+needs speed/spare-letters.py (WIDE, a font with Chinese letters): python3 speed/spare-letters.py $IT $FONT $WIDE
+verdict look/wear-live.sh: WEAR=afterglow SCOOT=$RUST/scoot bash look/wear-live.sh $OLD $IT $LOOKS $AT/out
+verdict bar/wire-tap.py: python3 bar/wire-tap.py $OLD $IT bare
+verdict bar/wire-tap.py (hoards): python3 bar/wire-tap.py $OLD $IT hoards
+verdict hostile/run.sh (control): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT control:empty_lines
+verdict hostile/run.sh (bus): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT bus:one,questions
+verdict hostile/run.sh (numbers): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT numbers:ids,media,portal
+verdict hostile/run.sh (wire): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT wire:layers_plain
+verdict hostile/run.sh (wild): SEED=1 SECONDS_EACH=20 KEEP=$AT bash hostile/run.sh $IT wild
+verdict hostile/run.sh (look): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT look:plain
+verdict hostile/run.sh (font): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT font
+verdict hostile/run.sh (fontfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT fontfuzz
+verdict hostile/run.sh (picture): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT picture:plain
+verdict hostile/run.sh (entry): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT entry
+verdict hostile/run.sh (svgfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT svgfuzz
+needs speed/parity.py (the Rust sources in TREE): python3 speed/parity.py $TREE $OLD $IT
+# [parts of programs, by probes]
+verdict lock/a11y.sh: bash lock/a11y.sh $IT/a11y-probe $OLD/a11y-probe 3 20 5
+verdict speed/dbus.sh: bash speed/dbus.sh $IT/dbus-probe $OLD/dbus-probe $TREE/crates/scoot-dbus/fuzz/corpus/dbus 5000 1000
+verdict pages/pages.py (settings, messages, examples, looks): python3 pages/pages.py $OLD $IT config messages blocks looks
+verdict pages/pages.py (what a setting does): python3 pages/pages.py $OLD $IT effects
+verdict pages/pages.py (the bar's settings): python3 pages/pages.py $OLD $IT bar
+verdict pages/pages.py (the bar's modules and clock): python3 pages/pages.py $OLD $IT modules clock
+verdict pages/pages.py (the notifier's and launcher's settings): python3 pages/pages.py $OLD $IT notify
+verdict pages/pages.py (keys): python3 pages/pages.py $OLD $IT keys
+verdict pages/pages.py (commands): python3 pages/pages.py $OLD $IT commands
+verdict pages/pages.py (window rules, the switcher, outputs, flags): python3 pages/pages.py $OLD $IT desk flags
+verdict pages/pages.py (what other programs rely on): python3 pages/pages.py $OLD $IT reference
+verdict pages/pages.py (what a notification, the center, the launcher and its gallery do): python3 pages/pages.py $OLD $IT cards panel
+verdict pages/pages.py (the bar's icons, presses and flags; the wallpaper): python3 pages/pages.py $OLD $IT icons paper
+verdict speed/dbus-follow.sh: bash speed/dbus-follow.sh $IT/dbus-probe $OLD/dbus-probe
+verdict lock/font-bombs.py: python3 lock/font-bombs.py $IT/font-probe
+verdict speed/portal.sh: bash speed/portal.sh $IT/scoot-globalshortcuts-portal $OLD/scoot-globalshortcuts-portal $PROGRAMS/portal-probe $PROGRAMS/scoot 1
+verdict speed/small.sh: bash speed/small.sh $IT/small-probe $OLD/small-probe 20000
+verdict launch/svg-hostile.py: python3 launch/svg-hostile.py $AT/out $IT/svg-probe
+needs launch/svg-icons.py (numpy, Pillow and resvg): python3 launch/svg-icons.py $IT/svg-probe $(command -v resvg) $HERE/../src/scoot-cursor/mocu
+# [the tools themselves]
+apart cache-order.sh: Blood 0.0.22 fails it, so it has seen what is wrong
+apart cache-edits.py: Blood 0.0.22 fails it, 9 times in 30 steps
+apart cache-own.py: it compares two builds of any code; an old one has other bytes
+apart outside-numbers.py: it reads sources and no program; numbers-test.sh shows what it refuses
+verdict numbers-test.sh: NUMBERS=$IT/outside-numbers.py bash numbers-test.sh
+verdict leaves-test.sh: LEAVES=$IT/leaves.py bash leaves-test.sh
+verdict stopped-test.py: python3 stopped-test.py $IT
+verdict growth-test.py: python3 growth-test.py $IT
+verdict package/order-test.sh: bash package/order-test.sh $IT/link.sh
+verdict plants-parts-test.py: PLANTS=$IT/plants python3 plants-parts-test.py
+verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
+verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
+verdict shipped-test.py: python3 shipped-test.py $IT
+verdict speed/github-test.py: python3 speed/github-test.py $IT
+verdict package/version.sh: bash package/version.sh $IT/label.sh
+verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
+verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
+apart red-test.sh: it is this
+apart bloodtest-plants.py: with --blind it plants nothing, and then it says of every bug that it was passed over
+apart plants: plants-test.sh runs it on programs that are wrong
+apart names.py: it looks at names in the sources; names-test.sh shows what it refuses
+verdict names-test.sh: NAMES=$IT/names.py bash names-test.sh
+apart mac-symbols.py: it compiles the sources and runs no program
+apart package/distro.sh: package/package-plants.py and package/distro-plants.py plant bugs for it
+apart package/distro-tests.sh: the tests are the programs, and plants breaks those
+apart package/distro-plants.py: it plants bugs, and a survivor ends it badly
+apart package/processor.sh: Nix's build asks it of what ships, and package/distro-plants.py plants a bug for it
+apart package/package.sh: package/package-plants.py plants bugs for it
+apart package/package-plants.py: it plants bugs, and a survivor ends it badly
+apart mutants: a list of survivors is what it is for
+apart compositor/kms-layout.sh: it runs none of our programs; with another number in drm.blood it is red
+# [measures]
+counts speed/all-speed.py
+counts speed/github.py
+counts speed/shots.py
+counts speed/app-cost.py
+counts wallpaper/bg-cost.sh
+counts wallpaper/bg-kinds.py
+counts wallpaper/bg-pace.sh
+counts speed/blend.py
+counts speed/others-wait.py
+counts speed/build-rounds.sh
+counts speed/build-times.py
+counts bar/popup-kinds.py
+counts bar/calls.sh
+counts compositor/compositor-cpu.sh
+counts compositor/compositor-dmabuf-cost.py
+counts compositor/flood.py
+counts compositor/reload.py
+counts compositor/look-shown.py
+counts compositor/first-shown.py
+counts compositor/blank-cost.py
+counts compositor/corner-curves.sh
+counts speed/crowd-cost.py
+counts ctl/cost.sh
+counts wallpaper/fade-perf.sh
+counts compositor/far-cost.py
+counts compositor/frame-cost.sh
+counts lock/greet-cost.sh
+counts launch/launch-index.sh
+counts lock/lock-cost.sh
+counts look/look-cost.pl
+counts lock/memory-look.pl
+counts lock/lock-start.py
+counts lock/locked-rest.py
+counts speed/memory-parts.py
+counts compositor/motion-cpu.sh
+counts compositor/motion-curves.sh
+counts notify/notify-cost.sh
+counts notify/notify-draw-cost.sh
+counts notify/notify-frost-cost.sh
+counts bar/popup-costs.py
+counts package/processor-cost.sh
+counts card/real-screen.sh
+counts compositor/rest-cost.py
+counts bar/run.sh
+counts card/seat-cost.py
+counts card/seat-try.sh
+counts card/shown.sh
+counts sorts.sh
+counts speed/speed.py
+counts launch/svg-cost.py
+counts look/wear-cost.sh
+counts bar/writes.py
+counts compositor/xwayland-cost.sh
+# [for others]
+helps bar/air.py
+helps package/planting.py
+helps leaves.py
+helps stopped.py
+helps shipped.py
+helps lock/no-pam.sh
+helps growth.py
+helps as-other.sh
+helps wallpaper/bg-any.pl
+helps wallpaper/bg-curl
+helps wallpaper/bg-wallpapers.sh
+helps bar/bus_scenes.py
+helps compositor/twin_state.py
+helps compositor/twin_steps.py
+helps compositor/twin_wanted.py
+helps compositor/compositor_desk_scenes.py
+helps compositor/compositor_dmabuf_scenes.py
+helps compositor/compositor_motion_scenes.py
+helps compositor/compositor_remote_scenes.py
+helps compositor/compositor_plug_scenes.py
+helps compositor/compositor_scenes.py
+helps compositor/compositor-run.sh
+helps ctl/codec.pl
+helps ctl/golden.pl
+helps ctl/look_lines.pl
+helps ctl/msg_lines.pl
+helps ctl/nearly.pl
+helps package/distro-inside.sh
+helps package/distro-pod.sh
+helps fakebus.py
+helps compositor/far-vnc-look.py
+helps fonts.sh
+helps lock/greet-scenes.sh
+helps lock/greet-storm.pl
+helps lock/greetd.pl
+helps hostile/busbomb.py
+helps hostile/control.py
+helps hostile/entrybomb.py
+helps hostile/fontbomb.py
+helps hostile/fontfuzz.py
+helps hostile/busnumbers.py
+helps hostile/busworld.py
+helps hostile/limits.py
+helps pages/blocks.py
+helps pages/clock.py
+helps pages/desk.py
+helps pages/bar.py
+helps pages/paper.py
+helps pages/flags.py
+helps pages/commands.py
+helps pages/config.py
+helps pages/effects.py
+helps pages/keys.py
+helps pages/looks.py
+helps pages/options.nix
+apart pages/options.py: it asks nix for the options of the modules, and no program
+helps pages/messages.py
+helps pages/read.py
+helps pages/reference.py
+helps pages/cards.py
+helps pages/panel.py
+helps pages/settings.py
+helps hostile/lookbomb.py
+helps hostile/picbomb.py
+helps hostile/pictures.py
+helps hostile/storms.py
+helps hostile/svgfuzz.py
+helps hostile/wild.py
+helps hostile/wire.py
+helps in-flight.py
+helps lock/lock-scenes.sh
+helps lock-session.sh
+helps look/look-ctl-cases.pl
+helps look/look-random.pl
+helps memory.sh
+helps compositor/nested-run.sh
+helps no-card.sh
+helps notify/notify-around.sh
+helps notify/notify-center.sh
+helps notify/notify-frost.sh
+helps notify/notify-hands.sh
+helps notify/notify-look.sh
+helps notify/notify-peer.pl
+helps notify/notify-session.sh
+helps notify/notify-shapes.pl
+helps package/order.py
+helps package/order-mac.py
+helps package/order.sh
+needs package/order-age.sh (blood, clang and half an hour): bash package/order-age.sh $PROGRAMS
+helps package/order_list.py
+helps package/order_rest.py
+counts package/order-cost.py
+helps bar/popup_look_scene.py
+helps bar/popup_odd_scenes.py
+helps bar/popup_scenes.py
+helps bar/popup_wifi.py
+helps pretended.sh
+helps bar/pulse.pl
+helps rust-now.sh
+helps good-programs.sh
+helps soft-gl.sh
+helps stand-in.py
+helps card/standin/box.sh
+helps card/standin/machine.py
+helps card/standin/make.sh
+helps card/standin/room.py
+helps compositor/storm_more.py
+helps launch/svg-cases.py
+helps compositor/filmed.py
+helps verdict.py
+helps verdict.sh
+helps card/seat_plug_scenes.py
+helps card/vkms-room.sh
+helps card/vkms-seat.py
+helps card/vkms-see.py
+helps compositor/xwayland-client.py
+helps compositor/xwayland-fake.py
+helps compositor/xwayland-gtk.py
+helps compositor/xwayland-picks.sh
+helps compositor/xwayland-rest.sh
+helps compositor/xwayland-scenes.sh
+helps compositor/xwayland-try.sh

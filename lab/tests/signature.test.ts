@@ -34,7 +34,7 @@ describe("header-first notification card", () => {
 })
 
 describe("column minimap", () => {
-  // scootbar's own metrics at 1x (blood/scootbar):
+  // scootbar's own metrics at 1x (src/scootbar):
   // the same fixtures as its layout tests, so the two plans stay one.
   const M = { inner: 50, gap: 2, minBlock: 3, hint: 5 }
   const strip = (widths: number[], windows = 1) => {
@@ -157,7 +157,7 @@ describe("signature tokens", () => {
   })
 })
 
-describe("scootnotify's native card (twin of blood/scootnotify/stack.blood, blood/scootkit/hue.blood)", () => {
+describe("scootnotify's native card (twin of src/scootnotify/stack.blood, src/scootkit/hue.blood)", () => {
   it("hashes app names as name_hash does", () => {
     expect(appHash("")).toBe(0xab3e7c0b)
     expect(appHash("  FireFox ")).toBe(appHash("firefox"))
@@ -166,9 +166,9 @@ describe("scootnotify's native card (twin of blood/scootnotify/stack.blood, bloo
     expect(appHash("foot") % 360).toBe(345)
   })
 
-  it("keeps the card's numbers (read from blood/scootnotify/stack.blood)", () => {
+  it("keeps the card's numbers (read from src/scootnotify/stack.blood)", () => {
     const stack = "scootnotify/stack.blood"
-    // The pad, the gap and the wash are the shared surface tokens (blood/scootui/draw/measure.blood, pinned by surface.test.ts).
+    // The pad, the gap and the wash are the shared surface tokens (src/scootui/draw/measure.blood, pinned by surface.test.ts).
     expect(native(stack)).toContain("priv const PAD: i64 = scootui.draw.measure.PAD\n")
     expect(native(stack)).toContain("priv const BETWEEN: i64 = scootui.draw.measure.GAP\n")
     expect(NATIVE_CARD.pad).toBe(PAD)
@@ -208,13 +208,13 @@ describe("scootnotify's native card (twin of blood/scootnotify/stack.blood, bloo
     }
   })
 
-  it("computes the accents that blood/scootkit/hue_tests.blood pins too", () => {
+  it("computes the accents that src/scootkit/hue_tests.blood pins too", () => {
     expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#a96dc3", ink: "#1b1d1c" })
     expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#c3639c", ink: "#1b1d1c" })
     expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#bb4f5c", ink: "#fbf8f1" })
   })
 
-  it("uses blood/scootkit/hue.blood's hue table, steps and chroma (the one source of truth)", () => {
+  it("uses src/scootkit/hue.blood's hue table, steps and chroma (the one source of truth)", () => {
     const hue = "scootkit/hue.blood"
     const table = /const KNOWN: \[\(str, u32\); \d+\] = \[([\s\S]*?)\n\]/.exec(native(hue))?.[1] ?? ""
     const hues = [...table.matchAll(/\("([^"]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])])
@@ -246,7 +246,7 @@ describe("scootnotify's native card (twin of blood/scootnotify/stack.blood, bloo
   })
 })
 
-describe("scootnotify's notification center (twin of blood/scootnotify/panel.blood)", () => {
+describe("scootnotify's notification center (twin of src/scootnotify/panel.blood)", () => {
   const panel = "scootnotify/panel.blood"
   it("matches the native geometry", () => {
     // The panel's pad, gap, tile, badge and progress bar are the card's, which it draws with.
@@ -281,7 +281,7 @@ describe("scootnotify's notification center (twin of blood/scootnotify/panel.blo
     expect(NATIVE_CENTER.empty).toBe(constant(panel, "EMPTY_ROW"))
     expect(NATIVE_CENTER.leave.slide).toBe(constant("scootnotify/glide.blood", "SLIDE_OUT"))
   })
-  it("opens under the bell as blood/scootnotify/stow.blood does", () => {
+  it("opens under the bell as src/scootnotify/stow.blood does", () => {
     // Centered under the bell, held a
     // margin from either side, none without a bell or off the output.
     expect(1920 - centerSideMargin(918, 1920, 12, 400)! - 200).toBe(918)
@@ -301,7 +301,7 @@ describe("scootnotify's notification center (twin of blood/scootnotify/panel.blo
   })
 })
 
-describe("the ring tint (twin of blood/scootkit/hue.blood)", () => {
+describe("the ring tint (twin of src/scootkit/hue.blood)", () => {
   const sweep = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/ring-tint-sweep.json", import.meta.url)), "utf8")) as { accent: string; t: number; hue: number; app?: string; ring: string }[]
   it("matches scoot-look over every hue step and the real app ids", () => {
     // 3 accents x 5 tints x (12 hue steps + 8 app ids).

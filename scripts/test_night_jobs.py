@@ -16,7 +16,7 @@ NIGHTLY, WEEKLY = night["NIGHTLY"], night["WEEKLY"]
 EVERY = {*NIGHTLY, *WEEKLY}
 WORKFLOW = (ROOT / ".github/workflows/blood-nightly.yml").read_text()
 JOBS = dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", WORKFLOW.split("\njobs:\n")[1]))
-# What each job runs out of blood/bench, each line from there on to its end.
+# What each job runs out of bench, each line from there on to its end.
 DOES = {
     "plants": ['plants --storms --part "$PART/6" --jobs 3 --memory ""'],
     "distro-plants": ["package/distro-plants.py"],
@@ -24,8 +24,8 @@ DOES = {
     "order-age": ['package/order-age.sh "$@"\' - "$programs" "${names[@]}"'],
     "walks": [
         "walks.sh", 'by-night.sh 5 "$SEED"',
-        "leaves-test.sh && blood/bench/plants-test.sh && blood/bench/growth-test.py'",
-        "pretended-test.sh && blood/bench/shipped-test.py'",
+        "leaves-test.sh && bench/plants-test.sh && bench/growth-test.py'",
+        "pretended-test.sh && bench/shipped-test.py'",
         "package/package.sh", 'hostile/run.sh "$RUNNER_TEMP/hostile-bin"', 'hostile/stuck-files.py "$scoot"',
         'lock/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"', 'hostile/wrong-start.py "$scoot" "$RUNNER_TEMP/apps"',
         'compositor/sleep.py "$scoot"', 'bar/bar-storm.py "$scoot" "$bar" "${SEED}000" 100',
@@ -36,7 +36,7 @@ DOES = {
         'compositor/number-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"',
         'compositor/request-storm.py "$scoot" --seconds 300 --seed "${SEED}000000"',
         'compositor/far-hostile.py "$scoot" 20000', 'wallpaper/bg-storm.py "$scoot" "$scootbg" "${SEED}000" 200',
-        'soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --memory ""',
+        'soft-gl.sh python3 bench/plants gl --scenes --jobs 2 --memory ""',
         'card/standin/make.sh "$STANDIN_SO"', 'card/seat.py "$MSG" --all\'',
     ],
 }
@@ -124,7 +124,7 @@ class WorkflowTest(unittest.TestCase):
     def test_each_job_does_all_that_it_is_there_for(self):
         for job in EVERY:
             with self.subTest(job):
-                self.assertEqual(re.findall(r"(?m)^ +(?![ #]).*?\bblood/bench/(.*)$", JOBS[job]), DOES[job],
+                self.assertEqual(re.findall(r"(?m)^ +(?![ #]).*?\bbench/(.*)$", JOBS[job]), DOES[job],
                                  "the job runs something else than DOES says: if that is meant, correct DOES")
         self.assertIn("        part: [1, 2]\n", JOBS["storms"])
         self.assertIn("          PART: ${{ matrix.part }}/2\n", JOBS["storms"])

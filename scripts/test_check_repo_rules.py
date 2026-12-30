@@ -89,12 +89,12 @@ class Repo:
         self.write("vm/flake.lock", lock(REV))
         self.write("devenv.nix", "{ ... }: {\n  # claude.code.enable = true would overwrite settings\n}\n")
         self.write(".github/workflows/ci.yml", CI)
-        self.write("blood/scoot/paint.blood", "/// Paint the color.\nfn paint_color() {}\n")
+        self.write("src/scoot/paint.blood", "/// Paint the color.\nfn paint_color() {}\n")
         self.write("lab/pnpm-lock.yaml", LAB_LOCK)
         self.write("nix/docs-site.nix", DOCS_SITE)
         self.write("nix/design-lab.nix", pin_file(sha256(LAB_LOCK)))
-        self.write("blood/scoot-core/package.blood", CORE_PACKAGE)
-        self.write("blood/scoot-core/layout.blood", "/// Layout state: no Wayland, no I/O.\npub fn wide() -> i32 { 1 }\n")
+        self.write("src/scoot-core/package.blood", CORE_PACKAGE)
+        self.write("src/scoot-core/layout.blood", "/// Layout state: no Wayland, no I/O.\npub fn wide() -> i32 { 1 }\n")
 
     def write(self, path, text):
         target = self.root / path
@@ -147,39 +147,39 @@ class RepoRules(unittest.TestCase):
     def test_a_blood_test_that_makes_up_a_name_under_tmp_fails(self):
         for name in ("/tmp/a-${std.sys.Clock.wall().ns}.sock", "/dev/shm/a.${scootkit.sys.Sys.getpid()}"):
             with self.subTest(name=name):
-                self.repo.write("blood/scoot/desk_tests.blood", f'test "a" {{\n    let path = "{name}"\n')
-                self.assert_fails("blood/scoot/desk_tests.blood:2: a made-up name")
+                self.repo.write("src/scoot/desk_tests.blood", f'test "a" {{\n    let path = "{name}"\n')
+                self.assert_fails("src/scoot/desk_tests.blood:2: a made-up name")
 
     def test_a_blood_test_with_a_folder_of_its_own_passes(self):
-        self.repo.write("blood/scoot/desk_tests.blood", 'let d = "${std.r#test.TempDir.keep(t)}/s"\nlet x = "/tmp/.X${n}-lock"\nlet p = "/tmp/a"\n')
+        self.repo.write("src/scoot/desk_tests.blood", 'let d = "${std.r#test.TempDir.keep(t)}/s"\nlet x = "/tmp/.X${n}-lock"\nlet p = "/tmp/a"\n')
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_what_blood_took_from_others_is_credited(self):
         mit = "<protocol><copyright>\n  Copyright 2024 A\n  Permission is hereby granted,\n  free of charge, to\n</copyright></protocol>\n"
-        self.repo.write("blood/a/x/new.xml", mit)
-        self.assert_fails("blood/a/x/new.xml: whose work is this?")
-        self.repo.write("NOTICE", "blood/a/x/ holds protocols.\n")
+        self.repo.write("src/a/x/new.xml", mit)
+        self.assert_fails("src/a/x/new.xml: whose work is this?")
+        self.repo.write("NOTICE", "src/a/x/ holds protocols.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
         for text in ("<protocol/>\n", mit.replace("free of charge, to", "under the GPL")):
-            self.repo.write("blood/a/x/new.xml", text)
-            self.assert_fails("blood/a/x/new.xml: no <copyright>")
-        self.repo.write("blood/a/x/new.xml", mit)
-        self.repo.write("blood/a/icon.SVG", "<svg/>\n")
-        self.assert_fails("blood/a/icon.SVG: whose work is this?")
+            self.repo.write("src/a/x/new.xml", text)
+            self.assert_fails("src/a/x/new.xml: no <copyright>")
+        self.repo.write("src/a/x/new.xml", mit)
+        self.repo.write("src/a/icon.SVG", "<svg/>\n")
+        self.assert_fails("src/a/icon.SVG: whose work is this?")
 
     def test_british_spelling_in_code_fails(self):
-        self.repo.write("blood/scoot/paint.blood", f"// the background {BRITISH}\n")
-        self.assert_fails("blood/scoot/paint.blood:1")
+        self.repo.write("src/scoot/paint.blood", f"// the background {BRITISH}\n")
+        self.assert_fails("src/scoot/paint.blood:1")
 
     def test_a_capitalized_british_spelling_fails(self):
         for word in (BRITISH.capitalize(), BRITISH.upper()):
             with self.subTest(word=word):
-                self.repo.write("blood/scoot/paint.blood", f"fn a() {{}}\n// {word} of the bar\n")
-                self.assert_fails("blood/scoot/paint.blood:2")
+                self.repo.write("src/scoot/paint.blood", f"fn a() {{}}\n// {word} of the bar\n")
+                self.assert_fails("src/scoot/paint.blood:2")
 
     def test_british_spelling_in_a_test_fails_too(self):
-        self.repo.write("blood/scoot/paint_tests.blood", f'parse("{BRITISH} = 1");\n')
-        self.assert_fails("blood/scoot/paint_tests.blood:1")
+        self.repo.write("src/scoot/paint_tests.blood", f'parse("{BRITISH} = 1");\n')
+        self.assert_fails("src/scoot/paint_tests.blood:1")
 
     def test_british_spelling_in_a_lockfile_is_allowed(self):
         locked = f"  '@img/{BRITISH}@1.1.0': {{}}\n"
@@ -188,8 +188,26 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_file_named_after_a_pr_fails(self):
-        self.repo.write("blood/scootbg/fixtures/pr317-row-fit", "x")
+        self.repo.write("src/scootbg/fixtures/pr317-row-fit", "x")
         self.assert_fails("pr317-row-fit")
+
+    def test_a_page_or_a_file_at_the_root_named_after_a_pr_fails(self):
+        for path in ("docs/PR-317.md", "docs/scootbg/pr317.md"):
+            with self.subTest(path=path):
+                self.repo.write(path, "x\n")
+                self.assert_fails(f"{path}: name it for what it holds")
+
+    def test_a_file_in_the_folder_of_before_the_move_fails(self):
+        for path in ("blood/newpkg/package.blood", "blood/bench/new.sh", "blood/NEW.md", "blood/workspace.blood"):
+            with self.subTest(path=path):
+                self.repo.write(path, "x\n")
+                self.assert_fails(f"{path}: blood/ is gone")
+        self.assert_fails("a package goes to src/, blood/bench/ is bench/, blood/*.md is docs/")
+
+    def test_a_name_that_only_begins_like_that_folder_passes(self):
+        self.repo.write("bloodtest.rules", "x\n")
+        self.repo.write("scripts/blood/a", "x\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_bench_run_named_after_a_pr_fails(self):
         self.repo.write("dev/benches/scootbar/m4-asahi-clock-pr367/table.md", "| row |\n")
@@ -200,11 +218,11 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_function_named_after_an_issue_fails(self):
-        self.repo.write("blood/scoot/a.blood", "/// A leak.\nfn yac_885_timeline_leak() {}\n")
-        self.assert_fails("blood/scoot/a.blood:2: `yac_885_timeline_leak`")
+        self.repo.write("src/scoot/a.blood", "/// A leak.\nfn yac_885_timeline_leak() {}\n")
+        self.assert_fails("src/scoot/a.blood:2: `yac_885_timeline_leak`")
 
     def test_a_number_that_is_not_an_issue_is_allowed(self):
-        self.repo.write("blood/scoot/a.blood", "fn a_hard_limit_of_1024_changes_nothing() {}\nfn approve_2() {}\n")
+        self.repo.write("src/scoot/a.blood", "fn a_hard_limit_of_1024_changes_nothing() {}\nfn approve_2() {}\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_drifted_nixpkgs_pin_fails(self):
@@ -431,8 +449,8 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("dev/run.log:1: a home directory")
 
     def test_a_file_url_with_a_real_looking_name_fails(self):
-        self.repo.write("blood/scootbg/a_tests.blood", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
-        self.assert_fails("blood/scootbg/a_tests.blood:1: a home directory")
+        self.repo.write("src/scootbg/a_tests.blood", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
+        self.assert_fails("src/scootbg/a_tests.blood:1: a home directory")
 
     def test_a_var_home_path_with_a_real_looking_name_fails(self):
         self.repo.write("dev/notes.md", "built in /var/home/" + MADE_UP + "/src\n")
@@ -447,7 +465,7 @@ class RepoRules(unittest.TestCase):
     def test_generic_home_paths_pass(self):
         lines = [f"/home/{name}/.config/scoot" for name in ("user", "dev", "runner", "you", "me", "u", "alice", "testuser", "scoot-test")]
         lines += ["file:///home/me/a.png", "/var/home/user/x", "~/home/" + MADE_UP + "/x", "/Users/user/Library", "/home/user", "/home/.local/share", "/home/$USER/x", "/home/<name>/x", "in /home/user."]
-        self.repo.write("blood/scoot/paths.blood", "\n".join(lines) + "\n")
+        self.repo.write("src/scoot/paths.blood", "\n".join(lines) + "\n")
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
 
@@ -609,7 +627,7 @@ class WindowManagerWording(Case):
         self.assert_fails("docs/cli-help.md:1")
 
     def test_help_text_saying_window_manager_fails(self):
-        for path in ("blood/scoot/help.blood", "blood/scootbar/help_pages.blood"):
+        for path in ("src/scoot/help.blood", "src/scootbar/help_pages.blood"):
             with self.subTest(path=path):
                 self.repo.write(path, 'pub let HELP = "scoot: a scrolling\nwindow manager for Wayland\n"\n')
                 self.assert_fails(f"{path}:2")
@@ -621,9 +639,9 @@ class WindowManagerWording(Case):
         self.assert_passes()
 
     def test_an_x11_window_manager_in_a_comment_or_a_log_line_passes(self):
-        self.repo.write("blood/scoot/help.blood", "// XWayland's window manager attaches at READY.\nfn a() {}\n")
-        self.repo.write("blood/scoot-xwm/manage.blood", "/// The window manager's own window.\n")
-        self.repo.write("blood/scoot/help_tests.blood", 'assert !help.contains("window manager")\n')
+        self.repo.write("src/scoot/help.blood", "// XWayland's window manager attaches at READY.\nfn a() {}\n")
+        self.repo.write("src/scoot-xwm/manage.blood", "/// The window manager's own window.\n")
+        self.repo.write("src/scoot/help_tests.blood", 'assert !help.contains("window manager")\n')
         self.assert_passes()
 
 
@@ -653,7 +671,8 @@ class BareIssueKeys(Case):
     """Code cites an issue by its Linear URL, never by a bare key."""
 
     def test_a_bare_issue_key_in_code_fails(self):
-        for path in ("blood/scootnotify/markup_tests.blood", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix"):
+        for path in ("src/scootnotify/markup_tests.blood", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix",
+                     "bench/plants", "docs/PORT.md", "docs/scootbg/README.md", "workspace.blood", "package.lock"):
             with self.subTest(path=path):
                 self.repo.write(path, f"// {ISSUE_KEY}: CR, VT and FF end a line.\n")
                 self.assert_fails(f"{path}:1", "Linear URL")
@@ -661,7 +680,7 @@ class BareIssueKeys(Case):
                 subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
 
     def test_an_issue_key_inside_a_linear_url_passes(self):
-        self.repo.write("blood/scoot/a.blood", f"// See https://linear.app/yackey-labs/issue/{ISSUE_KEY}/line-breaks.\n")
+        self.repo.write("src/scoot/a.blood", f"// See https://linear.app/yackey-labs/issue/{ISSUE_KEY}/line-breaks.\n")
         self.assert_passes()
 
     def test_a_bare_issue_key_outside_the_code_trees_passes(self):
@@ -670,10 +689,10 @@ class BareIssueKeys(Case):
         self.assert_passes()
 
     def test_pr_history_in_a_comment_only_warns(self):
-        self.repo.write("blood/scoot-core/layout.blood", "// PR #243's re-review: 142 ms at n = 1000.\n")
+        self.repo.write("src/scoot-core/layout.blood", "// PR #243's re-review: 142 ms at n = 1000.\n")
         result = self.assert_passes()
         self.assertIn("warning", result.stdout + result.stderr)
-        self.assertIn("blood/scoot-core/layout.blood:1", result.stdout + result.stderr)
+        self.assertIn("src/scoot-core/layout.blood:1", result.stdout + result.stderr)
 
 
 class CorePlatformIndependence(Case):
@@ -681,29 +700,29 @@ class CorePlatformIndependence(Case):
     no other package, no I/O, no Wayland."""
 
     def test_a_new_dependency_fails(self):
-        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace(
+        self.repo.write("src/scoot-core/package.blood", CORE_PACKAGE.replace(
             'deps: [Dep { name: "scoot_common"', 'deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" } },\n        Dep { name: "scoot_common"', 1))
-        self.assert_fails("blood/scoot-core/package.blood: `scootkit` is a dependency")
+        self.assert_fails("src/scoot-core/package.blood: `scootkit` is a dependency")
 
     def test_a_dependency_of_the_tests_passes(self):
-        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace('"verify"', '"scoot_prove"'))
+        self.repo.write("src/scoot-core/package.blood", CORE_PACKAGE.replace('"verify"', '"scoot_prove"'))
         self.assert_passes()
 
     def test_c_functions_fail(self):
-        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace("    deps:", '    ffi: Ffi { symbols: ["send"] }\n    deps:', 1))
+        self.repo.write("src/scoot-core/package.blood", CORE_PACKAGE.replace("    deps:", '    ffi: Ffi { symbols: ["send"] }\n    deps:', 1))
         self.assert_fails("`ffi`")
 
     def test_the_outside_world_in_core_code_fails(self):
         for use in ("std.os.getpid()", "std.sys.Fs.read_text(p)?", "std.ffi.CStr.of(p)", "f() needs { std.sys.Clock }"):
             with self.subTest(use=use):
-                self.repo.write("blood/scoot-core/layout.blood", f"/// A.\nfn a() {{\n    {use}\n}}\n")
-                self.assert_fails("blood/scoot-core/layout.blood:3")
+                self.repo.write("src/scoot-core/layout.blood", f"/// A.\nfn a() {{\n    {use}\n}}\n")
+                self.assert_fails("src/scoot-core/layout.blood:3")
 
     def test_the_same_in_tests_a_comment_or_the_replay_program_passes(self):
-        self.repo.write("blood/scoot-core/replay_tests.blood", "let a = std.sys.Fs.read_text(p)?\n")
-        self.repo.write("blood/scoot-core/replay.blood", "let a = std.os.args()\n")
-        self.repo.write("blood/scoot-core/layout.blood", "// std.os would be I/O.\nlet a = std.num.max(1, 2)\n")
-        self.repo.write("blood/scoot/main.blood", "let a = std.os.args()\n")
+        self.repo.write("src/scoot-core/replay_tests.blood", "let a = std.sys.Fs.read_text(p)?\n")
+        self.repo.write("src/scoot-core/replay.blood", "let a = std.os.args()\n")
+        self.repo.write("src/scoot-core/layout.blood", "// std.os would be I/O.\nlet a = std.num.max(1, 2)\n")
+        self.repo.write("src/scoot/main.blood", "let a = std.os.args()\n")
         self.assert_passes()
 
 
@@ -881,11 +900,11 @@ class CitedNamesExist(Case):
     def setUp(self):
         super().setUp()
         self.repo.write("scripts/smoke-test.sh", "#!/bin/sh\n")
-        self.repo.write("blood/scootbar/package.lock", "\n")
+        self.repo.write("src/scootbar/package.lock", "\n")
         self.repo.write(".claude/agents/scoot-reviewer.md", "Read `CLAUDE.md`.\n")
         self.repo.write(".claude/skills/backlog/SKILL.md", "Cite by URL.\n")
         self.repo.write("CLAUDE.md", (
-            "Run `scripts/smoke-test.sh` and `blood/*/package.lock`, see `blood/scoot/`.\n"
+            "Run `scripts/smoke-test.sh` and `src/*/package.lock`, see `src/scoot/`.\n"
             "The `backlog` skill; `scoot-reviewer`; `scoot-core`; `.claude/agents/scoot-reviewer.md`.\n"
             "Skip `~/.cache/blood/<rev>`, `/mnt/scoot`, `https://linear.app/x/y`, `.#docs-site`, `$HOME/x`.\n"
             "```sh\nresult/bin/scoot --headless\n```\n"
@@ -922,8 +941,8 @@ class CitedNamesExist(Case):
         self.assert_passes()
 
     def test_a_glob_that_matches_nothing_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "And `blood/*/fuzz.toml`.\n")
-        self.assert_fails("`blood/*/fuzz.toml`")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "And `src/*/fuzz.toml`.\n")
+        self.assert_fails("`src/*/fuzz.toml`")
 
     def test_a_missing_skill_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `ghost` skill covers it.\n")
@@ -948,8 +967,8 @@ class CitedNamesExist(Case):
         self.assert_passes()
 
     def test_a_missing_path_under_a_real_top_level_directory_still_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `blood/scoot/gone.blood`.\n")
-        self.assert_fails("`scripts/no-such-script`", "`blood/scoot/gone.blood`")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `src/scoot/gone.blood`.\n")
+        self.assert_fails("`scripts/no-such-script`", "`src/scoot/gone.blood`")
 
     def test_a_missing_relative_path_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `./scripts/no-such-script` and `../dev/nothere.md`.\n")

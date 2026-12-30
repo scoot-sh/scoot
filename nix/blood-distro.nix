@@ -1,6 +1,6 @@
 # The programs in Blood as packages for Debian and Ubuntu, Fedora, openSUSE and
 # Arch, under the names of the Rust ones in packaging/, which they upgrade
-# (blood/DISTRO.md). One build for each architecture, linked against Debian 12
+# (docs/DISTRO.md). One build for each architecture, linked against Debian 12
 # (./blood-portable-cc.nix), goes into all of them; nfpm writes them, so no
 # container and no other system is needed, and either architecture can build both.
 #
@@ -565,7 +565,7 @@ let
         # What each package says it brings, against what its programs use.
         bad=0; wrong() { echo "WRONG: $*" >&2; bad=1; }
         PATH=$PATH:${llvmPackages.bintools-unwrapped}/bin \
-          bash ${../blood/bench/package/processor.sh} ${arch} ${built}/bin/* >&2 || bad=1
+          bash ${../bench/package/processor.sh} ${arch} ${built}/bin/* >&2 || bad=1
         holds() { # PACKAGE PROGRAM LIBRARIES
           local binary=${built}/bin/$2 has newest
           grep -qaE '/nix/store/[a-z0-9]{32}-' "$binary" && wrong "$2 names a path in /nix"

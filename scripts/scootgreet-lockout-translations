@@ -7,7 +7,7 @@ Reads `po/*.po` at each tag of a Linux-PAM git checkout (tags must be
 fetched) and prints, one per line, the English msgid and every translated,
 non-fuzzy msgstr (all plural forms) of pam_faillock's and pam_tally2's
 lockout messages: the lines of `LOCKOUTS` in
-blood/scoot-greet/lockout_words.blood.
+src/scoot-greet/lockout_words.blood.
 
 With no TAG, uses the releases the table was built from.
 """

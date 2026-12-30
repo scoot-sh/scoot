@@ -9,7 +9,7 @@
 //
 // The countdown wakes once a minute while a minute or more is left and
 // once a second only in the last minute, then says the wait is over.
-// Native twin: scootui's MessageLine (blood/scootui/draw/message.blood),
+// Native twin: scootui's MessageLine (src/scootui/draw/message.blood),
 // whose fades are the same ease-out cubic.
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { HINT, INFO_WEIGHT, lockoutText, MESSAGE_IN_MS, MESSAGE_LINE, MESSAGE_OUT_MS, MESSAGE_SIZE, MESSAGE_WEIGHT } from "../../tokens/auth"

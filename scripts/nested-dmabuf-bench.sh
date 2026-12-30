@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `--nested --renderer gpu`: what presenting to the host costs, read-back
-# into wl_shm against dma-buf (blood/scoot/nested_gpu.blood), under the same load.
+# into wl_shm against dma-buf (src/scoot/nested_gpu.blood), under the same load.
 #
 # The host is an outer `scoot --headless --renderer gpu` rather than cage:
 # on the dev VM cage's gles2 renderer has no output (its swapchain cannot

@@ -507,12 +507,12 @@ describe("the user picker's rows: titles and logins share one clash map", () => 
 })
 
 describe("the avatar table natively", () => {
-  it("is blood/scootui/draw/avatar.blood's: the same hues, chroma and colors", async () => {
+  it("is src/scootui/draw/avatar.blood's: the same hues, chroma and colors", async () => {
     const { avatarColor, AVATAR_HUES, AVATAR_CHROMA } = await import("../src/scene/auth/avatar-color")
     const avatar = "scootui/draw/avatar.blood"
     expect(list(avatar, "HUES").map(Number)).toEqual([...AVATAR_HUES])
     expect(drawn(avatar, "scootkit.hue.oklch(l, #, a.hue.to_f64())")).toBe(AVATAR_CHROMA)
-    // The colors blood/scootui/draw/avatar_tests.blood pins.
+    // The colors src/scootui/draw/avatar_tests.blood pins.
     const tests = native("scootui/draw/avatar_tests.blood")
     const afterglow = ["#141615", "#f1efea"] as const
     for (const [user, fill] of [["alex", "#45cab1"], ["Ada", "#c89bea"], ["grace", "#55bef0"], ["noor", "#e791c2"], ["", "#c89bea"], ["x".repeat(300), "#f49286"]] as const) {

@@ -176,7 +176,7 @@ def knows(name, key):
 for f in sorted((root / "site/config-keys").glob("*.txt")):
     name = f.name.removesuffix(".txt")
     # The locker has no `--check`, and is not to be started: a test in
-    # blood/scootlock/stage_tests.blood holds its list against what it takes.
+    # src/scootlock/stage_tests.blood holds its list against what it takes.
     if name == "lock.toml":
         continue
     if knows(name, "zz-not-there"):

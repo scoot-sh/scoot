@@ -10,7 +10,7 @@ let
 in
 rec {
   tools = [
-    # What blood/ is built with (scripts/update-blood moves it).
+    # What src/ is built with (scripts/update-blood moves it).
     (pkgs.callPackage ./blood.nix { })
     # Its sha256sum uses the processor's own instructions, the shell's plain
     # one does not: a third of `blood-build`'s time.

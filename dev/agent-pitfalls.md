@@ -7,5 +7,5 @@
 6. Idle wakeups: measure live (`voluntary_ctxt_switches` over 60 s) for anything with timers or sockets.
 7. A red CI is a bug until `gh run view --log-failed` proves otherwise; never rerun-and-hope.
 8. As root, permission bits don't bind: a permission-based test must probe that premise and skip.
-9. Two checkouts or programs built in one store drive each other out, and a build from an old store can hold old code: what you report comes from nothing (`scripts/blood-fresh`, `blood/README.md`).
+9. Two checkouts or programs built in one store drive each other out, and a build from an old store can hold old code: what you report comes from nothing (`scripts/blood-fresh`, `docs/README.md`).
 Reviewers: start the CI watch the moment the PR head is known and review while CI runs; do not wait for green before reading the diff.

@@ -1,7 +1,7 @@
 /-
   Formal model of the arithmetic of `distribute` in scoot-core, written for the
   Rust one (`git show rust-final:crates/scoot-core/src/layout.rs`);
-  `blood/scoot-core/layout.blood` computes the same.
+  `src/scoot-core/layout.blood` computes the same.
 
   This file proves the contract of the *water-filling* formulation of
   `distribute`: the version the optimised implementation computes (one pass to

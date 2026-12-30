@@ -1272,7 +1272,7 @@ if [ "$need_foot" = 0 ]; then
         old_foot=1
     fi
 fi
-# The font files scootbar tries without --font (blood/scootui/fonts.blood), overridable for tests the way the release URLs are.
+# The font files scootbar tries without --font (src/scootui/fonts.blood), overridable for tests the way the release URLs are.
 font_candidates=${SCOOT_INSTALL_FONTS:-"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 /usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf
 /usr/share/fonts/TTF/DejaVuSans.ttf

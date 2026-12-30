@@ -7,8 +7,8 @@ nothing here is run by CI or by the Nix build.
 
 They were written for scoot in Rust, which is in the history
 (`git show rust-final:crates/scoot-core/src/layout.rs`). What they model is as
-it was: `blood/scoot-core/layout.blood`, `blood/scoot-core/reconnect.blood` and
-`blood/scootbg/daemon.blood` do the same, but that they do is shown by those
+it was: `src/scoot-core/layout.blood`, `src/scoot-core/reconnect.blood` and
+`src/scootbg/daemon.blood` do the same, but that they do is shown by those
 packages' tests, not here. A fourth trial, Kani on the Rust source itself, went
 with that source (`rust-final:formal/kani`); its two findings are below.
 
@@ -292,7 +292,7 @@ an eviction whose output holds three separate workspaces; exact column order,
 presets and focus inside a workspace; liveness (that a restore happens); and
 the shell's connector-identity mapping, which is outside `scoot-core`.
 
-In `blood/scoot-core` a workspace keeps the tag of every adoption whose output is
+In `src/scoot-core` a workspace keeps the tag of every adoption whose output is
 not back, oldest first, so the chain is found. `model_tests.blood` walks two
 pending records to the end (2,639 states) and `invariants_tests.blood` plays more
 monitors by lot; the TLA+ model still has one record.
@@ -301,7 +301,7 @@ monitors by lot; the TLA+ model still has one record.
 
 ## The optimisation the Lean trial motivated
 
-The rewrite (now `distribute` in `blood/scoot-core/layout.blood`): clamp once, binary-search
+The rewrite (now `distribute` in `src/scoot-core/layout.blood`): clamp once, binary-search
 the level, hand out the remainder, one output allocation.
 
 **Equivalence evidence.**
@@ -321,7 +321,7 @@ the level, hand out the remainder, one output allocation.
 
 Measured on the Rust one when it landed, medians: a call from 75 to 29 ns and
 from 5.7 allocations to 1; `arrange` of 50 windows on two outputs 7 to 23% faster.
-What the one in Blood takes: [blood/SPEED.md](../blood/SPEED.md).
+What the one in Blood takes: [docs/SPEED.md](../docs/SPEED.md).
 
 ## What is not done
 

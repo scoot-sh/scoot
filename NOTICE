@@ -10,7 +10,7 @@ includes no third-party source files. Up to version 0.10 its compositor was
 built on Smithay -- https://github.com/Smithay/smithay -- and parts of it
 followed the structure of Smithay's example compositors (smallvil and
 anvil): the protocol state setup, the socket and display wiring, and several
-handlers. The compositor in blood/scoot is a port of that one, so Smithay
+handlers. The compositor in src/scoot is a port of that one, so Smithay
 stays credited here, under the MIT licence reproduced below.
 
 MIT License
@@ -37,7 +37,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------
 
-blood/scoot-greet/lockout_words.blood holds pam_faillock's and pam_tally2's
+src/scoot-greet/lockout_words.blood holds pam_faillock's and pam_tally2's
 account lockout messages and their translations, copied from the po/ files of
 Linux-PAM -- https://github.com/linux-pam/linux-pam -- by its authors and translators, so scootgreet can recognize them in any
 language. They are used under Linux-PAM's licence, reproduced below.
@@ -85,10 +85,10 @@ DAMAGE.
 
 ----------------------------------------------------------------------------
 
-blood/scoot-protocols/xml/ holds the descriptions of the Wayland protocols
+src/scoot-protocols/xml/ holds the descriptions of the Wayland protocols
 that the programs in Blood speak, unchanged from wayland, wayland-protocols,
 wlr-protocols and the projects those took them from. The code in
-blood/scoot/protocol/ is made from them. Each file starts with its authors
+src/scoot/protocol/ is made from them. Each file starts with its authors
 and its license: the MIT license, or the older one of the X Window System
 ("Permission to use, copy, modify, distribute, and sell this software"),
 which asks for the same. The packages of the programs in Blood carry all of
@@ -96,25 +96,25 @@ these texts in THIRD-PARTY-LICENSES.
 
 ----------------------------------------------------------------------------
 
-The wallpaper program's picture readers in Blood, blood/scootbg/rows/ and
-blood/scootbg/webp/, hold no file of another project, but parts of them
+The wallpaper program's picture readers in Blood, src/scootbg/rows/ and
+src/scootbg/webp/, hold no file of another project, but parts of them
 follow the code of others step by step:
 
-- blood/scootbg/webp/bits.blood, how the numbers of a block are told, and
+- src/scootbg/webp/bits.blood, how the numbers of a block are told, and
   colors.blood, how colors become red, green and blue, follow libwebp's
   decoder (its GetCoeffs, GetLargeValue and YUV conversion);
   https://chromium.googlesource.com/webm/libwebp. Used under its license and
   patent grant, reproduced below.
-- blood/scootbg/webp/ as a whole (lossy.blood, edges.blood, guess.blood,
+- src/scootbg/webp/ as a whole (lossy.blood, edges.blood, guess.blood,
   guessed.blood, tables.blood, codes.blood, packed.blood, exact.blood,
   opaque.blood and told.blood too) was written with the source of the VP8
   and WebP readers of Blood's package `image` at hand, and lossy.blood with
   parts of image-webp 0.2.4 (https://github.com/image-rs/image-webp).
   Blood's follow image-rs 0.24.8 in turn
   (https://github.com/image-rs/image).
-- blood/scootbg/rows/jpeg*.blood, gif.blood and eight.blood were written
+- src/scootbg/rows/jpeg*.blood, gif.blood and eight.blood were written
   with the JPEG, GIF and PNG readers of the same package at hand.
-- blood/scootbg/rows/unfilter.blood, by_nearest, takes the steps of the
+- src/scootbg/rows/unfilter.blood, by_nearest, takes the steps of the
   Paeth filter in stb_image by Sean Barrett (https://github.com/nothings/stb),
   as png 0.18.1 (https://github.com/image-rs/image-png) has it too.
 
@@ -244,7 +244,7 @@ The built-in cursors are Mocu, "a modest xcursor theme" by Severin Meyer:
 Mocu is dedicated to the public domain under CC0 1.0 Universal, which asks
 for no attribution; it is credited here anyway. The SVG sources scoot draws
 are vendored unchanged, with Mocu's LICENSE.txt, under
-blood/scoot-cursor/mocu/, compiled into scoot and
+src/scoot-cursor/mocu/, compiled into scoot and
 rasterised by it in Mocu's own colors. The docs image
 site/static/images/cursor-family.png shows the result. The desktop profile
 ships the same art as a real XCursor theme too (`Mocu` white plus

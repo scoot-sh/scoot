@@ -1,5 +1,5 @@
 ---------------- MODULE ScootEviction ----------------
-\* The output eviction/restore protocol in blood/scoot-core/reconnect.blood:
+\* The output eviction/restore protocol in src/scoot-core/reconnect.blood:
 \* `World::evict_output` -> `World::remove_output` (events.rs) and
 \* `World::restore_output` (reconnect.rs), abstracted.
 \*

@@ -2,7 +2,7 @@
 # them installed: made by packaging/'s own scripts, specs and PKGBUILDs, but with
 # a small script in the place of each program, so that nothing is compiled. What
 # an upgrade meets is there as it is: names, versions, dependencies, files, modes
-# and scripts. nix/blood-upgrade-check.nix and blood/bench/package/distro.sh put
+# and scripts. nix/blood-upgrade-check.nix and bench/package/distro.sh put
 # the packages of the programs in Blood over them, and them over those.
 #
 # In `old`, a version older than any release; in `new`, one newer than any.

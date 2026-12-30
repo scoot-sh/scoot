@@ -2,7 +2,10 @@
 """Fail on a break of one of the repository's mechanical rules.
 
 - "color", never the British spelling, anywhere but lockfiles.
-- No file or function in blood/ named after an issue or PR number.
+- No file or function in src/ named after an issue or PR number, and no file
+  in the other folders of NAMED_PATH_SCOPE, docs/ among them.
+- No file is in blood/, where the code was until December 2026: a branch from
+  before then would put it where nothing builds or tests it.
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
 - Every job in ci.yml is in `ci-ok`'s `needs`, but those that only inform
@@ -32,9 +35,10 @@
   under dev/ are exempt.
 - scoot is a "compositor", never a "window manager": not in README.md,
   docs/cli-help.md or a program's help text.
-- Code (blood/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
-  Linear URL, never a bare key. `PR #NNN` history only warns.
-- blood/scoot-core stays platform-independent: no package but scoot-common, no
+- Code (src/, bench/, lab/src, lab/tests, scripts/, nix/, workspace.blood,
+  package.lock) and docs/ cite an issue by its Linear URL, never a bare key.
+  `PR #NNN` history only warns.
+- src/scoot-core stays platform-independent: no package but scoot-common, no
   C functions, and no std.os, std.ffi or std.sys outside its tests and
   replay.blood, the program that plays recorded events to it.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
@@ -46,9 +50,9 @@
 - The docs site and the lab it carries declare
   `platforms = [ "x86_64-linux" ];`: the lab's pnpm deps hash differs on
   aarch64 and Darwin.
-- A test in blood/ never makes up a name under /tmp from a clock or a process
+- A test in src/ never makes up a name under /tmp from a clock or a process
   id: tests start in the same instant. It takes `std.r#test.TempDir`.
-- A protocol, picture, font or sound in blood/ lies in a folder that NOTICE
+- A protocol, picture, font or sound in src/ lies in a folder that NOTICE
   names, and a protocol has its license in it.
 
 With --skip-ci-text it checks text on stdin instead (a PR's title, body
@@ -81,7 +85,7 @@ ISSUE_NUMBER = r"(?:yac|issue|pr)[-_]?\d+"
 ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGNORECASE)
 BLOOD_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
 ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
-NAMED_PATH_SCOPE = ("blood/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
+NAMED_PATH_SCOPE = ("src/", "bench/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/", "docs/", "workspace.blood", "package.lock")
 
 # A NOTICE paragraph that names the Unsplash License, and the paths it names
 # in the packages that declare only MIT and free art licences.
@@ -140,9 +144,9 @@ RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
 
 # A name of its own that a Blood test makes up. An X display's lock has to be
 # where every X server looks, so that one stands.
-BLOOD_TEST = re.compile(r"^blood/(?!bench/).*_tests\.blood$")
-# Files in blood/ that are seldom one's own: protocols, pictures, fonts, sounds.
-BLOOD_TAKEN = re.compile(r"^blood/.*\.(?:xml|svg|png|webp|jpe?g|gif|ico|ttf|otf|woff2?|wav|ogg|flac|mp3)$", re.IGNORECASE)
+BLOOD_TEST = re.compile(r"^src/.*_tests\.blood$")
+# Files in src/ and bench/ that are seldom one's own: protocols, pictures, fonts, sounds.
+BLOOD_TAKEN = re.compile(r"^(?:src|bench)/.*\.(?:xml|svg|png|webp|jpe?g|gif|ico|ttf|otf|woff2?|wav|ogg|flac|mp3)$", re.IGNORECASE)
 PERMISSION = re.compile(r"Permission\s+(?:is\s+hereby\s+granted,\s+free\s+of\s+charge|to\s+use,\s+copy,\s+modify,\s+distribute,\s+and\s+sell)")
 MADE_UP_NAME = re.compile(r'"/(?:tmp|dev/shm)/(?!\.X\$)[^"]*\$\{')
 
@@ -161,17 +165,17 @@ RETIRED_BAKE_SUFFIXES = (".md", ".ts", ".vue", ".cjs", ".mjs", ".js", ".json", "
                          ".yaml", ".py", ".toml", ".sh")
 WORDING_DOCS = ("README.md", "docs/cli-help.md")
 # What a program says of itself.
-HELP_SOURCE = re.compile(r"^blood/[^/]+/help(?!_tests)\w*\.blood$")
+HELP_SOURCE = re.compile(r"^src/[^/]+/help(?!_tests)\w*\.blood$")
 
 # A bare issue key in code; a Linear URL carries its own.
 BARE_ISSUE_KEY = re.compile(r"\bYAC-\d+")
 LINEAR_URL = re.compile(r"linear\.app/\S*")
-ISSUE_KEY_SCOPE = ("blood/", "lab/src/", "lab/tests/", "scripts/", "nix/")
+ISSUE_KEY_SCOPE = ("src/", "bench/", "lab/src/", "lab/tests/", "scripts/", "nix/", "docs/", "workspace.blood", "package.lock")
 PR_HISTORY = re.compile(r"\bPR #\d+")
 
 # scoot-core stays platform-independent (CLAUDE.md): events and actions in,
 # arrangement out.
-CORE = "blood/scoot-core/"
+CORE = "src/scoot-core/"
 CORE_PROGRAM = CORE + "replay.blood"
 CORE_PACKAGES_ALLOWED = frozenset(("scoot_common",))
 CORE_DEPS = re.compile(r"^\s*deps:\s*\[(.*?)\]", re.MULTILINE | re.DOTALL)
@@ -274,6 +278,15 @@ def check_issue_names(root, paths):
                         f"{path}:{n}: `{match.group(1)}` is named after an issue "
                         "or PR number; name it for what it does"
                     )
+
+
+def check_old_folder(paths):
+    for path in paths:
+        if path.startswith("blood/"):
+            yield (
+                f"{path}: blood/ is gone, and nothing builds or tests what is in it: a package goes to src/, "
+                "blood/bench/ is bench/, blood/*.md is docs/, and workspace.blood and package.lock are at the root"
+            )
 
 
 def check_nixpkgs_pin(root):
@@ -539,11 +552,11 @@ def check_blood_test_names(root, paths):
             continue
         for n, line in enumerate((read_text(root, path) or "").splitlines(), 1):
             if MADE_UP_NAME.search(line):
-                yield f"{path}:{n}: a made-up name under /tmp, which two tests can share; use std.r#test.TempDir (blood/TESTS.md)"
+                yield f"{path}:{n}: a made-up name under /tmp, which two tests can share; use std.r#test.TempDir (docs/TESTS.md)"
 
 
 def check_blood_credits(root, paths):
-    """What blood/ took from others is in NOTICE by its folder, and a protocol
+    """What src/ took from others is in NOTICE by its folder, and a protocol
     has its own license, which the packages carry (nix/blood-apps.nix)."""
     notice = read_text(root, "NOTICE") or ""
     for path in paths:
@@ -709,12 +722,12 @@ def check_cited_names(root, paths):
                         yield f"{doc}:{n}: `{token}` names no file in the repository"
                 elif ROLE_NAME.fullmatch(token):
                     if not (
-                        f"blood/{token}/package.blood" in tracked_set
+                        f"src/{token}/package.blood" in tracked_set
                         or f".claude/agents/{token}.md" in tracked_set
                         or f".claude/skills/{token}/SKILL.md" in tracked_set
                         or token in nix_text
                     ):
-                        yield f"{doc}:{n}: `{token}` names no agent, skill, package in blood/ or Nix package"
+                        yield f"{doc}:{n}: `{token}` names no agent, skill, package in src/ or Nix package"
             for m in SKILL_CITE.finditer(line):
                 skill = m.group(1) or m.group(2)
                 if ":" not in skill and f".claude/skills/{skill}/SKILL.md" not in tracked_set:
@@ -755,6 +768,7 @@ def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
     yield from check_issue_names(root, paths)
+    yield from check_old_folder(paths)
     yield from check_nixpkgs_pin(root)
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)

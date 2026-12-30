@@ -1,5 +1,5 @@
 // The bar's shape and module chrome, as scootbar draws them
-// (blood/scootbar/chrome.blood; tests/bar-shape.test.ts reads that
+// (src/scootbar/chrome.blood; tests/bar-shape.test.ts reads that
 // file to keep these numbers equal).
 
 import type { BarChrome } from "../../tokens/desktop"
@@ -10,7 +10,7 @@ export const CHIP_GAP = 4
 export const CHIP_INSET = 4
 /** The space between sections inside one island, px (the one gap). */
 export const SECTION_GAP = 12
-/** The underline's thickness, px (blood/scootbar/painter.blood). */
+/** The underline's thickness, px (src/scootbar/painter.blood). */
 export const UNDERLINE = 2
 
 /** scootui StateColors: the ladder's hover, selected and hairline steps, out of 255. */

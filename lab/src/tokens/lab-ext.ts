@@ -109,7 +109,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
   { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (600 title, image, lit edge)" },
   // A native presentation switch, not a gap: both the deck and the tether
-  // ship (blood/scootnotify/stack.blood, paint.blood,
+  // ship (src/scootnotify/stack.blood, paint.blood,
   // https://linear.app/yackey-labs/issue/YAC-524). The tether draws on the
   // hovered card.
   { key: "notify-direction", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (native column map on hover)" },

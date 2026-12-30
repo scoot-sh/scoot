@@ -1,4 +1,4 @@
-// The look.toml value grammar, ported from blood/scoot-look/rules.blood.
+// The look.toml value grammar, ported from src/scoot-look/rules.blood.
 // Each predicate keeps the rule's exact
 // reach, so a value the lab accepts is one scoot-look accepts. The parity
 // check (tests/parity.test.ts) runs both over the same fixtures in CI.

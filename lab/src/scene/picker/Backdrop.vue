@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The picker's frosted backdrop (blood/scootlaunch/looks/behind.blood):
+// The picker's frosted backdrop (src/scootlaunch/looks/behind.blood):
 // the wallpaper blurred, under the launcher's surface at the measured tint.
 // Only the wallpaper, never the windows: natively it is scootbg's blurred
 // lock picture (made once per wallpaper change, never a blur per frame),

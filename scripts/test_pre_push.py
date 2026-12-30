@@ -85,10 +85,10 @@ class Gate(unittest.TestCase):
         self.log.touch()
         for name in CHECKS:
             executable(self.repo / "scripts" / name, stub(self.log))
-        (self.repo / "blood" / "bench" / "package").mkdir(parents=True)
+        (self.repo / "bench" / "package").mkdir(parents=True)
         for name in (*PY_CHECKS, *PLANTS):
             # Run by the gate's own Python, so they are Python that logs.
-            (self.repo / ("scripts" if name in PY_CHECKS else "blood/bench/package") / name).write_text(
+            (self.repo / ("scripts" if name in PY_CHECKS else "bench/package") / name).write_text(
                 "import os, sys\n"
                 f"open({str(self.log)!r}, 'a').write({name!r} + '\\n')\n"
                 f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
@@ -211,12 +211,12 @@ class Gate(unittest.TestCase):
 
     def blood_stubs(self):
         for name in ("names.py", "plants", "outside-numbers.py"):
-            target = self.repo / "blood" / "bench" / name
+            target = self.repo / "bench" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("import os, sys\n"
                               f"open({str(self.log)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
                               f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
-        executable(self.repo / "blood" / "bench" / "red-test.sh", stub(self.log))
+        executable(self.repo / "bench" / "red-test.sh", stub(self.log))
         executable(self.repo / "scripts" / "blood-test", stub(self.log))
         commit(self.repo, "chore: base")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -224,7 +224,7 @@ class Gate(unittest.TestCase):
 
     def test_a_blood_change_checks_names_and_says_that_its_tests_were_skipped(self):
         self.blood_stubs()
-        self.change("blood/scoot/main.blood")
+        self.change("src/scoot/main.blood")
         result = self.gate()
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         self.assertIn("blood not found on PATH: Blood's tests did not run", result.stdout)
@@ -239,7 +239,7 @@ class Gate(unittest.TestCase):
     def test_a_blood_change_runs_its_tests_where_blood_is(self):
         self.blood_stubs()
         executable(self.bin / "blood", stub(self.log))
-        self.change("blood/scoot/main.blood")
+        self.change("src/scoot/main.blood")
         self.assertIn("SCOOT_TEST_FONTS is not set", self.gate().stdout)
         self.env["SCOOT_TEST_FONTS"] = "/fonts"
         self.assertEqual(self.gate("--quick").returncode, 0)
@@ -251,7 +251,7 @@ class Gate(unittest.TestCase):
         self.blood_stubs()
         self.change("nix/lib/old.nix")
         self.assertNotIn("Blood", self.gate().stdout)
-        self.change("blood/TESTS.md")
+        self.change("docs/TESTS.md")
         result = self.gate()
         self.assertIn("Blood names", result.stdout)
         self.assertNotIn("Blood tests", result.stdout)
@@ -857,9 +857,9 @@ class PlantedViolations(unittest.TestCase):
         cls.repo = Path(cls.tmp.name) / "repo"
         git(ROOT, "clone", "-q", "--shared", str(ROOT), str(cls.repo))
         shutil.copytree(ROOT / "scripts", cls.repo / "scripts", dirs_exist_ok=True)
-        # In the shell that has Blood, the gate would run every test of blood/ here.
+        # In the shell that has Blood, the gate would run every test of src/ here.
         executable(cls.repo / "scripts" / "blood-test", "#!/bin/sh\n")
-        lib = cls.repo / "blood" / "planted-lib"
+        lib = cls.repo / "src" / "planted-lib"
         lib.mkdir()
         (lib / "package.blood").write_text('/// Planted by a test.\nPackage { name: "planted_lib" }\n')
         commit(cls.repo, "chore: base")
@@ -894,7 +894,7 @@ class PlantedViolations(unittest.TestCase):
         self.assertIn("dev/benches/note.md:1", self.assert_fails("repo rules", "docs: a note").stdout)
 
     def test_a_title_without_the_changed_package_fails(self):
-        (self.repo / "blood" / "planted-lib" / "new.blood").write_text("/// Changed.\n")
+        (self.repo / "src" / "planted-lib" / "new.blood").write_text("/// Changed.\n")
         self.assertIn("planted-lib", self.assert_fails("PR title", "fix: no scope").stdout)
 
     def test_an_arm_of_the_classifier_that_leaves_out_a_job_fails_ci_filters(self):

@@ -1,5 +1,5 @@
 // The color each app carries across the desktop: the twin of
-// blood/scootkit/hue.blood (the one source of truth: the hue
+// src/scootkit/hue.blood (the one source of truth: the hue
 // table, the name hash and the per-look contrast search), the same for all
 // shell apps. tests/signature.test.ts
 // reads that file to keep the table, steps and chroma equal, and pins

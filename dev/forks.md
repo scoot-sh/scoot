@@ -1,7 +1,7 @@
 # Dependency forks
 
 There are none. scoot is written in Blood, and its Wayland, D-Bus, picture and
-font code is its own (`blood/`); what it links is the distribution's.
+font code is its own (`src/`); what it links is the distribution's.
 
 Before 0.10 scoot was in Rust and carried two forks under the `scoot-sh` GitHub
 org, [`smithay`](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage)

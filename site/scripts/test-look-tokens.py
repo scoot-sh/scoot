@@ -24,7 +24,7 @@ TOKENS = "site/static/look-tokens.css"
 INPUTS = (
     "looks/afterglow/look.toml",
     "looks/linen/look.toml",
-    "blood/scootui/draw/measure.blood",
+    "src/scootui/draw/measure.blood",
 )
 ROLES = (
     "background", "foreground", "dim", "accent", "urgent", "surface", "hover",
@@ -114,7 +114,7 @@ class TheTokenFileIsTheLooks(unittest.TestCase):
             self.assertEqual(theme(css, name)["--scoot-radius-window"], f"{radius}px")
 
     def test_spacing_and_radii_are_scootuis_surface_constants(self):
-        rs = (REPO / "blood/scootui/draw/measure.blood").read_text()
+        rs = (REPO / "src/scootui/draw/measure.blood").read_text()
         consts = dict(re.findall(r"(?m)^pub const (\w+): i64 = (\d+)$", rs))
         root = next(v for s, v in blocks((REPO / TOKENS).read_text()).items() if s == ":root")
         for var, const in (
@@ -161,7 +161,7 @@ class StaleIsLoud(unittest.TestCase):
 
     def test_a_changed_surface_constant_fails_the_check(self):
         with Scratch() as s:
-            s.edit("blood/scootui/draw/measure.blood", "pub const CONTROL_RADIUS: i64 = 7", "pub const CONTROL_RADIUS: i64 = 6")
+            s.edit("src/scootui/draw/measure.blood", "pub const CONTROL_RADIUS: i64 = 7", "pub const CONTROL_RADIUS: i64 = 6")
             self.assertEqual(run("--check", root=s.root).returncode, 1)
 
     def test_a_hand_edit_to_the_token_file_fails_the_check(self):
@@ -190,7 +190,7 @@ class BadInputIsRefused(unittest.TestCase):
 
     def test_a_missing_surface_constant_is_refused(self):
         with Scratch() as s:
-            s.edit("blood/scootui/draw/measure.blood", "pub const ROW_RADIUS: i64 = 8\n", "")
+            s.edit("src/scootui/draw/measure.blood", "pub const ROW_RADIUS: i64 = 8\n", "")
             self.assert_refused(s, "ROW_RADIUS")
 
     def test_secondary_text_under_aa_contrast_is_refused(self):
@@ -402,8 +402,8 @@ class CiRunsTheCheck(unittest.TestCase):
     def test_every_input_runs_the_docs_site_job(self):
         ci = (REPO / ".github/workflows/ci.yml").read_text()
         # Each pattern as an arm of its own line, so a longer path that
-        # ends the same way (blood/scootlaunch/looks/*) never stands in.
-        for pattern in ("looks/*)", "blood/scootui/draw/measure.blood)"):
+        # ends the same way (src/scootlaunch/looks/*) never stands in.
+        for pattern in ("looks/*)", "src/scootui/draw/measure.blood)"):
             with self.subTest(pattern=pattern):
                 hit = re.search(r"^\s+" + re.escape(pattern), ci, re.M)
                 self.assertIsNotNone(hit, f"no arm {pattern} in ci.yml")

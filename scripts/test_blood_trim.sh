@@ -19,13 +19,15 @@ origin() { mkdir -p "$1"; printf '{"version":1,"physical_path":"%s"}\n' "$2" >"$
 
 where=$("$trim" --where)
 ok "it names one folder for a checkout" '[ "$where" = "$("$trim" --where)" ] && [ -f "$where/origin" ]'
-mkdir -p "$dir/here/blood" "$dir/here/scripts" "$dir/else/blood" "$v1/pkgs/some" "$v1/objs/aa" "$where/proved" "$where/programs/bin"
+mkdir -p "$dir/here/scripts" "$dir/else/blood" "$v1/pkgs/some" "$v1/objs/aa" "$where/proved" "$where/programs/bin"
 touch "$v1/pkgs/some/file" "$v1/objs/aa/x" "$where/proved/scoot" "$where/programs/bin/scoot"
 # A checkout that was seen, by any run, and is gone now.
-mkdir -p "$dir/not-there/blood" "$dir/not-there/scripts"; touch "$dir/here/scripts/blood-trim" "$dir/not-there/scripts/blood-trim"
-origin "$v1/ws/gone" "$dir/not-there/blood"; store "$v1/ws/gone/f36" 1
+mkdir -p "$dir/not-there/scripts"; touch "$dir/here/scripts/blood-trim" "$dir/not-there/scripts/blood-trim"
+origin "$v1/ws/gone" "$dir/not-there"; store "$v1/ws/gone/f36" 1
 "$trim" >/dev/null; rm -r "$dir/not-there"
-origin "$v1/ws/here" "$dir/here/blood"; store "$v1/ws/here/f36" 60
+origin "$v1/ws/here" "$dir/here"; store "$v1/ws/here/f36" 60
+# Of the time when the workspace was the folder blood/, which this checkout has no more.
+origin "$v1/ws/was" "$dir/here/blood"; store "$v1/ws/was/f36" 1
 # Other projects: one that is there, one that is gone, and one that is called like ours.
 origin "$v1/ws/other" "$dir/else"; store "$v1/ws/other/f36" 90
 origin "$v1/ws/other-gone" "$dir/lost/blood"; store "$v1/ws/other-gone/f36" 90
@@ -36,6 +38,7 @@ mkdir -p "$BLOOD_CACHE_DIR/scoot/half.gone123" "$dir/blood-fresh.old" "$dir/bloo
 touch -t 202001010000 "$dir/blood-fresh.old"
 "$trim" 1 >"$dir/said"
 ok "a store of a checkout that is gone goes" '[ ! -e "$v1/ws/gone" ]'
+ok "so does one of a folder blood/ that is gone" '[ ! -e "$v1/ws/was" ]'
 ok "what was half deleted goes" '[ ! -e "$BLOOD_CACHE_DIR/scoot/half.gone123" ]'
 ok "what a killed run left goes, a fresh one stays" '[ ! -e "$dir/blood-fresh.old" ] && [ -e "$dir/blood-fresh.new" ]'
 ok "below the limit all others stay" '[ -e "$v1/ws/here/f36" ] && [ -e "$where/tests/bar" ] && [ -e "$where/programs/kept-scoot" ]'

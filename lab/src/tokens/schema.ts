@@ -1,4 +1,4 @@
-// The look.toml schema, mirroring blood/scoot-look/tokens.blood (schema 1):
+// The look.toml schema, mirroring src/scoot-look/tokens.blood (schema 1):
 // the same leaf names, types and ranges. A `Look` is the parsed file, keyed
 // exactly as TOML spells it ("popup-size", "ring-width"), so import and
 // export are a plain walk. `lab` is the design lab's own block of proposed
@@ -243,7 +243,7 @@ export const LEAVES: Leaf[] = [
 
 export const LEAF_BY_PATH: ReadonlyMap<string, Leaf> = new Map(LEAVES.map((l) => [l.path, l]))
 
-/** Value kinds for `apps.<app>.<key>` (blood/scoot-look/apps.blood). */
+/** Value kinds for `apps.<app>.<key>` (src/scoot-look/apps.blood). */
 const COLOR = { type: "color" } as const
 const COLOR_ALPHA = { type: "color-alpha" } as const
 const glyph = { type: "glyph" } as const

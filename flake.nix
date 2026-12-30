@@ -50,7 +50,7 @@
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       # The repository's one version (docs/versioning.md).
       repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
-      # scoot and its apps, built from blood/.
+      # scoot and its apps, built from src/.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
@@ -62,7 +62,7 @@
     {
       # `nix build` / `nix run`, for getting the binaries without a dev shell.
       # Each program is written in Blood and comes from nix/blood-apps.nix
-      # (blood/PACKAGE.md). `scoot` is the whole compositor and the `scoot msg`
+      # (docs/PACKAGE.md). `scoot` is the whole compositor and the `scoot msg`
       # client; Linux builds append nixpkgs' Xwayland to its `PATH` (X11 apps
       # under `--xwayland` -- see site/content/docs/scoot/xwayland.md). On
       # Darwin it is the client (`scoot msg` drives a compositor running
@@ -696,7 +696,7 @@
           { inherit (self) packages; };
 
       # The programs in Blood as packages for Debian, Fedora, openSUSE and Arch
-      # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
+      # (nix/blood-distro.nix, docs/DISTRO.md); either machine builds both:
       # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.
       legacyPackages.x86_64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix

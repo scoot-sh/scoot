@@ -2,7 +2,7 @@
 
 What a release builds and tries for Debian, Ubuntu, Fedora, openSUSE and Arch
 are the packages of the programs in Blood
-([blood/DISTRO.md](../../blood/DISTRO.md)). They bring this folder's services,
+([docs/DISTRO.md](../../docs/DISTRO.md)). They bring this folder's services,
 desktop files, portal files, `README.Debian` texts and examples, and those of
 [rpm](../rpm) and [arch](../arch).
 

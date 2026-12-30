@@ -7,7 +7,7 @@
 # `config_handle_failed` only logs), and scoot's
 # `wlr-output-management-v1` write half answers every configuration
 # with `failed` by design (see
-# `blood/scoot/heads.blood`). kanshi matches
+# `src/scoot/heads.blood`). kanshi matches
 # the profile through the read half and then fails it, every hotplug,
 # running nothing -- proven live against headless scoot, and its
 # event loop (`poll(-1)`, no timers) measured at ~0 idle wakeups.

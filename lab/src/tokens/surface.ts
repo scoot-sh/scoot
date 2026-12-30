@@ -1,6 +1,6 @@
 // The surface language every floating surface shares (bar popups, the
 // notification cards and center, the launcher, later the pickers and
-// toasts): the twin of blood/scootui/draw/measure.blood. tests/surface.test.ts
+// toasts): the twin of src/scootui/draw/measure.blood. tests/surface.test.ts
 // reads that file to keep the numbers equal.
 
 import { mix as mix255 } from "./color"

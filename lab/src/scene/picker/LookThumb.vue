@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A look in miniature: the twin of blood/scootlaunch/looks/desk.blood
+// A look in miniature: the twin of src/scootlaunch/looks/desk.blood
 // (`shapes` and `chrome`). Its wallpaper (or the one it wears) cover-cropped,
 // then its bar and the hero workspace's three windows in its palette, the
 // terminal ringed in `focus`; the right part shows the wallpaper. Every

@@ -36,7 +36,7 @@ set (`OUT/LOOK/latest` once the run is done):
 | Name | Shows |
 | --- | --- |
 | `hero` | fastfetch alone on a workspace, with a scoot wordmark for a logo, or on NixOS the NixOS logo and OS line |
-| `duo` | Helix on `blood/scoot-core/layout.blood` beside btop |
+| `duo` | Helix on `src/scoot-core/layout.blood` beside btop |
 | `trio` | lazygit (a third), yazi (a half) and `git log --graph` (a third): wider than the screen, so the history runs off the right edge |
 | `launcher` | scootlaunch searching `he` over the duo |
 | `notification` | three scootnotify cards over the duo |

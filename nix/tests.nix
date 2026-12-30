@@ -11036,14 +11036,14 @@ let
     )
     # ...and every `scootnotify` bind the profile renders is a command the
     # CLI accepts. The grammar mirrors
-    # `blood/scootnotify/words.blood`: `msg dismiss` takes `--all` or a
+    # `src/scootnotify/words.blood`: `msg dismiss` takes `--all` or a
     # `u32` id other than 0 (leading zeros and a `+` parse), `msg dnd` takes
     # nothing (reads) or on|off|toggle|status, `msg restore` takes nothing.
     # It is a mirror, not the parser: this check evaluates against the
     # `fakeNotifyScoot` stand-in, and building the real binary into an
     # eval-only check would cost a build for a string test. The
     # grammar's own accepts and rejects are pinned below; the real parser's
-    # are in `blood/scootnotify/words_tests.blood`: update both together.
+    # are in `src/scootnotify/words_tests.blood`: update both together.
     (
       let
         # The id: digits, value 1..4294967295 (`u32::MAX`), zeros allowed

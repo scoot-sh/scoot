@@ -20,17 +20,17 @@ seconds:
   evaluate the flake, nixfmt from PATH (the dev shell has the pinned one).
 - CI filters: scripts/check-ci-filters.py (every file runs the CI jobs it
   can affect). Always; its tests too, when ci.yml or the script changed.
-- Blood names: blood/bench/names.py, `blood/bench/plants --check`,
-  blood/bench/outside-numbers.py and `blood/bench/red-test.sh --list` (no name
+- Blood names: bench/names.py, `bench/plants --check`,
+  bench/outside-numbers.py and `bench/red-test.sh --list` (no name
   of a script or page that is gone, no planted bug whose text is gone, no
   arithmetic that a number from outside could make trap, no script that
-  red.txt does not know), when anything under blood/ changed. Seconds, without
+  red.txt does not know), when anything under src/ changed. Seconds, without
   Blood.
 - Planted bugs of the packages: whether the bugs that package-plants.py and
-  distro-plants.py (blood/bench/package) plant at night still have their
-  place, when blood/, nix/, packaging/, scripts/, flake.nix, NOTICE or ci.yml
+  distro-plants.py (bench/package) plant at night still have their
+  place, when src/, nix/, packaging/, scripts/, flake.nix, NOTICE or ci.yml
   changed.
-- Blood tests: scripts/blood-test, when a file under blood/ that is not
+- Blood tests: scripts/blood-test, when a file under src/ that is not
   Markdown changed: seconds after an edit, a minute or two from nothing.
   Skipped outside `nix develop .#blood-ci` (Linux), which has the
   compiler and the fonts.
@@ -73,6 +73,7 @@ Stdlib only; tests in scripts/test_pre_push.py.
 import argparse
 import atexit
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -226,20 +227,21 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
 
     steps.append(Step("CI filters", lambda: run([sys.executable, "scripts/check-ci-filters.py"], root)))
 
-    blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
+    blood = [p for p in paths if p.startswith(("src/", "bench/")) or re.fullmatch(r"docs/[A-Z-]+\.md", p)
+             or p in ("workspace.blood", "package.lock", "scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
     if blood:
         def blood_names():
-            for check in ([sys.executable, "blood/bench/names.py"], [sys.executable, "blood/bench/plants", "--check"],
-                          [sys.executable, "blood/bench/outside-numbers.py"], ["bash", "blood/bench/red-test.sh", "--list"]):
+            for check in ([sys.executable, "bench/names.py"], [sys.executable, "bench/plants", "--check"],
+                          [sys.executable, "bench/outside-numbers.py"], ["bash", "bench/red-test.sh", "--list"]):
                 status, output = run(check, root)
                 if status != PASS:
                     break
             return status, output
         steps.append(Step("Blood names", blood_names))
-    if any(p.startswith(("blood/", "nix/", "packaging/", "scripts/")) or p in (".github/workflows/ci.yml", "flake.nix", "NOTICE") for p in paths):
+    if blood or any(p.startswith(("nix/", "packaging/", "scripts/")) or p in (".github/workflows/ci.yml", "flake.nix", "NOTICE") for p in paths):
         def package_plants():
             for script in ("package-plants.py", "distro-plants.py"):
-                status, output = run([sys.executable, f"blood/bench/package/{script}", "--check"], root)
+                status, output = run([sys.executable, f"bench/package/{script}", "--check"], root)
                 if status != PASS:
                     break
             return status, output

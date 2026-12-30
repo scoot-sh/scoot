@@ -7,13 +7,15 @@ set -euo pipefail
 script=$(cd "$(dirname "$0")" && pwd)/blood-test
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
-cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
-mkdir "$dir/looks" && echo a >"$dir/looks/a"
-mkdir "$dir/blood/bench" && cp "${script%/*}/../blood/bench/beside.txt" "$dir/blood/bench/"
-cd "$dir/blood"
+# Blood takes no store inside a workspace, so what is not of the checkout lies beside it.
+t=$dir/t
+mkdir -p "$t/scripts" "$t/src"/{scoot,scootbar,new,empty}
+cp "$script" "${script%/*}/blood-trim" "$t/scripts/"
+mkdir "$t/looks" && echo a >"$t/looks/a"
+mkdir "$t/bench" && cp "${script%/*}/../bench/beside.txt" "$t/bench/"
+cd "$t/src"
 export BLOOD_DB=$dir/stores BLOOD_PROVED=$dir/proved TMPDIR=$dir
-echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
+echo 'Workspace { members: ["src/scoot", "src/scootbar", "src/new", "src/empty"] }' >../workspace.blood
 for p in scoot scootbar new empty; do echo "Package { name: \"$p\" }" >$p/package.blood; done
 printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
 printf 'namespace scoot\n\ntest "in no tests file" { assert 3u64 == 3 }\n' >scoot/lone.blood
@@ -73,15 +75,15 @@ PATH=$dir/bin:$PATH BLOOD_FRESH=1 try "with a cache for each group" 0 5
 apart="$(cut -d' ' -f1 "$dir/caches" | sort -u | wc -l) of $(wc -l <"$dir/caches"), $(cut -d' ' -f2 "$dir/caches" | sort -u | wc -l) of packages"
 if [ "$(echo $apart)" = "4 of 4, 1 of packages" ]; then echo "ok: no two groups share one"; else bad=1; echo "FAILED: no two groups share one: $apart"; cat "$dir/caches"; fi
 rm -rf "$dir/proved" "${dir:?}/bin"
-# With the store of this checkout Blood runs these tests for another one too, and ends with 0.
+# With the store of this checkout Blood looks for the tests of another one here, and finds none of that name.
 mkdir "$dir/other"
-cp -r "$dir/blood" "$dir/looks" "$dir/scripts" "$dir/other/"
-cd "$dir/other/blood"
+cp -r "$t" "$dir/other/"
+cd "$dir/other/t/src"
 printf 'namespace new\n\ntest "only here" { assert 2u64 + 3 == 5 }\n' >new/more_tests.blood
-try "a store made for another checkout" 1 5
+try "a store made for another checkout" 1 0
 grep -q "made for another checkout" "$dir/out" || { bad=1; echo "FAILED: it does not say whose store it is"; }
 BLOOD_DB=$dir/other/stores try "a store of its own" 0 6
-cd "$dir/blood"
+cd "$t/src"
 rm -rf "$dir/other"
 try "one name" 0 1 -k late
 try "a name that no test has" 1 0 -k nobody
@@ -104,20 +106,20 @@ try "and that one was edited" 0 1
 echo '// more' >>scoot/number.blood
 try "an edit of scoot" 0 4
 BLOOD_FRESH=1 try "all from nothing" 0 5
-echo b >"$dir/looks/a"
+echo b >"$t/looks/a"
 try "a look was edited" 0 5
-# What tests read beside blood/ is listed in one place: whatever is added there counts.
+# What tests read beside src/ is listed in one place: whatever is added there counts.
 BLOOD_FRESH=1 try "from nothing after that" 0 5
-echo seventh/folder >>bench/beside.txt
+echo seventh/folder >>../bench/beside.txt
 try "a folder was listed" 0 5
-mkdir -p "$dir/seventh/folder" && echo a >"$dir/seventh/folder/a"
+mkdir -p "$t/seventh/folder" && echo a >"$t/seventh/folder/a"
 BLOOD_FRESH=1 try "from nothing with it" 0 5
 try "is relied on with it" 0 0
-echo b >"$dir/seventh/folder/a"
+echo b >"$t/seventh/folder/a"
 try "what is in the new folder was edited" 0 5
-mv bench/beside.txt "$dir/list"
+mv ../bench/beside.txt "$dir/list"
 try "without the list nothing is relied on" 1 0
-mv "$dir/list" bench/beside.txt
+mv "$dir/list" ../bench/beside.txt
 echo 'test "wrong" { assert 1u64 == 3 }' >>scootbar/bar_tests.blood
 BLOOD_FRESH=1 try "one fails from nothing" 1 5
 try "and is not noted, but the others are" 1 1

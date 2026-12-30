@@ -6,7 +6,7 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
 
 - Fail when the title is not `type(scope, ...)!: summary` with a type from
   TYPES below.
-- Fail when a package whose files changed (blood/<dir>/ with a package.blood)
+- Fail when a package whose files changed (src/<dir>/ with a package.blood)
   is missing from the scope. The scope is the folder's name; `blood` stands
   for all of them. Its tests (`*_tests.blood`) and documents may be left out.
 - Warn, never fail, when an area that is not a package is missing from the
@@ -48,12 +48,15 @@ AREAS = (
     (".claude/", "claude"),
 )
 
+# A page about the programs, for who works on them: it goes with their change.
+PAGE = re.compile(r"docs/[A-Z-]+\.md")
+
 # GitHub appends the PR number to a squash commit's subject.
 PR_SUFFIX = re.compile(r" \(#\d+\)$")
 
 
 def blood_packages(root):
-    return {p.parent.name for p in (Path(root) / "blood").glob("*/package.blood")}
+    return {p.parent.name for p in (Path(root) / "src").glob("*/package.blood")}
 
 
 def check(title, paths, root):
@@ -78,14 +81,14 @@ def check(title, paths, root):
     blood = blood_packages(root)
     missing_packages, missing_areas = set(), set()
     for path in paths:
-        if path.startswith("blood/"):
+        if path.startswith("src/"):
             package = path.split("/")[1]
             if (package in blood and not path.endswith(("_tests.blood", ".md"))
                     and not {package, "blood"} & set(scopes)):
                 missing_packages.add(package)
             continue
         for prefix, area in AREAS:
-            if path.startswith(prefix) and area not in scopes:
+            if path.startswith(prefix) and area not in scopes and not PAGE.fullmatch(path):
                 missing_areas.add(area)
 
     if missing_packages:
@@ -103,7 +106,7 @@ def check(title, paths, root):
         listed = ", ".join(f"`{s}`" for s in unknown)
         verb = "is" if len(unknown) == 1 else "are"
         warnings.append(
-            f"{listed} {verb} neither a package under blood/ nor one of {', '.join(EXTRA_SCOPES)}"
+            f"{listed} {verb} neither a package under src/ nor one of {', '.join(EXTRA_SCOPES)}"
         )
     return errors, warnings
 

@@ -1,5 +1,5 @@
 // Wallpaper transitions as an arrival field: the math the lab mocks and
-// scootbg carries out natively (blood/scootbg/field.blood; the
+// scootbg carries out natively (src/scootbg/field.blood; the
 // two change together), with no DOM, so each piece is a unit test
 // (tests/transition.test.ts).
 //

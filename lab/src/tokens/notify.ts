@@ -60,7 +60,7 @@ export function cardColors(fill: string, fg: string, dim: string): CardColors {
   }
 }
 
-// --- scootnotify's own card (blood/scootnotify/stack.blood) -------
+// --- scootnotify's own card (src/scootnotify/stack.blood) -------
 //
 // The card scootnotify draws natively: a 36 px app tile at the left, the
 // summary and body, a rounded progress bar, quiet buttons, a quiet meta
@@ -109,7 +109,7 @@ export const NATIVE_CARD = {
 } as const
 
 /**
- * scootnotify's notification center (blood/scootnotify/panel.blood
+ * scootnotify's notification center (src/scootnotify/panel.blood
  * constants), logical px at the look's 13 px text: one panel under the bar's
  * edge, right-aligned at the stack's margin, holding history grouped by app.
  * Each group is a block on the desktop's one 12 px gap (no hairlines): the

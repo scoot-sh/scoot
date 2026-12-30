@@ -22,17 +22,17 @@ OK = "ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0"
 BAD = "listed=0 picked=5 executed=5 passed=4 failed=1 skipped=0 refused=0"
 # As runs 52187554580 and 52227003737 said it.
 FAILED = ("  fail cases=1: blood failure: assert failed in scootlaunch:scootlaunch.looks.each who asks, and more "
-          "(scootlaunch/looks/gallery_storm_tests.blood:433)\n" + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
+          "(src/scootlaunch/looks/gallery_storm_tests.blood:433)\n" + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
 FAILED_LATER = ("  fail cases=1: scootgreet: power: no system bus\nblood failure: assert failed in greet:greet.the login screen "
-                "(scoot-greet/screen_tests.blood:901)\n" + BAD + "\n")
+                "(src/scoot-greet/screen_tests.blood:901)\n" + BAD + "\n")
 # As run 52226999560 said it.
 TIMED_OUT = ("query-v2 test scope=reaching\ngreet.the login screen shows no clock until the zone is heard, and UTC's if that takes long (depth 0, Direct) native\n"
              "  timeout cases=1: case timed out after 120000 ms\nscootgreet: power: no system bus (no one listens there); waiting for one\n"
              "  rerun: blood test 'greet.the login screen shows no clock until the zone is heard, and UTC'\\''s if that takes long' --engine native\n"
              + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
 GROUPS = {"bar": {"scootbar"}, "ui": {"scootui", "scootlaunch", "scoot-greet"}, "scoot-1": {"scoot"}}
-ALL = {"blood test blood/scootbar": "blood/scootbar", "blood test blood/scootui": "blood/scootui", "blood test blood/scootlaunch": "blood/scootlaunch",
-       "blood test blood/scoot-greet": "blood/scoot-greet", "blood test blood/scoot (1 of 2)": "blood/scoot", "blood test blood/scoot (2 of 2)": "blood/scoot"}
+ALL = {"blood test src/scootbar": "src/scootbar", "blood test src/scootui": "src/scootui", "blood test src/scootlaunch": "src/scootlaunch",
+       "blood test src/scoot-greet": "src/scoot-greet", "blood test src/scoot (1 of 2)": "src/scoot", "blood test src/scoot (2 of 2)": "src/scoot"}
 
 
 class Judged(unittest.TestCase):
@@ -48,24 +48,24 @@ class Judged(unittest.TestCase):
             log = f"bar, 8 s: {OK}\n{log}ui, 9 s: {BAD}\n"
             with self.subTest(package):
                 self.assertEqual(self.judge(log), ({"ui": {package}}, [], []))
-                self.assertEqual(self.judge(log, f"blood test blood/{package}")[1:], ([package], []))
-                self.assertEqual(self.judge(log, "blood test blood/scootui", "blood test blood/scootbar")[1:], ([], []))
+                self.assertEqual(self.judge(log, f"blood test src/{package}")[1:], ([package], []))
+                self.assertEqual(self.judge(log, "blood test src/scootui", "blood test src/scootbar")[1:], ([], []))
 
     def test_a_package_in_parts_is_missed_only_when_none_was_picked(self):
-        log = f"blood failure: x (scoot/a_tests.blood:3)\nscoot-1, 9 s: {BAD}\n"
-        one, two = "blood test blood/scoot (1 of 2)", "blood test blood/scoot (2 of 2)"
+        log = f"blood failure: x (src/scoot/a_tests.blood:3)\nscoot-1, 9 s: {BAD}\n"
+        one, two = "blood test src/scoot (1 of 2)", "blood test src/scoot (2 of 2)"
         self.assertEqual(self.judge(log, one, two)[1:], (["scoot"], []))
         _, missed, unsure = self.judge(log, one)
         self.assertEqual((missed, len(unsure)), ([], 1))
 
     def test_a_refusal_names_no_file_but_a_test(self):
         log = f"refused scootlaunch.a test's name: [lower] rejected emit\nui, 2 s: {BAD}\n"
-        self.assertEqual(self.judge(log, "blood test blood/scootlaunch")[:2], ({"ui": {"scootlaunch"}}, ["scootlaunch"]))
+        self.assertEqual(self.judge(log, "blood test src/scootlaunch")[:2], ({"ui": {"scootlaunch"}}, ["scootlaunch"]))
 
     def test_a_failure_that_names_nobody_is_said_and_not_counted_as_picked(self):
         log = f"it fell over\nui, 2 s: {BAD}\n"
         self.assertEqual(self.judge(log), ({"ui": set()}, [], []))
-        _, missed, unsure = self.judge(log, "blood test blood/scootui")
+        _, missed, unsure = self.judge(log, "blood test src/scootui")
         self.assertEqual((missed, len(unsure)), ([], 1))
         self.assertIn("scootui", unsure[0])
 
@@ -95,9 +95,9 @@ class Commands(unittest.TestCase):
     def test_from_the_question_to_the_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             tool = Path(tmp, "bloodtest")
-            tool.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:3] == ['list', '--json'] and sys.argv[-1] == 'blood/', sys.argv\n"
+            tool.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:3] == ['list', '--json'] and sys.argv[-2:] == ['src/', 'bench/'], sys.argv\n"
                             "names = ['scoot-common', 'scoot-look'] if '--all' in sys.argv else ['scoot-look']\n"
-                            "print(json.dumps({'run': [{'key': 'blood test blood/' + n, 'path': 'blood/' + n, 'why': 'changed'} for n in names]}))\n")
+                            "print(json.dumps({'run': [{'key': 'blood test src/' + n, 'path': 'src/' + n, 'why': 'changed'} for n in names]}))\n")
             tool.chmod(0o755)
             r = subprocess.run([sys.executable, str(SCRIPT), "picks", "HEAD", f"{tmp}/dir"], capture_output=True, text=True,
                                cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool)})
@@ -107,7 +107,7 @@ class Commands(unittest.TestCase):
             self.assertEqual((r.returncode, said["missed"], said["unsure"]), (0, [], []), r.stdout + r.stderr)
             self.assertIn("| picked, of both halves | 1 of 2 |", Path(tmp, "summary").read_text())
             for package, group, end in (("scoot-common", "kept", 1), ("scoot-look", "apps", 0)):
-                bad = f"blood failure: x ({package}/a_tests.blood:1)\n{group}, 3 s: {BAD}\n"
+                bad = f"blood failure: x (src/{package}/a_tests.blood:1)\n{group}, 3 s: {BAD}\n"
                 log = "".join(f"{g}, 3 s: {OK}\n" for g in self.groups("1") if g != group) + bad
                 r, said = self.report(tmp, log)
                 self.assertEqual((r.returncode, said["missed"]), (end, [package] if end else []), r.stdout + r.stderr)

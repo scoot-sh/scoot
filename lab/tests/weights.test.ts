@@ -8,7 +8,7 @@ import { RETIRED_LAB_KEYS } from "../src/tokens/lab-ext"
 import { barLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 import { exportLook, importLook } from "../src/tokens/toml"
 
-// The UI weight is native (fonts.ui-weight in blood/scoot-look/tokens.blood):
+// The UI weight is native (fonts.ui-weight in src/scoot-look/tokens.blood):
 // the lab draws the look's weight in every fidelity mode, as scootbar and
 // scootlaunch do.
 
