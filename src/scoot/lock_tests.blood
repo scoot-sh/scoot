@@ -17,11 +17,11 @@ fn Guest.locks(mut g: Guest, mut w: World) -> u32 {
     id
 }
 
-/// Its surfaces that are no lock's: such a one has to answer before it shows anything, always show
+/// Its surfaces that are no live lock's: such a one has to answer before it shows anything, always show
 /// something, and have the size it was asked for.
 fn Guest.unlocking(g: Guest, w: World) -> Vec<u32> {
     let out: Vec<u32> = []
-    for id in g.ids(.WlSurface) { let s = slot_of(w, g, id); if s != NONE && !(w.clients[g.c].surfaces[s].role is .Lock) { out.push(id) } }
+    for id in g.ids(.WlSurface) { let s = slot_of(w, g, id); if s != NONE && w.pane_of(g.c, s) is .None { out.push(id) } }
     out
 }
 
