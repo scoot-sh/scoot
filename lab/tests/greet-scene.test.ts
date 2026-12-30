@@ -206,7 +206,8 @@ describe("the login screen that ships", () => {
         expect(html, scenario).not.toMatch(/data-greet-(form|users)/)
         // The power row ships (scootgreet's screen/power/).
         expect(html, scenario).toContain("data-greet-power")
-        expect(html.includes('data-lock="avatar"'), scenario).toBe(scenario !== "idle")
+        // No face while nobody is named: at the start, and once a typed name is gone back from.
+        expect(html.includes('data-lock="avatar"'), scenario).toBe(!["idle", "going-back", "going-back-finger"].includes(scenario))
         // The screen's own wait is no word on the account.
         expect(html, scenario).not.toContain("Locked")
       }
