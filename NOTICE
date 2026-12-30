@@ -1,13 +1,17 @@
 Apart from the cursor art credited at the end of this file, Linux-PAM's
 lockout message translations credited after Smithay and the Wayland
-protocols credited after those, and the docs site's base stylesheet
-and templates (site/static/style.css and site/templates/, from or after
-redpen's, https://github.com/steveyackey/redpen, MIT, by scoot's own author), scoot includes no third-party source files. Up to version 0.10 its compositor was built on
-Smithay -- https://github.com/Smithay/smithay -- and parts of it followed the
-structure of Smithay's example compositors (smallvil and anvil): the protocol
-state setup, the socket and display wiring, and several handlers. The
-compositor in blood/scoot is a port of that one, so Smithay stays credited here,
-under the MIT licence reproduced below.
+protocols credited after those, the GitHub mark in the docs site's header
+(site/templates/partials/header.html, from Octicons,
+https://github.com/primer/octicons, MIT, Copyright (c) GitHub Inc.), and the
+docs site's base stylesheet and templates (site/static/style.css and
+site/templates/, from or after redpen's,
+https://github.com/steveyackey/redpen, MIT, by scoot's own author), scoot
+includes no third-party source files. Up to version 0.10 its compositor was
+built on Smithay -- https://github.com/Smithay/smithay -- and parts of it
+followed the structure of Smithay's example compositors (smallvil and
+anvil): the protocol state setup, the socket and display wiring, and several
+handlers. The compositor in blood/scoot is a port of that one, so Smithay
+stays credited here, under the MIT licence reproduced below.
 
 MIT License
 

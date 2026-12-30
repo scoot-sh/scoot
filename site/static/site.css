@@ -94,7 +94,7 @@
   color-scheme: light;
 }
 
-/* The header: the logo and its lettering, search, GitHub, the theme. */
+/* The header: the logo and its lettering, search, GitHub, the theme, the menu. */
 .brand {
   gap: 0.5rem;
   color: var(--site-color-white);
@@ -104,16 +104,6 @@
   width: 2.25rem;
   height: 2.25rem;
 }
-.site-nav select {
-  min-height: 2.25rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--scoot-border);
-  border-radius: var(--scoot-radius-control);
-  background: var(--scoot-surface);
-  color: var(--site-color-gray-2);
-  font: inherit;
-  font-size: var(--t-s);
-}
 .site-nav li {
   display: flex;
   align-items: center;
@@ -121,28 +111,103 @@
 .site-nav li[hidden] {
   display: none;
 }
-.theme-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-@media (max-width: 26rem) {
-  .brand {
-    font-size: 1.25rem;
-  }
+.icon-github {
+  fill: currentColor;
+  stroke: none;
 }
-/* The search button is the one control with a face. */
-.site-nav .search-open {
-  padding: 0 1rem;
+.site-nav .icon-button {
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.site-nav .icon-button:hover {
+  color: var(--site-color-white);
+}
+/* The switch shows what it brings: the sun in the dark theme, the moon in the light one. */
+#theme[data-next='dark'] .icon-sun,
+#theme[data-next='light'] .icon-moon {
+  display: none;
+}
+/* Search is the control with a face. A browser without popovers gets links for it and the menu. */
+.site-nav :is(.search-open, .menu-open) {
+  display: none;
 }
 @supports selector(:popover-open) {
   .site-nav .search-open {
+    display: inline-flex;
+    gap: 0.5rem;
     min-height: 2.25rem;
+    margin-inline: 0.25rem;
+    padding: 0 0.75rem;
     border: 1px solid var(--scoot-border);
     border-radius: var(--scoot-radius-control);
     background: var(--scoot-surface);
+    font-family: inherit;
+    font-size: var(--t-s);
+    cursor: pointer;
+  }
+  .site-nav .menu-open {
+    display: inline-flex;
+    color: var(--site-color-white);
+  }
+  .menu-open .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .menu-open + a {
+    display: none;
+  }
+}
+@media (max-width: 30rem) {
+  .brand {
+    font-size: 1.25rem;
+  }
+  .header-inner {
+    gap: 0.25rem;
+  }
+  .site-nav .search-open {
+    width: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .search-open span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The smallest phones keep the cat without its name. */
+@media (max-width: 24rem) {
+  .site-nav .icon-button,
+  .site-nav .search-open {
+    min-width: 40px;
+    width: 40px;
+  }
+}
+@media (max-width: 21.5rem) {
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -244,8 +309,8 @@ p.callout-title,
   color: var(--site-color-white);
 }
 .docs-nav-link[aria-current='page'] {
-  background: var(--scoot-accent);
-  color: var(--scoot-accent-fg);
+  background: var(--site-color-accent-low);
+  color: var(--site-color-accent-high);
 }
 .docs-nav-title {
   padding-inline: 0.75rem;
@@ -253,8 +318,211 @@ p.callout-title,
   font-size: var(--t-s);
   text-transform: none;
 }
-.docs-nav-mobile > summary {
-  border-radius: var(--scoot-radius-control);
+/* The menu as a panel: a sheet that comes up from the bottom of a phone, where the thumb is, and a
+ * card under the Menu button on a wider screen. Its looks do not depend on it being open, as it is
+ * still on screen while it closes. */
+#menu:popover-open {
+  display: flex;
+}
+#menu {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: min(88vh, 48rem);
+  max-height: min(88dvh, 48rem);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--scoot-border);
+  border-width: 1px 0 0;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--bg);
+  color: inherit;
+  overflow: hidden;
+}
+#menu::backdrop {
+  background: var(--bg);
+  opacity: 0.7;
+}
+html:has(#menu:popover-open) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+@media (min-width: 40rem) {
+  #menu {
+    inset: calc(var(--header) + 0.5rem) 0.75rem auto auto;
+    width: 25rem;
+    max-height: calc(100vh - var(--header) - 1.25rem);
+    border-width: 1px;
+    border-radius: 1rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #menu,
+  #menu::backdrop {
+    transition: translate 0.35s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.25s, overlay 0.35s allow-discrete, display 0.35s allow-discrete;
+  }
+  @media (max-width: 39.99rem) {
+    #menu:not(:popover-open) {
+      translate: 0 100%;
+    }
+    @starting-style {
+      #menu:popover-open {
+        translate: 0 100%;
+      }
+    }
+  }
+  @media (min-width: 40rem) {
+    #menu:not(:popover-open) {
+      opacity: 0;
+    }
+    @starting-style {
+      #menu:popover-open {
+        opacity: 0;
+      }
+    }
+  }
+  @starting-style {
+    #menu:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+  #menu:not(:popover-open)::backdrop {
+    opacity: 0;
+  }
+  .menu-arrow {
+    transition: rotate 0.2s;
+  }
+}
+#menu .menu-head {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 0.75rem 0.5rem;
+}
+.menu-head button {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--scoot-surface);
+  color: var(--site-color-gray-3);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.menu-search {
+  flex: 1;
+  padding: 0 0.875rem;
+}
+.menu-close {
+  justify-content: center;
+  width: 44px;
+  margin-inline-start: auto;
+  padding: 0;
+}
+.menu-head button:hover {
+  color: var(--site-color-white);
+}
+#menu .docs-nav {
+  padding: 0 0.75rem max(1rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 4rem;
+  scrollbar-width: thin;
+}
+#menu .menu-group {
+  display: block;
+  margin: 1rem 0 0.25rem;
+  padding-inline: 0.5rem;
+  color: var(--site-color-gray-3);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+#menu .menu-group:first-child {
+  margin-top: 0.5rem;
+}
+#menu .docs-nav-title {
+  display: none;
+}
+#menu .docs-nav-section {
+  margin: 0;
+}
+.docs-nav-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.75rem;
+  color: var(--site-color-white);
+  list-style: none;
+  cursor: pointer;
+}
+.docs-nav-section > summary::-webkit-details-marker {
+  display: none;
+}
+/* The name of the app stays while its pages scroll by. */
+#menu .docs-nav-section > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+#menu .docs-nav-section > summary:hover {
+  background: var(--scoot-surface);
+}
+.menu-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--scoot-surface);
+  color: var(--site-color-gray-2);
+}
+.menu-tile .icon {
+  stroke-width: 1.75;
+}
+/* The app that holds the current page. */
+.docs-nav-section:has([aria-current]) .menu-tile {
+  background: var(--site-color-accent-low);
+  color: var(--site-color-accent-high);
+}
+.menu-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.menu-name small {
+  display: block;
+  color: var(--site-color-gray-3);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.menu-arrow {
+  color: var(--site-color-gray-3);
+}
+.docs-nav-section[open] > summary .menu-arrow {
+  rotate: 90deg;
+}
+/* The pages hang from the middle of the app's icon. */
+#menu .docs-nav-list {
+  margin: 0.125rem 0 0.5rem 1.625rem;
+  padding-inline-start: 0.875rem;
+  border-inline-start: 1px solid var(--scoot-border);
+}
+#menu .docs-nav-link {
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.9375rem;
 }
 /* The header stays on screen, and beside a page so do the sidebar and the list of
  * its headings, each scrolling on its own when it is longer than the screen. */
@@ -269,14 +537,74 @@ p.callout-title,
   background: var(--bg);
 }
 @media (min-width: 56rem) {
-  .docs-sidebar {
+  body:has(.docs-layout) .menu-item {
+    display: none;
+  }
+  /* The panel's rules undone, for the list beside the text. */
+  .docs-layout > #menu:not(:is(:popover-open)) {
     position: sticky;
-    top: var(--header);
+    inset: var(--header) auto auto;
+    display: flex;
+    width: auto;
     max-height: calc(100vh - var(--header));
-    padding-block: 1rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    opacity: 1;
+    transition: none;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) :is(.menu-head, .menu-group) {
+    display: none;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav {
+    padding: 1rem 0;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section {
+    margin-bottom: 1rem;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-title {
+    display: block;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-list {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-link {
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--scoot-radius-row);
+    font-size: var(--t-s);
+  }
+  .docs-main {
+    grid-column: 2;
+  }
+}
+/* Without popovers the header's Menu is a link to the list of all pages. */
+@supports not selector(:popover-open) {
+  body:not(:has(.docs-layout)) #menu {
+    display: none;
+  }
+  @media (max-width: 55.99rem) {
+    #menu {
+      display: none;
+    }
+  }
+}
+/* Beside the text every app is unfolded, where the browser can do that to a closed one. */
+@supports selector(::details-content) {
+  @media (min-width: 56rem) {
+    .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section > summary {
+      display: none;
+    }
+    .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section::details-content {
+      display: block;
+      content-visibility: visible;
+    }
+  }
+}
+@supports not selector(::details-content) {
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-title {
+    display: none;
   }
 }
 @media (min-width: 70rem) {
