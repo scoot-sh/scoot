@@ -13,6 +13,8 @@ pub const READY_MS: i32 = 3000
 pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str], ms: i32) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
     let why = fault(checker, pam, ms)
     std.sys.Stdio.write_out(words(why, if why.is_empty() { silent(options.font) } else { "" })) ?? ()
+    // Who starts this unasked looks at these again to know when it is worth another try.
+    std.sys.Stdio.write_out("scootlock: looked at ${std.text.join(scootlock.rules.judged(pam, "scootlock").looked, ", ")}\n") ?? ()
     if why.is_empty() { scootlock.lock.UNLOCKED } else { scootlock.lock.NOT_LOCKED }
 }
 
@@ -24,8 +26,9 @@ fn words(why: str, silent: str) -> str {
 /// What would keep it from locking, or from opening again; or "".
 fn fault(checker: [str], pam: [str], ms: i32) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
     try { let _ = secret.person.Person.find()? } catch { secret.person.Nobody { why } => return why }
-    let kind = scootlock.rules.refuses(pam, "scootlock")
-    if !kind.is_empty() { return refusal(pam, kind) }
+    let v = scootlock.rules.judged(pam, "scootlock")
+    if !v.cut.is_empty() { return "${v.cut} ends with a backslash, and PAM accepts no password then" }
+    if !v.kind.is_empty() { return refusal(pam, v.kind) }
     let judge = scootlock.checker.Checker.new(checker)
     let why = judge.start()
     if !why.is_empty() { return "cannot start the password checker: ${why}" }
