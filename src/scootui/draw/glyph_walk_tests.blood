@@ -101,15 +101,16 @@ priv fn spots(all: [Sketch], id: u64, coords: [i64]) -> Vec<Vec<Spot>> {
     out
 }
 
-/// A contour as many short lines. Between two points off the curve lies one on it.
-priv fn lined(k: [Spot]) -> Vec<(f64, f64)> {
+/// A contour as many short lines, each point with whether a bit of a curve begins there.
+/// Between two points off the curve lies one on it.
+priv fn lined(k: [Spot]) -> Vec<(f64, f64, bool)> {
     let whole: Vec<Spot> = []
     for i in 0..k.len() {
         let (a, b) = (k[i], k[(i + 1) % k.len()])
         whole.push(a)
         if !a.on && !b.on { whole.push(Spot { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, on: true }) }
     }
-    let out: Vec<(f64, f64)> = []
+    let out: Vec<(f64, f64, bool)> = []
     // A lone point is nothing, on the curve or off it.
     if k.len() < 2 { return out }
     let n = whole.len()
@@ -117,25 +118,25 @@ priv fn lined(k: [Spot]) -> Vec<(f64, f64)> {
     for i in begin..begin + n {
         let (a, b, c) = (whole[i % n], whole[(i + 1) % n], whole[(i + 2) % n])
         if !a.on { continue }
-        out.push((a.x, a.y))
+        out.push((a.x, a.y, !b.on))
         if b.on { continue }
         for j in 1..64u64 {
             let t = j.to_f64() / 64.0
-            out.push((a.x * (1.0 - t) * (1.0 - t) + 2.0 * b.x * t * (1.0 - t) + c.x * t * t, a.y * (1.0 - t) * (1.0 - t) + 2.0 * b.y * t * (1.0 - t) + c.y * t * t))
+            out.push((a.x * (1.0 - t) * (1.0 - t) + 2.0 * b.x * t * (1.0 - t) + c.x * t * t, a.y * (1.0 - t) * (1.0 - t) + 2.0 * b.y * t * (1.0 - t) + c.y * t * t, true))
         }
     }
     out
 }
 
 /// A point in pixels of the box.
-priv fn inside(p: (f64, f64), b: Bounds, across: f64, down: f64) -> (f64, f64) { (p.0 * across - b.left.to_f64(), 0.0 - p.1 * down - b.top.to_f64()) }
+priv fn inside(p: (f64, f64, bool), b: Bounds, across: f64, down: f64) -> (f64, f64) { (p.0 * across - b.left.to_f64(), 0.0 - p.1 * down - b.top.to_f64()) }
 
 /// The sum of what a pixel has to the right of a line, all the way until that is `v`.
 priv fn swept(v: f64) -> f64 { if v <= 0.0 { 0.0 } else if v < 1.0 { v * v / 2.0 } else { v - 0.5 } }
 
 /// How dark each pixel is, of 1: how often the lines go around it on the mean, and no
 /// more than once. Each line counts for the part of a pixel that is to its right.
-priv fn darkness(lines: [Vec<(f64, f64)>], b: Bounds, across: f64, down: f64) -> Vec<f64> {
+priv fn darkness(lines: [Vec<(f64, f64, bool)>], b: Bounds, across: f64, down: f64) -> Vec<f64> {
     let out: Vec<f64> = Vec.filled((b.width * b.height).to_u64(), 0.0)
     for k in lines {
         for i in 0..k.len() {
@@ -369,19 +370,21 @@ priv fn some_sketch(mut t: std.Tape, axes: u64, before: u64, straight: bool) -> 
     s
 }
 
-/// How far the drawn lines are beside a curve at most, in pixels, and a hair for ours.
+/// How far the drawn lines are beside a curve at most at the sizes drawn here, in pixels,
+/// and a hair for ours. curve_tests.blood holds them to it.
 /// A curve of one point is cut into n equal parts, n over the fourth root of 3dd for a
 /// bend of d, and d / 4nn is then less than 1 / (4 sqrt 3), which is 0.1444. One of two
 /// points is halved until the way around by them is so little longer than the straight
 /// one, by 0.35 squared as the squares go, that they are within 0.175 of it, and the
 /// curve within three quarters of that.
-priv const BESIDE: f64 = 0.15
+const BESIDE: f64 = 0.15
 
 /// How far off each pixel may be, of 1, as curves are drawn in few lines: what lies between
-/// the two is no more than BESIDE for each bit of the outline in the pixel, or right beside it.
-priv fn leeway(lines: [Vec<(f64, f64)>], b: Bounds, across: f64, down: f64) -> Vec<f64> {
+/// the two is no more than BESIDE for each bit of a curve in the pixel, or right beside it.
+priv fn leeway(lines: [Vec<(f64, f64, bool)>], b: Bounds, across: f64, down: f64) -> Vec<f64> {
     let out: Vec<f64> = Vec.filled((b.width * b.height).to_u64(), 0.0)
     for k in lines { for i in 0..k.len() {
+        if !k[i].2 { continue }
         let (p, q) = (inside(k[i], b, across, down), inside(k[(i + 1) % k.len()], b, across, down))
         let (dx, dy) = (q.0 - p.0, q.1 - p.1)
         let long = (dx * dx + dy * dy).sqrt()
@@ -418,9 +421,10 @@ priv fn compare(out: [u8], dark: [f64], more: [f64], width: i64, by: f64) -> str
     ""
 }
 
-/// Fills what was read, upright and leaning, and says what is wrong; `bent`: it has curves.
-fn Pen.judge(mut p: Pen, shape: Shape, lines: [Vec<(f64, f64)>], across: f32, down: f32, bent: bool) -> str {
+/// Fills what was read, upright and leaning, and says what is wrong.
+fn Pen.judge(mut p: Pen, shape: Shape, lines: [Vec<(f64, f64, bool)>], across: f32, down: f32) -> str {
     let (a, d) = (across.to_f64(), down.to_f64())
+    let bent = lines.any({ k => k.any({ q => q.2 }) })
     let (lx, ly, hx, hy): (f64, f64, f64, f64) = (1.0e9, 1.0e9, -1.0e9, -1.0e9)
     for k in lines { for q in k { lx = std.f64.min(lx, q.0); ly = std.f64.min(ly, q.1); hx = std.f64.max(hx, q.0); hy = std.f64.max(hy, q.1) } }
     let .Drawn(b) = shape else { return if hx - lx < 2.0 || hy - ly < 2.0 { "" } else { "it is not drawn" } }
@@ -465,13 +469,9 @@ test "whatever a glyph is made of, each pixel is as dark as its points make it" 
                 let coords: Vec<i64> = []
                 for _ in 0..axes { coords.push([0i64, 16384, -16384, 8192, t.pick(32769).to_i64() - 16384][t.pick(5)]) }
                 let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
-                let lines: Vec<Vec<(f64, f64)>> = []
-                let bent = false
-                for k in spots(all, id, coords) {
-                    if !k.all({ q => q.on }) { bent = true }
-                    lines.push(lined(k))
-                }
-                let why = p.judge(p.read(f, id, coords, across, down), lines, across, down, bent)
+                let lines: Vec<Vec<(f64, f64, bool)>> = []
+                for k in spots(all, id, coords) { lines.push(lined(k)) }
+                let why = p.judge(p.read(f, id, coords, across, down), lines, across, down)
                 if why != "" { std.r#test.fail_msg("STORM=${seed}, glyph ${id} of ${all.len()}, ${axes} axes, ${across} by ${down}: ${why}") }
             }
         }
@@ -486,28 +486,30 @@ test "outlines of lines and long curves are as dark as they should be, and none 
         for seed in 1..201u64 { few.push(seed) }
         for seed in scootui.pretend.plays(few).seeds {
             let t = std.tape.fresh(seed)
-            let (p, lines): (Pen, Vec<Vec<(f64, f64)>>) = (Pen.new(), [])
+            let (p, lines): (Pen, Vec<Vec<(f64, f64, bool)>>) = (Pen.new(), [])
             p.empty()
             let bent = seed % 3 != 0
             for _ in 0..1 + t.pick(3) {
-                let k: Vec<(f64, f64)> = [spot(mut t)]
+                let from = spot(mut t)
+                let k: Vec<(f64, f64, bool)> = [(from.0, from.1, false)]
                 p.move_to(k[0].0.to_f32(), k[0].1.to_f32())
                 for _ in 0..1 + t.pick(5) {
                     let (a, z) = (k[k.len() - 1], spot(mut t))
-                    if !bent || t.pick(2) == 0 { p.line_to(z.0.to_f32(), z.1.to_f32()); k.push(z); continue }
+                    if !bent || t.pick(2) == 0 { p.line_to(z.0.to_f32(), z.1.to_f32()); k.push((z.0, z.1, false)); continue }
                     let (b, c) = (spot(mut t), spot(mut t))
                     p.cubic_to(b.0.to_f32(), b.1.to_f32(), c.0.to_f32(), c.1.to_f32(), z.0.to_f32(), z.1.to_f32())
+                    k[k.len() - 1].2 = true
                     for j in 1..121u64 {
                         let s = j.to_f64() / 120.0
                         let (w, x, y, v) = ((1.0 - s) * (1.0 - s) * (1.0 - s), 3.0 * s * (1.0 - s) * (1.0 - s), 3.0 * s * s * (1.0 - s), s * s * s)
-                        k.push((a.0 * w + b.0 * x + c.0 * y + z.0 * v, a.1 * w + b.1 * x + c.1 * y + z.1 * v))
+                        k.push((a.0 * w + b.0 * x + c.0 * y + z.0 * v, a.1 * w + b.1 * x + c.1 * y + z.1 * v, j < 120))
                     }
                 }
                 p.close()
                 lines.push(k)
             }
             let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
-            let why = p.judge(p.bounds(across, down), lines, across, down, bent)
+            let why = p.judge(p.bounds(across, down), lines, across, down)
             if why != "" { std.r#test.fail_msg("STORM=${seed}, ${across} by ${down}: ${why}") }
         }
     }

@@ -7,7 +7,8 @@ priv struct Sketch {
     code: Vec<u8> = []
     x: f64 = 0.0
     y: f64 = 0.0
-    whole: Vec<Vec<(f64, f64)>> = []
+    /// Where its lines go, each point with whether a bit of a curve begins there.
+    whole: Vec<Vec<(f64, f64, bool)>> = []
 }
 
 /// A number in whichever way it can be told.
@@ -37,17 +38,20 @@ priv fn Sketch.step(mut s: Sketch, dx: i64, dy: i64) -> (f64, f64) {
 
 priv fn Sketch.line(mut s: Sketch, dx: i64, dy: i64) {
     let to = s.step(dx, dy)
-    s.whole[s.whole.len() - 1].push(to)
+    s.whole[s.whole.len() - 1].push((to.0, to.1, false))
 }
 
 /// A curve by steps from point to point.
 priv fn Sketch.curve(mut s: Sketch, d: [i64; 6]) {
     let a = (s.x, s.y)
     let (b, c, z) = (s.step(d[0], d[1]), s.step(d[2], d[3]), s.step(d[4], d[5]))
+    let last = s.whole.len() - 1
+    let n = s.whole[last].len()
+    s.whole[last][n - 1].2 = true
     for j in 1..121u64 {
         let k = j.to_f64() / 120.0
         let (w, u, v, e) = ((1.0 - k) * (1.0 - k) * (1.0 - k), 3.0 * k * (1.0 - k) * (1.0 - k), 3.0 * k * k * (1.0 - k), k * k * k)
-        s.whole[s.whole.len() - 1].push((a.0 * w + b.0 * u + c.0 * v + z.0 * e, a.1 * w + b.1 * u + c.1 * v + z.1 * e))
+        s.whole[s.whole.len() - 1].push((a.0 * w + b.0 * u + c.0 * v + z.0 * e, a.1 * w + b.1 * u + c.1 * v + z.1 * e, j < 120))
     }
 }
 
@@ -185,7 +189,7 @@ test "whatever a program draws, each pixel is as dark as the points it means mak
             let pen = scootui.draw.outline.Pen.new()
             pen.empty()
             let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
-            let why = if c.draw(0, s.code, [], mut pen) { pen.judge(pen.bounds(across, down), s.whole, across, down, true) } else { "it does not run" }
+            let why = if c.draw(0, s.code, [], mut pen) { pen.judge(pen.bounds(across, down), s.whole, across, down) } else { "it does not run" }
             if why != "" { std.r#test.fail_msg("STORM=${seed}, ${across} by ${down}: ${why}") }
         }
     }
