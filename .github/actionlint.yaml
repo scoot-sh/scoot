@@ -1,0 +1,6 @@
+# What the pinned actionlint does not know yet. `queue` keeps each run that waits
+# (docs.github.com, "Workflow syntax", `jobs.<job_id>.concurrency`).
+paths:
+  .github/workflows/release-pr.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section'

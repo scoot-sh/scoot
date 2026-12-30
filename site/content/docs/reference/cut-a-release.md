@@ -28,7 +28,7 @@ gh api -X PUT repos/scoot-sh/scoot/actions/permissions/workflow \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 ```
 
-While it is off, the "Open or update the release PR" job fails with
+While it is off, the "Open or update the release PR" step fails with
 "not permitted to create or approve pull requests". Tagging a merged
 release PR does not need it.
 
@@ -189,9 +189,9 @@ Neither command touches local tags; run `git tag -d "$TAG"` if you made one.
 
 > **Symptom:** a release PR merged but no release appeared.
 
-Open the "release PR and tag" workflow's "Tag a merged release PR" job and
-re-run it: it makes the tag if it is missing and starts the release. The job
-fails when GitHub does not name the merged PR within a minute. If the PR came
+Open the "release PR and tag" workflow's run for that merge and re-run it: its
+"Tag a merged release PR" step makes the tag if it is missing and starts the
+release. The step fails when GitHub does not name the merged PR within a minute. If the PR came
 from another branch than `release-next`, [tag by hand](#tag-a-release-by-hand).
 Either way the release runs once.
 
