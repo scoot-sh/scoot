@@ -1091,7 +1091,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
                     continue
                 if name == GreeterVmTest.JOB:
                     # its one flake attribute, held to its own gate there
-                    code = code.replace(".#" + GreeterVmTest.ATTR, "")
+                    for attr in GreeterVmTest.ATTRS:
+                        code = code.replace(".#" + attr, "")
                 if name in BloodJobsTest.JOBS:
                     # held to their own gates there
                     code = BloodJobsTest.OWN.sub("", code)
@@ -1116,6 +1117,9 @@ class GreeterVmTest(unittest.TestCase):
     nix-check sets greeter_vm too, and no other narrowed file does."""
     JOB = "scootgreet-nixos"
     ATTR = "legacyPackages.x86_64-linux.scootgreet-vm"
+    # The two programs of it, which the job starts first, and the VMs.
+    ATTRS = ["legacyPackages.x86_64-linux.scoot-alone.scootgreet",
+             "legacyPackages.x86_64-linux.scoot-alone.scootlook", ATTR]
     # What the attribute hands the VM test, as flake.nix says it.
     ENTRY = {
         "./nix/scootgreet-vm-test.nix": "nix/scootgreet-vm-test.nix",
@@ -1177,7 +1181,7 @@ class GreeterVmTest(unittest.TestCase):
         body = jobs()[self.JOB]
         self.assertIn("needs.changes.outputs.greeter-vm != 'false'", cf.job_if(body) or "")
         code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
-        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
+        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), self.ATTRS)
         self.assertIn(".#" + self.ATTR, code)
 
 

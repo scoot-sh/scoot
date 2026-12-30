@@ -11,7 +11,8 @@ of which come to the same answer by themselves. .github/actions/programs calls i
 
 Nothing depends on a swap: what does not come is compiled by whoever needs it, by the `nix build` that
 follows. So a peer that is late, red or not there costs time, never an answer. Only within one run, of one
-commit, and only what Nix says is the output of the very derivation it asked for.
+commit: what is imported is what a job of this run says that it built, taken by the name that Nix expects,
+and unsigned. So a job trusts the others of its run, and none of this may get into a cache that others use.
 
 Reads from the environment: ME and PEERS (names of jobs, one on each line, ME among them; ` +20` behind one: what it has
 to do beside compiling is as much as 20 seconds of that), KIND (a word in
@@ -117,17 +118,20 @@ def deal(names, peers, busy=None):
 
 # --- this run -----------------------------------------------------------------
 def api(path):
-    return json.loads(run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"]))
+    return json.loads(run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"], timeout=30))
 
 
 def jobs():
     """{name: (status, conclusion)} of this run, or {} when GitHub does not say."""
-    try:
-        listed = api(f"runs/{os.environ['GITHUB_RUN_ID']}/jobs?per_page=100")["jobs"]
-    except (subprocess.CalledProcessError, ValueError, KeyError) as e:
-        say(f"GitHub does not say which jobs run: {e}")
-        return {}
-    return {j["name"]: (j["status"], j["conclusion"]) for j in listed}
+    for again in (True, False):
+        try:
+            listed = api(f"runs/{os.environ['GITHUB_RUN_ID']}/jobs?per_page=100")["jobs"]
+            return {j["name"]: (j["status"], j["conclusion"]) for j in listed}
+        except (subprocess.SubprocessError, ValueError, KeyError) as e:
+            say(f"GitHub does not say which jobs run: {e}")
+        if again:
+            time.sleep(2)
+    return {}
 
 
 def taking_part(me, peers, seen):
@@ -139,7 +143,7 @@ def taking_part(me, peers, seen):
 def artifact(name):
     try:
         found = api(f"runs/{os.environ['GITHUB_RUN_ID']}/artifacts?name={name}")["artifacts"]
-    except (subprocess.CalledProcessError, ValueError, KeyError):
+    except (subprocess.SubprocessError, ValueError, KeyError):
         return None
     found = [a for a in found if not a.get("expired")]
     return max(found, key=lambda a: a["id"]) if found else None
@@ -218,7 +222,7 @@ def fetch(found, expected, work):
     is no error: a peer that asked GitHub at another moment may have dealt otherwise."""
     packed = work / "share.zip"
     with open(packed, "wb") as f:
-        subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{found['id']}/zip"], check=True, stdout=f)
+        subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{found['id']}/zip"], check=True, stdout=f, timeout=60)
     with zipfile.ZipFile(packed) as z:
         z.extractall(work / "share")
     brought = [p for p in expected if (work / "share" / os.path.basename(p)).is_file()]
@@ -226,7 +230,7 @@ def fetch(found, expected, work):
     if not all(re.fullmatch(r"/nix/store/[a-z0-9]{32}-[\w.+?=-]+", p) for p in refers):
         raise ValueError(f"these are no paths of a store: {refers}")
     if brought and refers:
-        subprocess.run([*NIX, "build", "--no-link", *refers], check=True)
+        subprocess.run([*NIX, "build", "--no-link", *refers], check=True, timeout=120)
     # Unsigned, so only root may: they come from this run.
     store = shutil.which("nix-store")
     for path in brought:
@@ -235,6 +239,13 @@ def fetch(found, expected, work):
     if brought:
         run(["nix-store", "--check-validity", *brought])
     return brought
+
+
+def runs(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0] != "Z"
+    except OSError:
+        return False  # gone, or going while it was read
 
 
 def take():
@@ -254,7 +265,7 @@ def take():
                         brought = fetch(found, sorted(open_), Path(tmp))
                         open_ -= set(brought)
                         say(f"{p} brought {len(brought)} after {time.monotonic() - began:.0f} s")
-                    except (subprocess.CalledProcessError, OSError, ValueError, zipfile.BadZipFile) as e:
+                    except (subprocess.SubprocessError, OSError, ValueError, zipfile.BadZipFile) as e:
                         say(f"::warning title=ci-programs::what {p} brought is of no use: {e}")
                 awaited.remove(p)
             elif state == "completed" or state == "queued" or time.monotonic() - began > PATIENCE:
@@ -266,7 +277,7 @@ def take():
         say(f"compiled here, as nobody brought it: {' '.join(sorted(os.path.basename(p)[33:] for p in open_))}")
     if (out / "beside.pid").exists():
         pid = (out / "beside.pid").read_text()
-        while Path(f"/proc/{pid}").exists() and "Z" not in Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0]:
+        while runs(pid):
             time.sleep(0.5)
         say(f"beside it, until {time.monotonic() - began:.0f} s:")
         # Without Nix's long lists of paths.

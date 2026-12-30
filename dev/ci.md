@@ -52,9 +52,9 @@ around `scripts/ci-programs`.
   peers run, and deals the programs out by how long each takes; all come to the same answer by themselves. One that dealt otherwise costs time: from each share is taken what is there and still lacking.
 - It compiles its share, uploads it as an artifact of the run, and fetches the others'. Meanwhile it builds what
   it needs that hangs on no program (`beside`).
-- **No answer hangs on a swap.** What does not come, as its job is red, late (150 s) or waits for a runner, is compiled by
+- **No answer hangs on a swap.** What does not come, as its job is red, late (150 s) or still waits for a runner, is compiled by
   whoever needs it. Then the job takes three minutes longer, with a notice that says why.
-- What comes is taken only under the path that Nix itself expects of that program, from this run, which is one commit.
+- What comes is taken by the path that Nix expects of that program, unsigned, from this run, which is one commit: its jobs trust each other.
   Nothing is kept for another run, and nothing gets into the public cache.
 - The peers are x86-64 `nix-show` (which only helps), `nix-check`, `packages` and `machines`; arm64 `packages` and `clients`; and for the programs
   of the `.deb`, `.rpm` and Arch packages, on each processor, `upgrade` and `systems`. The greeter's job and the lab compile the two

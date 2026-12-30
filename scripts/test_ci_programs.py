@@ -196,6 +196,8 @@ class TakeTest(unittest.TestCase):
             self.assertEqual(command[-1], "repos/o/r/actions/artifacts/5/zip")
             more["stdout"].write(self.zip)
             return None
+        # Its waiting would run on this test's clock.
+        more.pop("timeout", None)
         return self.real(command, **more)
 
     def take(self):
@@ -258,6 +260,20 @@ class TakeTest(unittest.TestCase):
             with mock.patch.object(ci, "api", side_effect=AssertionError("asked")):
                 self.assertEqual(self.take(), ("", []))
 
+    def test_a_download_that_hangs_is_given_up(self):
+        self.brought_at = 0
+        hang = lambda command, **more: self.fail("no limit") if "timeout" not in more else (_ for _ in ()).throw(
+            subprocess.TimeoutExpired(command, more["timeout"]))
+        with mock.patch.object(ci.subprocess, "run", hang):
+            said, store = self.take()
+        self.assertIn("is of no use", said)
+        self.assertEqual(store, [])
+
+    def test_what_was_built_beside_and_is_long_gone_is_no_error(self):
+        (self.tmp / "beside.pid").write_text("999999999")
+        (self.tmp / "beside.log").write_text("two kernels\n")
+        self.assertRegex(self.take()[0], "two kernels\n$")
+
     def test_what_was_built_beside_is_waited_for_and_told(self):
         child = subprocess.Popen(["sleep", "60"], start_new_session=True)
         self.addCleanup(child.wait)
@@ -272,6 +288,12 @@ class TakeTest(unittest.TestCase):
 
 
 class ShareTest(unittest.TestCase):
+    def test_github_is_asked_again_once(self):
+        answers = [subprocess.TimeoutExpired("gh", 30), {"jobs": [{"name": "a", "status": "queued", "conclusion": None}]}]
+        with mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "1"}), mock.patch.object(ci, "api", side_effect=answers), \
+                mock.patch.object(ci.time, "sleep"), redirect_stdout(io.StringIO()):
+            self.assertEqual(ci.jobs(), {"a": ("queued", None)})
+
     def test_a_job_that_is_none_of_the_peers_fails(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
                 os.environ, {"ME": "x", "PEERS": "a\nb", "KIND": "compiled", "OUT": tmp}):

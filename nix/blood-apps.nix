@@ -313,28 +313,42 @@ let
   # derivation of its own that knows only its own sources, so a change to one program compiles that one, and
   # machines can share the work. The processor has a quarter more to do than when all were built one after another
   # and shared a store, but they are built beside each other, which takes no longer on four cores.
-  compiled = lib.listToAttrs (
-    map (
-      b:
-      lib.nameValuePair b.name (
-        stdenv.mkDerivation (
-          compiling b
-          // {
-            pname = "${b.name}-compiled";
-            inherit version;
-            # Whoever builds this with a patch of his own keeps his build.
-            buildPhase = compile "--told" b;
-            installPhase = ''
-              install -Dm755 -t $out/bin built/*
-              cp -r $ordered $out/told
-            '';
-            # `all` does that, for the package that it lies in.
-            dontFixup = true;
-          }
+  # `given` is what a user's `overrideAttrs` says of the sources (`changes`). A patch may name any file, so then
+  # each program gets them all.
+  changes = [
+    "src"
+    "patches"
+    "patchFlags"
+    "prePatch"
+    "postPatch"
+  ];
+  compiled = compiledWith { };
+  compiledWith =
+    given:
+    lib.listToAttrs (
+      map (
+        b:
+        lib.nameValuePair b.name (
+          stdenv.mkDerivation (
+            compiling b
+            // lib.optionalAttrs (given != { }) { src = sources members; }
+            // given
+            // {
+              pname = "${b.name}-compiled";
+              inherit version;
+              # Whoever builds this with a patch of his own keeps his build.
+              buildPhase = compile "--told" b;
+              installPhase = ''
+                install -Dm755 -t $out/bin built/*
+                cp -r $ordered $out/told
+              '';
+              # `all` does that, for the package that it lies in.
+              dontFixup = true;
+            }
+          )
         )
-      )
-    ) binaries
-  );
+      ) binaries
+    );
   # What the build of a program takes, here and for other systems (./blood-distro.nix).
   compiling = b: {
     src = sources (closure b.entry);
@@ -372,7 +386,7 @@ let
   };
 
   # Puts these of `compiled` into built/ and ordered/.
-  gather = list: ''
+  gather = compiled: list: ''
     runHook preBuild
     mkdir built ordered
     ${lib.concatMapStringsSep "\n" (b: ''
@@ -382,10 +396,12 @@ let
     runHook postBuild
   '';
 
-  all = stdenv.mkDerivation {
+  all = stdenv.mkDerivation (final: {
     pname = "scoot-blood";
     inherit version;
+    # The sources are `compiled`'s, and so are a user's patches (`changes`).
     dontUnpack = true;
+    dontPatch = true;
     # `out` links to every program, so none may name `out`, not even as a
     # place to look for libraries: what wraps scoot would.
     env.NIX_NO_SELF_RPATH = "1";
@@ -393,7 +409,9 @@ let
     outputs = [ "out" ] ++ lib.attrNames programs ++ lib.optional isLinux "told";
     nativeBuildInputs = lib.optional isLinux makeBinaryWrapper;
     buildInputs = libraries;
-    buildPhase = gather binaries;
+    buildPhase = gather (compiledWith (
+      lib.intersectAttrs (lib.genAttrs changes (_: null)) final
+    )) binaries;
     installPhase = ''
       runHook preInstall
       ${lib.optionalString isLinux "cp -r ordered $told"}
@@ -512,7 +530,7 @@ let
             SCOOT=$PWD/bin/scoot SMOKE_REQUIRE_SCOOTBG=1 bash $tree/scripts/smoke-test.sh 2>&1 | tee $out
           '';
     };
-  };
+  });
   # Each program's package by itself, for a check in CI that runs only that one: it need not wait for the
   # nine others. The same bytes as in `all`; `tests.alone` holds it to that.
   alone = lib.mapAttrs (
@@ -520,7 +538,7 @@ let
     all.overrideAttrs (old: {
       pname = "${binaryOf output}-alone";
       outputs = [ "out" ];
-      buildPhase = gather (lib.filter (b: b.output == output) binaries);
+      buildPhase = gather compiled (lib.filter (b: b.output == output) binaries);
       installPhase = ''
         runHook preInstall
         install -Dm755 -t $out/bin built/*

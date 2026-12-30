@@ -901,7 +901,7 @@ jobs:
           me: Nix (flake check)
           peers: |
             Nix (flake show)
-            Nix (flake check) +15
+            Nix (flake check) +35
             blood packages (x86-64)
             blood machines (x86-64) +25
           beside: .#checks.x86_64-linux.*
@@ -946,7 +946,7 @@ jobs:
           me: Nix (flake show)
           peers: |
             Nix (flake show)
-            Nix (flake check) +15
+            Nix (flake check) +35
             blood packages (x86-64)
             blood machines (x86-64) +25
           take: false
@@ -997,7 +997,7 @@ jobs:
         # The two programs start to compile while Nix still works out the VMs, which takes half a minute. That
         # one fails is told by the second build, which wants them too.
         run: |
-          nix build --no-link .#legacyPackages.x86_64-linux.scoot-alone.{scootgreet,scootlook} 2> /dev/null &
+          nix build --no-link .#legacyPackages.x86_64-linux.scoot-alone.scootgreet .#legacyPackages.x86_64-linux.scoot-alone.scootlook 2> /dev/null &
           nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
 
       # The login screens the VMs shot (afterglow-login.png, linen-login.png).
@@ -1499,7 +1499,7 @@ jobs:
           me: blood ${{ matrix.part }} (${{ matrix.arch }})
           peers: |
             ${{ matrix.arch == 'x86-64' && 'Nix (flake show)' || '' }}
-            ${{ matrix.arch == 'x86-64' && 'Nix (flake check) +15' || 'blood clients (arm64)' }}
+            ${{ matrix.arch == 'x86-64' && 'Nix (flake check) +35' || 'blood clients (arm64)' }}
             blood packages (${{ matrix.arch }})
             ${{ matrix.arch == 'x86-64' && 'blood machines (x86-64) +25' || '' }}
           beside: |
@@ -1522,7 +1522,7 @@ jobs:
           scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
           bad=0
           # Longer beside the packages, which leave the storms fewer steps a second.
-          seconds=50; [ "$PART" != packages ] || seconds=60
+          seconds=50; [ "$PART" != packages ] || seconds=70
           for storm in number-storm request-storm; do
             python3 "bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
             declare "${storm%-storm}=$!"
