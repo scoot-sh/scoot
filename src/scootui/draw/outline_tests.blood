@@ -107,3 +107,21 @@ test "a letter a hair wider than its box leaves nothing at the left of the next 
     p.fill(b, 0.03125, 0.03125, mut out)
     if out != [0u8, 255, 0, 255, 0, 255, 255, 255] { std.r#test.fail_msg("it is ${out}") }
 }
+
+test "a bar that begins a hair left of its box is drawn, and nothing beside it" {
+    // Ī of Inter's variable font at weight 700, 31.5 pixels high: its bar begins at -0.92 of 2048.
+    let lines: Vec<Vec<(f64, f64)>> = [
+        [(134.64185, 1490.0), (440.19714, 1490.0), (440.19714, 0.0), (134.64185, 0.0)],
+        [(-0.92004395, 1885.1392), (577.91895, 1885.1392), (577.91895, 1694.541), (-0.92004395, 1694.541)],
+    ]
+    let p = Pen.new()
+    p.empty()
+    for k in lines {
+        p.move_to(k[0].0.to_f32(), k[0].1.to_f32())
+        for q in k[1..] { p.line_to(q.0.to_f32(), q.1.to_f32()) }
+        p.close()
+    }
+    let by: f32 = 31.5 / 2048.0
+    let why = p.judge(p.bounds(by, by), lines, by, by, false)
+    if why != "" { std.r#test.fail_msg(why) }
+}
