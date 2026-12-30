@@ -15,7 +15,7 @@ import datetime
 import subprocess
 import sys
 
-NIGHTLY = ("plants", "distro", "walks", "soak", "storms", "machine")
+NIGHTLY = ("plants", "distro", "walks", "soak", "storms", "machine", "asleep")
 # {job: its name on GitHub}
 WEEKLY = {
     "distro-plants": "Planted bugs of the deb and rpm packages",

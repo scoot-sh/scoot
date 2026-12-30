@@ -1,6 +1,6 @@
 # scootgreet as greetd's greeter in NixOS VMs: `legacyPackages.x86_64-linux.scootgreet-vm`,
-# built by CI's own scootgreet-nixos job (it needs KVM, and boots six
-# VMs, so it stays out of `nix flake check`). In three tests that run
+# built by CI's own scootgreet-nixos job (it needs KVM, and boots seven
+# VMs, so it stays out of `nix flake check`). In four tests that run
 # beside each other (`parts` below; `….scootgreet-vm.parts.reader` builds
 # one alone). Nothing faked between greetd and the scripts:
 #
@@ -41,6 +41,19 @@
 #   moving, and never sees a typed character; then Super+Alt+S starts
 #   the real Orca, whose debug log (in the build's output) shows it
 #   reading the screen, and a login ends it.
+# - `people`, the same scoot desktop with its list of two people, against
+#   the real greetd and PAM, whose talk is recorded (strace). greetd is
+#   stopped (SIGSTOP) while someone types, so that its answer comes after:
+#   another is picked while the first one's password is asked for; a typed
+#   name is left with Escape for another; and a PAM module asks for a code
+#   where a password was typed ahead. Each gets in at the first try, greetd
+#   is given these names and answers and no others, and no three letters of
+#   a password are in the journal.
+#
+# `….scootgreet-vm.asleep` is one more, for the night only
+# (blood-nightly.yml): in the middle of a password the kernel sleeps for more
+# than five minutes, but for the firmware's step (/sys/power/pm_test), and
+# what is typed then is the whole password. It ends at greetd's yes.
 #
 # From sysinit on, before greetd starts, every VM prints the kernel's
 # messages on the serial console and tty12, not on tty1, where the logins
@@ -137,6 +150,30 @@ let
         }
         return 0;
     }
+  '';
+  # A PAM module that asks for a code, in the open, while /run/ask-code
+  # exists.
+  asksCode = pkgs.runCommandCC "pam-asks-code" { buildInputs = [ pkgs.pam ]; } ''
+    mkdir -p $out/lib/security
+    cat > asks.c <<'END'
+    #include <security/pam_ext.h>
+    #include <security/pam_modules.h>
+    #include <stdlib.h>
+    #include <string.h>
+    #include <unistd.h>
+
+    int pam_sm_authenticate(pam_handle_t *pam, int flags, int argc, const char **argv) {
+        char *said = NULL;
+        if (access("/run/ask-code", F_OK) != 0) return PAM_IGNORE;
+        if (pam_prompt(pam, PAM_PROMPT_ECHO_ON, &said, "Code: ") != PAM_SUCCESS || !said) return PAM_AUTH_ERR;
+        int right = strcmp(said, "1234") == 0;
+        free(said);
+        return right ? PAM_SUCCESS : PAM_AUTH_ERR;
+    }
+
+    int pam_sm_setcred(pam_handle_t *pam, int flags, int argc, const char **argv) { return PAM_IGNORE; }
+    END
+    $CC -shared -fPIC -Wall -Werror -o $out/lib/security/pam_asks_code.so asks.c -lpam
   '';
   common = {
     systemd.services.kernel-lines-to-tty12 = {
@@ -250,6 +287,17 @@ let
       };
       fonts.fontconfig.enable = false;
     };
+    people = listed;
+    asleep = {
+      imports = [ listed ];
+      # QEMU's hardware watchdog ends a machine that sleeps for longer than 30 s.
+      boot.blacklistedKernelModules = [ "iTCO_wdt" ];
+      # What the kernel says while it falls asleep and wakes is in the log.
+      boot.kernelParams = [ "no_console_suspend" ];
+      # A folder shared with the host (virtiofs) keeps a machine from sleeping.
+      virtualisation.useNixStoreImage = true;
+      virtualisation.sharedDirectories = lib.mkForce { };
+    };
     # A screen reader for the desktop, and nothing else for the login
     # screen: the scoot profile's greeter turns its screen reader on.
     # The desktop's `user-list = false` is the typed name the subtests
@@ -269,6 +317,30 @@ let
         ];
       };
     };
+  };
+
+  # No three letters of them in a row are found anywhere else.
+  passwords = {
+    alice = "zouqev";
+    bob = "wuxojt";
+  };
+  # The desktop with its list of people, alice there from the last time.
+  listed = desktop null {
+    programs.scootgreet.settings.user-list = lib.mkForce true;
+    systemd.services.scootgreet-remembered.script = lib.mkForce ''
+      printf 'last-user alice\n' > /var/lib/scootgreet/state
+      chown greeter:greeter /var/lib/scootgreet/state
+      chmod 0600 /var/lib/scootgreet/state
+    '';
+    security.pam.services.greetd.rules.auth.asks-code = {
+      control = "required";
+      modulePath = "${asksCode}/lib/security/pam_asks_code.so";
+      order = 1;
+    };
+    environment.systemPackages = [ pkgs.strace ];
+    # What the field holds is read off it.
+    services.gnome.at-spi2-core.enable = true;
+    users.users = lib.mapAttrs (_: password: { password = lib.mkForce password; }) passwords;
   };
 
   # What every part below shares.
@@ -396,6 +468,143 @@ let
         for machine in [${lib.concatStringsSep ", " names}]:
             machine.wait_for_unit("kernel-lines-to-tty12.service")
             kernel_lines(machine, 1)
+  '';
+  # The talk with greetd, off its own system calls.
+  talk = ''
+    import json
+    import re
+
+    ALICES, BOBS = "${passwords.alice}", "${passwords.bob}"
+
+
+    def greetd(machine):
+        return machine.succeed("systemctl show greetd -p MainPID --value").strip()
+
+
+    def talk(machine):
+        """All that greetd was asked and said, off its own system calls:
+        [(when, "asked" or "answers", what)]"""
+        said = []
+        for line in machine.succeed("cat /run/talk").splitlines():
+            call = re.match(r'(\d+\.\d+) (\w+)\(.*?(\{\\"type\\".*\})', line)
+            if call:
+                asked = call[2] in ("read", "recvfrom", "recvmsg")
+                said.append((float(call[1]), "asked" if asked else "answers", call[3].replace('\\"', '"')))
+        return said
+
+
+    def wait_said(machine, what, count=1):
+        """Until greetd was told or said `what` so many times."""
+
+        def there(last_try):
+            said = talk(machine)
+            if last_try:
+                machine.log(f"never {count} times {what}: {said}")
+            return sum(what in words for _, _, words in said) >= count
+
+        retry(there, timeout=timedelta(seconds=60))
+
+
+    def wait_field(machine, role, name, text):
+        """Until the login screen tells a screen reader of this field, with this in it.
+        A password is told as a mark for each letter."""
+        screen = pids(machine, GREET)[0]
+        environ = machine.succeed(f"tr '\\0' '\\n' < /proc/{screen}/environ")
+        values = dict(line.split("=", 1) for line in environ.splitlines() if "=" in line)
+        runtime = values.get("XDG_RUNTIME_DIR", "")
+        bus = values.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={runtime}/bus"
+        client = f"runuser -u greeter -- env XDG_RUNTIME_DIR={runtime} DBUS_SESSION_BUS_ADDRESS={bus} ${atspiClient}"
+
+        def there(last_try):
+            _, out = machine.execute(f"{client} walk scootgreet")
+            fields = [
+                (node["role"], node["name"], node["text"])
+                for node in (json.loads(out or "null") or [])
+                if node["showing"] and node["role"] in ("entry", "password text")
+            ]
+            if last_try:
+                machine.log(f"not {(role, name, text)}, but {fields}")
+            return fields == [(role, name, text)]
+
+        retry(there, timeout=timedelta(seconds=30))
+
+
+    def types(machine, password):
+        """Types it, and Enter when all of it is there."""
+        machine.send_chars(password)
+        wait_field(machine, "password text", "Password", "●" * len(password))
+        machine.send_chars("\n")
+
+
+    def holds(machine):
+        """greetd answers nothing until `goes_on`: by itself it takes milliseconds, and
+        nobody types as fast."""
+        machine.succeed(f"kill -STOP {greetd(machine)}")
+
+
+    def goes_on(machine):
+        """When greetd went on, by the clock of its talk."""
+        machine.sleep(timedelta(seconds=1))
+        when = float(machine.succeed("date +%s.%N"))
+        machine.succeed(f"kill -CONT {greetd(machine)}")
+        return when
+
+
+    def let_go(machine, who):
+        """When greetd had given up the login of `who` that waited for a password."""
+        said = iter(talk(machine))
+        when = 0.0
+        for by, what in (("asked", f'"username":"{who}"'), ("answers", "auth_message"), ("asked", "cancel_session"), ("answers", "success")):
+            before, when = when, next(at for at, way, words in said if way == by and what in words)
+        machine.log(f"greetd took {when - before:.4f} s to let go of {who}")
+        return when
+
+
+    def picks(machine, *keys):
+        """From the field to the row of people, its list, and someone there."""
+        for key in ("esc", "ret", *keys):
+            machine.send_key(key)
+            machine.sleep(timedelta(seconds=0.3))
+        machine.send_key("ret")
+
+
+    def signed_in(machine, who, names, answers, begins=True):
+        """They are in at the first try, and greetd was given these names and these answers,
+        and no others. Unless it `begins`, their session is only asked for."""
+        try:
+            wait_said(machine, "start_session")
+            if begins:
+                machine.wait_for_file(f"/tmp/session-{who}", timeout=timedelta(seconds=60))
+        finally:
+            said = talk(machine)
+            machine.log("\n".join(f"{when:.3f} {way} {words}" for when, way, words in said))
+        assert not any("auth_error" in words for _, _, words in said), "a wrong try"
+        asked = [json.loads(words) for _, way, words in said if way == "asked"]
+        named = [one["username"] for one in asked if one["type"] == "create_session"]
+        assert named == names, f"names: {named}"
+        answered = [one["response"] for one in asked if one["type"] == "post_auth_message_response"]
+        assert answered == answers, f"answers: {answered}"
+        everything = machine.succeed("journalctl -b -o cat")
+        for secret in (ALICES, BOBS):
+            for i in range(len(secret) - 2):
+                assert secret[i:i + 3] not in everything, f"{secret[i:i + 3]}, of a password, is in the journal"
+        assert "authentication failure" not in everything, "PAM was told a wrong password"
+
+
+    def at_alice(machine):
+        """A new login screen that has asked for alice's password, and greetd's talk from
+        its first word on."""
+        machine.wait_for_unit("greetd.service")
+        machine.succeed("systemctl stop greetd")
+        machine.succeed("rm -f /run/talk /tmp/session-*")
+        machine.succeed("systemctl start greetd")
+        machine.succeed(
+            "strace -qq -ttt -s 4096 -e trace=read,write,recvfrom,sendto,recvmsg,sendmsg,writev"
+            f" -o /run/talk -p {greetd(machine)} >/dev/null 2>&1 &"
+        )
+        machine.wait_until_succeeds("test -e /run/talk", timeout=timedelta(seconds=10))
+        wait_said(machine, "Password: ")
+        wait_field(machine, "password text", "Password", "")
   '';
   looks = ''
     import re
@@ -841,10 +1050,96 @@ let
             nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
       ''
     ]);
+    people = part "people" [ "people" ] (names: [
+      talk
+      (started names)
+      ''
+        with subtest("people: bob is picked, and types before greetd let go of alice"):
+            at_alice(people)
+            people.screenshot("people-alice")
+            holds(people)
+            picks(people, "b")
+            types(people, BOBS)
+            typed = goes_on(people)
+            signed_in(people, "bob", ["alice", "bob"], [BOBS])
+            assert let_go(people, "alice") > typed
+
+        with subtest("people: Escape leaves a typed name, and another is typed before greetd let go of it"):
+            at_alice(people)
+            picks(people, "down", "down")
+            people.send_chars("bob\n")
+            wait_said(people, "Password: ", 2)
+            wait_field(people, "password text", "Password", "")
+            holds(people)
+            # What was typed stays there, to be mended.
+            people.send_key("esc")
+            wait_field(people, "entry", "Username", "bob")
+            people.send_key("ctrl-u")
+            people.send_chars("alice")
+            wait_field(people, "entry", "Username", "alice")
+            people.send_chars("\n")
+            types(people, ALICES)
+            typed = goes_on(people)
+            signed_in(people, "alice", ["alice", "bob", "alice"], [ALICES])
+            assert let_go(people, "bob") > typed
+
+        with subtest("people: a code is asked for first, with the password typed ahead"):
+            at_alice(people)
+            people.succeed("touch /run/ask-code")
+            holds(people)
+            picks(people, "b")
+            types(people, BOBS)
+            typed = goes_on(people)
+            wait_said(people, "Code: ")
+            wait_field(people, "entry", "Code", "")
+            people.screenshot("people-code")
+            people.send_chars("1234\n")
+            wait_said(people, "Password: ", 2)
+            types(people, BOBS)
+            signed_in(people, "bob", ["alice", "bob"], ["1234", BOBS])
+            assert let_go(people, "alice") > typed
+      ''
+    ]);
   };
+  # Not of `parts`: it takes the five minutes that it sleeps.
+  asleep = part "asleep" [ "asleep" ] (names: [
+    talk
+    (started names)
+    ''
+      def slept():
+          """How far the clock that counts sleep is ahead of the other, in seconds."""
+          up = float(asleep.succeed("cut -d' ' -f1 /proc/uptime"))
+          awake = int(asleep.succeed("sed -n 's/^now at \\([0-9]*\\) nsecs$/\\1/p' /proc/timer_list")) / 1e9
+          return up - awake
+
+
+      with subtest("asleep: half a password from before a sleep is no part of what is typed after it"):
+          at_alice(asleep)
+          # All of a sleep but its last step, the firmware's: the programs are frozen, the
+          # devices suspended and the clocks stopped, for so many seconds. A runner of
+          # GitHub, a virtual machine too, does not bring one of its own back from that step.
+          asleep.succeed("echo core > /sys/power/pm_test; echo 310 > /sys/module/suspend/parameters/pm_test_delay")
+          before = slept()
+          asleep.send_chars(ALICES[:3])
+          wait_field(asleep, "password text", "Password", "●" * 3)
+          asleep.succeed("echo mem > /sys/power/state", timeout=timedelta(seconds=600))
+          gone = slept() - before
+          asleep.log(f"slept for {gone} s")
+          assert gone > 300, f"slept for {gone} s only"
+          # cage has its screen again, and a moment later the keyboard: a key before that is lost.
+          asleep.wait_until_succeeds("journalctl -b -o cat -t scootgreet | grep 'DRM FD resumed'", timeout=timedelta(seconds=60))
+          asleep.sleep(timedelta(seconds=3))
+          wait_field(asleep, "password text", "Password", "")
+          asleep.screenshot("asleep-after")
+          types(asleep, ALICES)
+          # The session itself does not begin here: when cage ends after a sleep, the kernel's
+          # virtio_gpu hangs while it brings the text console back, and logind and greetd wait for it.
+          signed_in(asleep, "alice", ["alice"], [ALICES], begins=False)
+    ''
+  ]);
 in
 # The pictures and the log of all parts in one folder.
-pkgs.runCommand "scootgreet-vm" { passthru = { inherit parts; }; } ''
+pkgs.runCommand "scootgreet-vm" { passthru = { inherit parts asleep; }; } ''
   mkdir $out
   for part in ${lib.escapeShellArgs (lib.attrValues parts)}; do
     cp -L "$part"/*.png $out/

@@ -39,6 +39,7 @@ DOES = {
         'soft-gl.sh python3 bench/plants gl --scenes --jobs 2 --memory ""',
         'card/standin/make.sh "$STANDIN_SO"', 'card/seat.py "$MSG" --all\'',
     ],
+    "asleep": [],
 }
 # The steps that have a condition of their own. Any other runs, or runs even when one before it failed.
 SOMETIMES = {

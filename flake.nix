@@ -641,7 +641,7 @@
       # desktop in both shipped looks, up past its deadline, with a typed
       # login through it; a failing, an aborting and a missing one falling
       # back to the text login; and one with no font. Not a `checks`
-      # entry: it boots six VMs, so CI builds it in its own job
+      # entry: it boots seven VMs, so CI builds it in its own job
       # (scootgreet-nixos, on the greeter-vm gate), never in every
       # `nix flake check`. x86_64 only: it needs
       # KVM, which CI's x86_64 runners have. Run it with

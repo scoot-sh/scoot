@@ -135,6 +135,58 @@ test "what the card says of starting over is so for someone of the list, whereve
     }
 }
 
+test "nothing else ends the line that says to start over: not Escape in a list, a held one, or an Enter while greetd is silent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                for how in ["a list", "held", "silent", "set twice"] {
+                    let r = up_on(dir, 1280, 800)?
+                    let _ = r.asked()
+                    r.told("{\"type\":\"success\"}")
+                    let _ = r.asked()
+                    r.types([Q])
+                    if how == "held" { r.c.press(1, true); r.go(100); assert r.g.controls.at == .People }
+                    if how == "silent" {
+                        // Cut short, and then greetd owes its answer for too long.
+                        r.types([1])
+                        r.g.rings(true)
+                        r.go(100)
+                        assert told_to_start_over(r.g.card.row)
+                        std.sys.Clock.Test.advance(std.time.millis(QUIET.to_i64()))
+                        r.go(100)
+                        assert r.g.controls.at == .People && r.g.flow.is_quiet(ms()) && !told_to_start_over(r.g.card.row)
+                        r.types([ENTER])
+                        // The card does not say that it starts over, so it opens the list.
+                        assert r.g.controls.open == .People
+                        r.close()
+                        continue
+                    }
+                    if how == "set twice" {
+                        // A sleep that was counted does not count again when someone sets the clock.
+                        r.g.asleep -= WORD_ENDS.to_i64()
+                        r.g.rings(true)
+                        r.types([Q])
+                        r.g.rings(true)
+                    }
+                    r.told(message("visible", "Code: "))
+                    if !told_to_start_over(r.g.card.row) { std.r#test.fail_msg("${how}: the card does not say so") }
+                    if how == "a list" {
+                        let row = r.g.trim.row_at
+                        r.clicks(row)
+                        assert r.g.controls.open == .People
+                        r.types([1])
+                        assert r.g.controls.open == .Nothing
+                    }
+                    if how == "held" { r.go(1_500); r.c.press(1, false); r.go(100) }
+                    if !told_to_start_over(r.g.card.row) { std.r#test.fail_msg("${how}: it ended") }
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
 test "all that came for an output is of no harm when that output goes in the same turn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>
