@@ -16,10 +16,10 @@ Read `CLAUDE.md`, the Linear issue the PR implements (team YAC, label `scoot`) w
 
 **Hold every review to these**, whether or not the PR mentions them:
 
-- **Allocation** per event, frame or IPC message (input dispatch, libinput callbacks, `render_output`, IPC handling) where reuse was possible.
+- **Allocation** per event, frame or IPC message (input dispatch, libinput callbacks, the render loop, IPC handling) where reuse was possible.
 - **Edge cases**, listed per review: zero and one window, negative or edge coordinates, malformed IPC input, a client or session vanishing mid-operation, DRM, libseat or libinput failing, events at their real maximum rate (500-1000 Hz motion), empty regions, overflow on client- or config-derived sizes.
 - **Latency and idle CPU.** A hot-path change with no before/after number is a finding.
-- **Crash and hang paths**: an `unwrap`, `expect` or index not provably in range, a lock that can deadlock, an unhandled error. Same severity as data loss.
+- **Crash and hang paths**: anything that can trap in Blood (an index or a `str` slice not provably in range, checked arithmetic that can overflow, a shift that is too large, a division by zero, a broken `requires`), a failure no caller catches, a lock that can deadlock. An integer conversion doesn't trap, it wraps: look for the missing limit. Same severity as data loss. `blood guide traps` has the full list.
 - **User-facing docs**: present for every new or changed option, keybinding, flag or IPC request, and accurate against the code. A wrong doc is as serious as a functional bug.
 
-Report findings with the ReportFindings tool, most severe first, each with a concrete failure scenario (inputs and state, then the wrong behavior). An empty list is a confident result, not a failure.
+Your last message is the report: list the findings in it, most severe first, each with a concrete failure scenario (inputs and state, then the wrong behavior). If there are none, say so: that is a confident result, not a failure.
