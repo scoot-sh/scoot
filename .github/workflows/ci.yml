@@ -863,8 +863,8 @@ jobs:
       - name: install.sh gate (shellcheck + fake-release install, uninstall, refusals)
         run: nix shell --inputs-from . nixpkgs#shellcheck --command sh site/scripts/test-install.sh
 
-  # The flake's own outputs: `nix fmt`, `nix flake check` and
-  # `nix flake show --all-systems`. It checks the Linux systems only: a
+  # The flake's own outputs: `nix fmt` and `nix flake check`; the job below has
+  # `nix flake show`. It checks the Linux systems only: a
   # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
   # a Mac (scoot is a Linux compositor).
   #
@@ -900,6 +900,7 @@ jobs:
         with:
           me: Nix (flake check)
           peers: |
+            Nix (flake show)
             Nix (flake check)
             blood packages (x86-64)
             blood machines (x86-64)
@@ -914,15 +915,46 @@ jobs:
       - name: The pre-push gate's nix fmt check fails an unformatted file
         run: python3 scripts/test_pre_push.py -v -k nix_file_fails PlantedViolations
 
-      # Each evaluates the whole flake, on one core: beside each other.
-      - name: nix flake check, and nix flake show --all-systems (FlakeHub eval gate)
-        run: |
-          nix flake show --all-systems --json --no-write-lock-file 2>"$RUNNER_TEMP/show" >/dev/null &
-          show=$!
-          bad=0
-          nix flake check -L || bad=1
-          wait "$show" || { echo "::error title=nix flake show::it fails"; cat "$RUNNER_TEMP/show"; bad=1; }
-          [ $bad = 0 ]
+      - name: nix flake check
+        run: nix flake check -L
+
+  # The other evaluation of the whole flake: for every system, as FlakeHub does it. A job
+  # of its own, as two at once are more than a runner's memory. It uses no
+  # program, but it has the time to compile a share of them for those that do.
+  nix-show:
+    name: Nix (flake show)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.nix-flake != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Pull only: what main built (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - uses: ./.github/actions/programs
+        with:
+          me: Nix (flake show)
+          peers: |
+            Nix (flake show)
+            Nix (flake check)
+            blood packages (x86-64)
+            blood machines (x86-64)
+          take: false
+
+      # Also when a program does not compile: that is not what this asks.
+      - name: nix flake show --all-systems (FlakeHub eval gate)
+        if: ${{ !cancelled() }}
+        run: nix flake show --all-systems --json --no-write-lock-file > /dev/null
 
   # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
   # `greeter.enable`. Boots
@@ -1020,14 +1052,6 @@ jobs:
         with:
           name: scoot-sh
 
-      # Built without the nine other programs, and the same to the byte
-      # (bench/package/package.sh, `tests.alone`).
-      - name: Build scoot-look (the parity check's reference)
-        run: |
-          built=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.scootlook)
-          ln -s "$built" "$RUNNER_TEMP/scoot-look"
-          test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
-
       # The provenance gate for lab/assets/: every file listed and every
       # entry present, sha256 and size match, license on the allow-list
       # (CC0-1.0, MIT), size caps, and every `asset:` id a scene names is
@@ -1040,9 +1064,18 @@ jobs:
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         run: pnpm --dir lab install --frozen-lockfile
 
-      - name: Typecheck
+      # scoot-look is built without the nine other programs, and the same to the
+      # byte (bench/package/package.sh, `tests.alone`).
+      - name: Typecheck, and build scoot-look (the parity check's reference)
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
-        run: pnpm --dir lab typecheck
+        run: |
+          nix build --out-link "$RUNNER_TEMP/scoot-look" .#legacyPackages.x86_64-linux.scoot-alone.scootlook &
+          look=$!
+          bad=0
+          pnpm --dir lab typecheck || bad=1
+          wait "$look" || bad=1
+          [ $bad = 0 ]
+          test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
 
       - name: vitest
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
@@ -1050,7 +1083,8 @@ jobs:
 
       - name: Build
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
-        run: pnpm --dir lab build
+        # As `pnpm --dir lab build`, but for the types, which were checked above.
+        run: pnpm --dir lab exec vite build
 
       # The must-not-be-public gate the docs site's Nix build runs on the
       # same bundle (nix/design-lab.nix): fail here first, with the reason.
@@ -1460,6 +1494,7 @@ jobs:
         with:
           me: blood ${{ matrix.part }} (${{ matrix.arch }})
           peers: |
+            ${{ matrix.arch == 'x86-64' && 'Nix (flake show)' || '' }}
             ${{ matrix.arch == 'x86-64' && 'Nix (flake check)' || 'blood clients (arm64)' }}
             blood packages (${{ matrix.arch }})
             ${{ matrix.arch == 'x86-64' && 'blood machines (x86-64)' || '' }}
@@ -1599,7 +1634,9 @@ jobs:
             blood deb, rpm, arch, systems (${{ matrix.arch }})
           kind: portable
           of: .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}
-          beside: .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}${{ matrix.part == 'upgrade' && '.tests.upgrade' || '' }}
+          beside: |
+            .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}
+            .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}.${{ matrix.part == 'upgrade' && 'tests.upgrade' || 'rust' }}
 
       - name: Over the last Rust packages and back
         if: ${{ matrix.part == 'upgrade' }}
@@ -1642,6 +1679,7 @@ jobs:
       - session-and-promo
       - docs-site
       - nix-check
+      - nix-show
       - scootgreet-nixos
       - lab
       - lab-gl

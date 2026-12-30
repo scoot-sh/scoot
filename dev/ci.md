@@ -14,7 +14,8 @@ the one required check.
 | `blood-tools` | `blood-test`, `blood-build` and what they build with; in the queue any change of the programs | the tests of these two |
 | `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines, in jobs beside each other |
 | `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
-| `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check`, `nix flake show --all-systems` |
+| `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check` |
+| `nix-show` | the same | `nix flake show --all-systems` |
 | `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in six NixOS machines, in three tests beside each other |
 | `lab`, `lab-gl`, `docs-site`, `session-and-promo` | their folders and what they read outside them | their tests and builds |
 | `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
@@ -48,14 +49,14 @@ cache may have them before main does. So those jobs compile a share each and swa
 around `scripts/ci-programs`.
 
 - Under Nix each program is a derivation of its own. A job asks which of them no cache has, asks GitHub which of its
-  peers run, and deals the programs out by how long each takes; all come to the same answer by themselves.
+  peers have a runner, and deals the programs out by how long each takes; all come to the same answer by themselves.
 - It compiles its share, uploads it as an artifact of the run, and fetches the others'. Meanwhile it builds what
   it needs that hangs on no program (`beside`).
 - **No answer hangs on a swap.** What does not come, as its job is red, late (150 s) or waits for a runner, is compiled by
   whoever needs it. Then the job takes three minutes longer, with a notice that says why.
 - What comes is taken only under the path that Nix itself expects of that program, from this run, which is one commit.
   Nothing is kept for another run, and nothing gets into the public cache.
-- The peers are x86-64 `nix-check`, `packages` and `machines`; arm64 `packages` and `clients`; and for the programs
+- The peers are x86-64 `nix-show` (which only helps), `nix-check`, `packages` and `machines`; arm64 `packages` and `clients`; and for the programs
   of the `.deb`, `.rpm` and Arch packages, on each processor, `upgrade` and `systems`. The greeter's job and the lab compile the two
   programs that they start.
 

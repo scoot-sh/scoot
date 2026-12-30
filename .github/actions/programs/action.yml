@@ -19,6 +19,9 @@ inputs:
   beside:
     description: What this job builds later, one on each line. What of it hangs on no program is built meanwhile
     default: ''
+  take:
+    description: false for a job that only helps
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -47,6 +50,7 @@ runs:
         overwrite: true
         if-no-files-found: error
     - name: Take the rest
+      if: ${{ inputs.take != 'false' }}
       shell: bash
       env:
         ME: ${{ inputs.me }}

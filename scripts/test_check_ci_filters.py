@@ -355,7 +355,7 @@ class JobsFromCiYmlTest(unittest.TestCase):
 
     def test_a_job_gated_on_either_of_two_outputs_passes_when_one_is_set(self):
         gate = "${{ !cancelled() && needs.changes.outputs.nix-flake != 'false' }}"
-        self.assertEqual(CI_YML.count(gate), 1)
+        self.assertIn(gate, cf.job_if(jobs()["nix-check"]))
         either = ("${{ !cancelled() && (needs.changes.outputs.promo != 'false' || "
                   "needs.changes.outputs.nix-flake != 'false') }}")
         self.assertEqual(new_errors(CI_YML.replace(gate, either)), [])
@@ -1277,14 +1277,14 @@ class BloodJobsTest(unittest.TestCase):
     def test_the_jobs_that_swap_programs_know_each_other(self):
         """A name that no job has, or an order that differs, and every job compiles all of it."""
         named = {}
-        for job in ("nix-check", "blood-packages", "blood-distro"):
+        for job in ("nix-check", "nix-show", "blood-packages", "blood-distro"):
             body = jobs()[job]
             self.assertIn("    permissions:\n      contents: read\n      actions: read\n", body)
             step = next(s for s in re.split(r"(?m)^      - ", body) if "./.github/actions/programs" in s)
             me = re.search(r"(?m)^          me: (.*)$", step).group(1)
             self.assertEqual(me, re.search(r"(?m)^    name: (.*)$", body).group(1))
             peers = re.search(r"(?m)^          peers: \|\n((?:            .*\n)+)", step).group(1)
-            parts = [("x86-64", "")] if job == "nix-check" else [
+            parts = [("x86-64", "")] if job.startswith("nix-") else [
                 (a, p) for a, ps in ({"x86-64": ("packages", "machines"), "arm64": ("packages", "clients")} if job == "blood-packages"
                                      else {a: ("upgrade", "systems") for a in ("x86-64", "arm64")}).items() for p in ps]
             for arch, part in parts:
@@ -1294,7 +1294,7 @@ class BloodJobsTest(unittest.TestCase):
                     self.assertNotIn("${{", text)
                     return text
                 named[fill(me)] = [x.strip() for x in fill(peers).splitlines() if x.strip()]
-        self.assertEqual(len(named), 9)
+        self.assertEqual(len(named), 10)
         for me, peers in named.items():
             with self.subTest(job=me):
                 self.assertIn(me, peers)

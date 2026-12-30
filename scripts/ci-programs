@@ -29,9 +29,10 @@ import time
 import zipfile
 from pathlib import Path
 
-# How long each takes alone, in seconds, as seen on four cores; one that is not here counts as 20.
+# How much work each is: the seconds it takes alone on four cores, and more for scoot, which keeps them busier.
+# One that is not here counts as 20.
 TAKES = {
-    "scoot": 65, "scootbar": 32, "scootlaunch": 34, "scootnotify": 28, "scootgreet": 27, "scootbg": 24,
+    "scoot": 80, "scootbar": 32, "scootlaunch": 34, "scootnotify": 28, "scootgreet": 27, "scootbg": 24,
     "scootlock": 23, "scoot-look": 12, "scoot-globalshortcuts-portal": 13, "scootlock-check": 6,
 }
 # A peer that has not brought its share this long after ours was ready is not waited for.
@@ -129,8 +130,9 @@ def jobs():
 
 
 def taking_part(me, peers, seen):
-    """The peers that are in this run and not skipped. This job always is."""
-    return [p for p in peers if p == me or (p in seen and seen[p][1] != "skipped")]
+    """The peers that are in this run and have a runner. This job always has. They start within seconds of each
+    other, and this is asked half a minute later, so who still waits then waits for another job's runner."""
+    return [p for p in peers if p == me or (p in seen and seen[p][0] != "queued" and seen[p][1] != "skipped")]
 
 
 def artifact(name):
@@ -154,7 +156,7 @@ def beside(targets, wanted):
     for t in targets:
         if t.endswith(".*"):
             each = json.loads(run([*NIX, "eval", "--json", t[:-2], "--apply", "builtins.mapAttrs (_: d: d.drvPath)"]))
-            installables += sorted(each.values())
+            installables += [f"{d}^*" for d in sorted(each.values())]
         else:
             installables.append(t)
     built, fetched = lacking(installables)
@@ -252,7 +254,9 @@ def take():
         while Path(f"/proc/{pid}").exists() and "Z" not in Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0]:
             time.sleep(0.5)
         say(f"beside it, until {time.monotonic() - began:.0f} s:")
-        say((out / "beside.log").read_text())
+        # Without Nix's long lists of paths.
+        said = (out / "beside.log").read_text().splitlines()
+        say("\n".join(x for x in said if not re.match(r"  /nix/store/|copying path |waiting for lock |building '", x)))
 
 
 def main():

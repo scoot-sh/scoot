@@ -69,16 +69,19 @@ class DealTest(unittest.TestCase):
             self.assertEqual(ci.deal(reversed(list(ci.TAKES)), peers), hands)
 
     def test_nobody_has_much_more_than_the_others(self):
-        for n in (2, 3):
-            loads = [sum(ci.TAKES[x] for x in h) for h in ci.deal(ci.TAKES, list("abc"[:n])).values()]
+        for n in (2, 3, 4):
+            loads = [sum(ci.TAKES[x] for x in h) for h in ci.deal(ci.TAKES, list("abcd"[:n])).values()]
             self.assertLess(max(loads) - min(loads), 25, loads)
 
     def test_one_that_nobody_weighed_is_dealt_too(self):
         self.assertEqual(ci.deal(["scootnew"], ["a", "b"]), {"a": ["scootnew"], "b": []})
 
     def test_who_is_skipped_or_not_in_this_run_takes_no_part(self):
-        seen = {"a": ("in_progress", None), "b": ("completed", "skipped"), "c": ("queued", None), "other": ("queued", None)}
-        self.assertEqual(ci.taking_part("a", list("abcd"), seen), ["a", "c"])
+        seen = {"a": ("in_progress", None), "b": ("completed", "skipped"), "c": ("completed", "failure"),
+                "e": ("queued", None), "other": ("in_progress", None)}
+        self.assertEqual(ci.taking_part("a", list("abcde"), seen), ["a", "c"])
+        # What GitHub does not know yet of this job itself is no matter.
+        self.assertEqual(ci.taking_part("e", list("abcde"), seen), ["a", "c", "e"])
         # GitHub said nothing: this job does all of it.
         self.assertEqual(ci.taking_part("c", list("abc"), {}), ["c"])
 
@@ -103,6 +106,15 @@ class GraphTest(unittest.TestCase):
                 self.assertEqual(ci.lacking(["x"]), want)
         with mock.patch.object(ci.subprocess, "run", side_effect=AssertionError("nothing to ask")):
             self.assertEqual(ci.lacking([]), (set(), set()))
+
+    def test_all_below_a_name_is_built_ahead(self):
+        drvs, asked = {"a": path("a.drv"), "b": path("b.drv")}, []
+        with mock.patch.object(ci, "run", return_value=json.dumps(drvs)), mock.patch.object(
+                ci, "lacking", lambda i: (asked.extend(i), (set(), set()))[1]), mock.patch.object(
+                ci, "derivations", return_value={}), redirect_stdout(io.StringIO()):
+            ci.beside([".#checks.*", ".#vm"], set())
+        # A derivation's bare path would only be fetched, not built.
+        self.assertEqual(asked, [path("a.drv^*"), path("b.drv^*"), ".#vm"])
 
     def test_both_shapes_of_nix_s_answer_are_read(self):
         old = {path("x.drv"): {"inputDrvs": {path("y.drv"): {}}, "outputs": {"out": {"path": path("x")}}}}
@@ -239,8 +251,8 @@ class TakeTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         (self.tmp / "beside.pid").write_text(str(child.pid))
-        (self.tmp / "beside.log").write_text("two kernels\n")
-        self.assertIn("two kernels", self.take()[0])
+        (self.tmp / "beside.log").write_text(f"two kernels\n  {path('x.drv')}\nerror: no\n")
+        self.assertRegex(self.take()[0], "two kernels\nerror: no\n$")
 
 
 class ShareTest(unittest.TestCase):
@@ -276,7 +288,7 @@ class ShareTest(unittest.TestCase):
             return json.loads(Path(tmp, "o/hands.json").read_text()), built, said.read_text() if said.exists() else ""
 
     def test_it_compiles_its_share_and_names_the_rest(self):
-        hands, built, said = self.share(("scoot", "scootbar", "scootbg"), {"a": ("in_progress", None), "b": ("queued", None)})
+        hands, built, said = self.share(("scoot", "scootbar", "scootbg"), {"a": ("in_progress", None), "b": ("in_progress", None)})
         self.assertEqual(built, [path("scoot-compiled-1.0.drv^*")])
         self.assertEqual(hands, {"a": [path("scoot-compiled-1.0")], "b": [path("scootbar-compiled-1.0"), path("scootbg-compiled-1.0")]})
         self.assertEqual(said, "number=0\n")
@@ -286,7 +298,7 @@ class ShareTest(unittest.TestCase):
         self.assertEqual((len(built), list(hands), said), (2, ["a"], ""))
 
     def test_what_a_cache_has_is_not_compiled(self):
-        hands, built, said = self.share((), {"a": ("in_progress", None), "b": ("queued", None)})
+        hands, built, said = self.share((), {"a": ("in_progress", None), "b": ("in_progress", None)})
         self.assertEqual((sum(hands.values(), []), built, said), ([], [], ""))
 
 
