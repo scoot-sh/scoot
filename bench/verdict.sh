@@ -59,7 +59,7 @@ seen() {
 }
 
 # alike FOLDER PICTURES [BUT]: compares what the three runs left there, as rust-NAME, again-NAME and
-# blood-NAME (or rust.NAME), or as NAME in rust/, again/ and src/. Rust's second run says what a difference is
+# blood-NAME (or rust.NAME), or as NAME in rust/, again/ and blood/. Rust's second run says what a difference is
 # worth. PICTURES: how many there are at least, or nothing was seen. BUT: names (a pattern of
 # grep -E) that are shown and do not count. DIFF: how many lines of each difference. CUT: what sed
 # takes out of texts first, such as numbers of processes. NEAR: by how many levels of 255 a pixel may differ; FEW: how many whole pixels all

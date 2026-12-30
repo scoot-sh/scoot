@@ -200,7 +200,8 @@ verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storm
 apart red-test.sh: it is this
 apart bloodtest-plants.py: with --blind it plants nothing, and then it says of every bug that it was passed over
 apart plants: plants-test.sh runs it on programs that are wrong
-apart names.py: it looks at names in the sources
+apart names.py: it looks at names in the sources; names-test.sh shows what it refuses
+verdict names-test.sh: NAMES=$IT/names.py bash names-test.sh
 apart mac-symbols.py: it compiles the sources and runs no program
 apart package/distro.sh: package/package-plants.py and package/distro-plants.py plant bugs for it
 apart package/distro-tests.sh: the tests are the programs, and plants breaks those

@@ -1,6 +1,6 @@
 # scootlock: the lock
 
-How a lock begins and ends: `../ARCHITECTURE.md`. `core` is the rules without I/O: what may be typed, asked, shown, and when it opens.
+How a lock begins and ends: `../../docs/ARCHITECTURE.md`. `core` is the rules without I/O: what may be typed, asked, shown, and when it opens.
 `checker` is this side of the talk with `scootlock-check`, which must lie beside `scootlock`: it asks PAM (`../scootpam`) and runs in a process
 of its own, so that a PAM module that crashes costs one try and not the locker.
 

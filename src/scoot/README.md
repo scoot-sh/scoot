@@ -1,6 +1,6 @@
 # scoot: the compositor
 
-How it hangs together, and the life of a frame, a key and a lock: `../ARCHITECTURE.md`. What each file does is in its
+How it hangs together, and the life of a frame, a key and a lock: `../../docs/ARCHITECTURE.md`. What each file does is in its
 first lines. This page is a map of them and what no single file says.
 
     blood build scoot.main --release -o /tmp/scoot
@@ -8,7 +8,7 @@ first lines. This page is a map of them and what no single file says.
     /tmp/scoot --nested -- foot                   # a window in another compositor
     /tmp/scoot --headless --renderer gpu          # GL in place of the CPU, to the same pixels
 
-`--tty` takes the machine's screen: first read `../HARDWARE.md`.
+`--tty` takes the machine's screen: first read `../../docs/HARDWARE.md`.
 
 | About | Files |
 |---|---|

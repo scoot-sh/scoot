@@ -191,6 +191,24 @@ class RepoRules(unittest.TestCase):
         self.repo.write("src/scootbg/fixtures/pr317-row-fit", "x")
         self.assert_fails("pr317-row-fit")
 
+    def test_a_page_or_a_file_at_the_root_named_after_a_pr_fails(self):
+        for path in ("docs/PR-317.md", "docs/scootbg/pr317.md"):
+            with self.subTest(path=path):
+                self.repo.write(path, "x\n")
+                self.assert_fails(f"{path}: name it for what it holds")
+
+    def test_a_file_in_the_folder_of_before_the_move_fails(self):
+        for path in ("blood/newpkg/package.blood", "blood/bench/new.sh", "blood/NEW.md", "blood/workspace.blood"):
+            with self.subTest(path=path):
+                self.repo.write(path, "x\n")
+                self.assert_fails(f"{path}: blood/ is gone")
+        self.assert_fails("a package goes to src/, blood/bench/ is bench/, blood/*.md is docs/")
+
+    def test_a_name_that_only_begins_like_that_folder_passes(self):
+        self.repo.write("bloodtest.rules", "x\n")
+        self.repo.write("scripts/blood/a", "x\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
     def test_a_bench_run_named_after_a_pr_fails(self):
         self.repo.write("dev/benches/scootbar/m4-asahi-clock-pr367/table.md", "| row |\n")
         self.assert_fails("m4-asahi-clock-pr367")
@@ -653,7 +671,8 @@ class BareIssueKeys(Case):
     """Code cites an issue by its Linear URL, never by a bare key."""
 
     def test_a_bare_issue_key_in_code_fails(self):
-        for path in ("src/scootnotify/markup_tests.blood", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix"):
+        for path in ("src/scootnotify/markup_tests.blood", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix",
+                     "bench/plants", "docs/PORT.md", "docs/scootbg/README.md", "workspace.blood", "package.lock"):
             with self.subTest(path=path):
                 self.repo.write(path, f"// {ISSUE_KEY}: CR, VT and FF end a line.\n")
                 self.assert_fails(f"{path}:1", "Linear URL")

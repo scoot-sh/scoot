@@ -2,7 +2,10 @@
 """Fail on a break of one of the repository's mechanical rules.
 
 - "color", never the British spelling, anywhere but lockfiles.
-- No file or function in src/ named after an issue or PR number.
+- No file or function in src/ named after an issue or PR number, and no file
+  in the other folders of NAMED_PATH_SCOPE, docs/ among them.
+- No file is in blood/, where the code was until December 2026: a branch from
+  before then would put it where nothing builds or tests it.
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
 - Every job in ci.yml is in `ci-ok`'s `needs`, but those that only inform
@@ -32,8 +35,9 @@
   under dev/ are exempt.
 - scoot is a "compositor", never a "window manager": not in README.md,
   docs/cli-help.md or a program's help text.
-- Code (src/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
-  Linear URL, never a bare key. `PR #NNN` history only warns.
+- Code (src/, bench/, lab/src, lab/tests, scripts/, nix/, workspace.blood,
+  package.lock) and docs/ cite an issue by its Linear URL, never a bare key.
+  `PR #NNN` history only warns.
 - src/scoot-core stays platform-independent: no package but scoot-common, no
   C functions, and no std.os, std.ffi or std.sys outside its tests and
   replay.blood, the program that plays recorded events to it.
@@ -81,7 +85,7 @@ ISSUE_NUMBER = r"(?:yac|issue|pr)[-_]?\d+"
 ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGNORECASE)
 BLOOD_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
 ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
-NAMED_PATH_SCOPE = ("src/", "bench/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
+NAMED_PATH_SCOPE = ("src/", "bench/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/", "docs/", "workspace.blood", "package.lock")
 
 # A NOTICE paragraph that names the Unsplash License, and the paths it names
 # in the packages that declare only MIT and free art licences.
@@ -166,7 +170,7 @@ HELP_SOURCE = re.compile(r"^src/[^/]+/help(?!_tests)\w*\.blood$")
 # A bare issue key in code; a Linear URL carries its own.
 BARE_ISSUE_KEY = re.compile(r"\bYAC-\d+")
 LINEAR_URL = re.compile(r"linear\.app/\S*")
-ISSUE_KEY_SCOPE = ("src/", "bench/", "lab/src/", "lab/tests/", "scripts/", "nix/")
+ISSUE_KEY_SCOPE = ("src/", "bench/", "lab/src/", "lab/tests/", "scripts/", "nix/", "docs/", "workspace.blood", "package.lock")
 PR_HISTORY = re.compile(r"\bPR #\d+")
 
 # scoot-core stays platform-independent (CLAUDE.md): events and actions in,
@@ -274,6 +278,15 @@ def check_issue_names(root, paths):
                         f"{path}:{n}: `{match.group(1)}` is named after an issue "
                         "or PR number; name it for what it does"
                     )
+
+
+def check_old_folder(paths):
+    for path in paths:
+        if path.startswith("blood/"):
+            yield (
+                f"{path}: blood/ is gone, and nothing builds or tests what is in it: a package goes to src/, "
+                "blood/bench/ is bench/, blood/*.md is docs/, and workspace.blood and package.lock are at the root"
+            )
 
 
 def check_nixpkgs_pin(root):
@@ -755,6 +768,7 @@ def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
     yield from check_issue_names(root, paths)
+    yield from check_old_folder(paths)
     yield from check_nixpkgs_pin(root)
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
