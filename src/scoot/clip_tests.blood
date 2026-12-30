@@ -276,6 +276,18 @@ test "something is dragged from one window and dropped on the other" {
     assert d.w.clients[0].failed
 }
 
+test "an offer counts that comes from a device which the application has just let go of" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let (other, _) = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    assert d.go() == ""
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    d.w.settle()
+    scoot.ask.wl_data_device_release(mut d.guests[0].out, other)
+    assert d.go() == "" && d.guests[0].times(other, 0) == 1 && d.guests[0].ids(.WlDataOffer).len() == 1
+}
+
 test "an application may yet hear of an offer that it has just let go of" {
     let d = desk()
     let (device, source) = d.gives(1, ["text/plain"])
