@@ -58,6 +58,7 @@ jobs:
       soak: ${{ steps.look.outputs.soak }}
       storms: ${{ steps.look.outputs.storms }}
       machine: ${{ steps.look.outputs.machine }}
+      asleep: ${{ steps.look.outputs.asleep }}
     steps:
       - uses: actions/checkout@v7
       # Every job below runs unless this says "false": a doubt runs everything.
@@ -384,6 +385,22 @@ jobs:
               export FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf"
               bench/card/standin/make.sh "$STANDIN_SO"
               python3 bench/card/seat.py "$MSG" --all'
+
+  # Eight minutes, five of them asleep: too long for a pull request. On x86-64, which has KVM.
+  asleep:
+    name: A login on NixOS that the machine sleeps in
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.asleep != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+      - name: The machine sleeps for five minutes in the middle of a password
+        run: nix build -L --no-link .#legacyPackages.x86_64-linux.scootgreet-vm.asleep
 
   distro:
     name: deb, rpm, arch on every system (${{ matrix.arch }})

@@ -16,7 +16,7 @@ the one required check.
 | `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
 | `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check` |
 | `nix-show` | the same | `nix flake show --all-systems` |
-| `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in six NixOS machines, in three tests beside each other |
+| `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in seven NixOS machines, in four tests beside each other |
 | `lab`, `lab-gl`, `docs-site`, `session-and-promo` | their folders and what they read outside them | their tests and builds |
 | `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
 

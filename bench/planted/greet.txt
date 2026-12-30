@@ -670,3 +670,40 @@ std.num.min(asleep - g.asleep, 0).unsigned_abs() * 0
             .Strange => { t.state = .Started; .Started }
             .Ask | .Tell => t.cancel(.Fail(.AskedLate))
 >>>>
+
+<<<< scoot-greet/greeter.blood  # one sleep counts again each time the clock is set
+        g.asleep = asleep
+        g.recard()
+====
+        g.recard()
+>>>>
+
+<<<< scoot-greet/flow.blood  # a sleep of less than five minutes counts for nothing
+if away >= WORD_ENDS { .None } else { .Some(at.saturating_sub(away)) }
+====
+if away >= WORD_ENDS { .None } else { .Some(at) }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # Escape in an open list ends the line that says to start over
+    if !held && g.controls.open == .Nothing {
+        // The card says
+====
+    if !held && key == .Escape { g.flow.breaks_off() }
+    if !held && g.controls.open == .Nothing {
+        // The card says
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a held Escape ends the line that says to start over
+    if !held && g.controls.open == .Nothing {
+        // The card says
+====
+    if held && key == .Escape { g.flow.breaks_off() }
+    if !held && g.controls.open == .Nothing {
+        // The card says
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # Enter on the row starts over while greetd is silent
+pub fn Flow.wants_anew(f: Flow, now: u64) -> bool { f.cut && f.is_open() && !f.is_quiet(now) }
+====
+pub fn Flow.wants_anew(f: Flow, now: u64) -> bool { f.cut && f.is_open() }
+>>>>

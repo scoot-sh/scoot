@@ -962,9 +962,9 @@ jobs:
 
   # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
   # `greeter.enable`. Boots
-  # `legacyPackages.x86_64-linux.scootgreet-vm`: six NixOS VMs on the
+  # `legacyPackages.x86_64-linux.scootgreet-vm`: seven NixOS VMs on the
   # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix),
-  # in three tests that Nix runs beside each other. Of the programs it builds
+  # in four tests that Nix runs beside each other. Of the programs it builds
   # only the login screen and scoot-look, not the whole package.
   # The module's evaluations and the greeter's scripts against stand-ins
   # (`checks.x86_64-linux.scootgreet-modules`) are nix-check's, inside

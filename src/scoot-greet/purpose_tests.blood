@@ -498,6 +498,23 @@ test "a word that was taken back, or left in the evening, costs nobody the next 
         t.f.slept(away, t.now)
         assert t.told() == START_OVER && t.f.mask().chars == 0
     }
+    // But the short sleep counts: it and the time awake are long enough together.
+    for (away, awake, over) in [(200_000u64, 150_000u64, true), (200_000, 50_000, false), (0, 150_000, false)] {
+        let t = Typist.new(0)
+        // It has been up for longer than it slept.
+        t.now += 1_000_000
+        for act in ["y", "p"] { t.does(act) }
+        t.types(1)
+        t.waits(FORGET)
+        t.f.slept(away, t.now)
+        // The line stands there until a key comes.
+        assert t.told() == START_OVER || away == 0
+        t.now += awake
+        t.f.tick(t.now)
+        t.letter = ""
+        t.f.key(0, false, "A", t.now)
+        assert (t.f.mask().chars == 1) == over
+    }
 }
 
 test "a long wait takes away what was typed ahead, and the rest of it goes nowhere" {
