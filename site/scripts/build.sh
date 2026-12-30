@@ -18,7 +18,7 @@ if [ "${1:-}" != --check ]; then exit 0; fi
 failed=
 for gate in check-audit check-llms check-md-links test-check-md-links \
     check-assets test-check-assets test-snippets test-snippet-names \
-    check-nix test-tour-hero test-search; do
+    check-nix test-tour-hero test-search test-polish; do
     node "scripts/$gate.mjs" || failed="$failed $gate"
 done
 if [ -n "$failed" ]; then

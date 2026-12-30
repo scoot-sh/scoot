@@ -262,6 +262,61 @@ p.callout-title,
 .docs-nav-mobile > summary {
   border-radius: var(--scoot-radius-control);
 }
+/* The header stays on screen, and beside a page so do the sidebar and the list of
+ * its headings, each scrolling on its own when it is longer than the screen. */
+:root {
+  --header: 3.5625rem;
+  scroll-padding-top: calc(var(--header) + 1rem);
+}
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+}
+@media (min-width: 56rem) {
+  .docs-sidebar {
+    position: sticky;
+    top: var(--header);
+    max-height: calc(100vh - var(--header));
+    padding-block: 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+@media (min-width: 70rem) {
+  .doc-grid > .doc > .toc-box,
+  .doc-grid > .doc > .toc-box:not(.toc-long) {
+    position: sticky;
+    top: calc(var(--header) + 1rem);
+    max-height: calc(100vh - var(--header) - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+/* A heading's link to itself, for sharing: shown on hover and focus. */
+.heading-link {
+  margin-inline-start: 0.4em;
+  color: var(--site-color-gray-3);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+}
+.heading-link::before {
+  content: '#' / '';
+}
+:is(h2, h3, h4, h5, h6):hover > .heading-link,
+.heading-link:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .heading-link {
+    opacity: 1;
+  }
+}
+
 /* Tabs (partials/tabs-script.html). Without a script each choice is a row. */
 .tab-list {
   display: flex;

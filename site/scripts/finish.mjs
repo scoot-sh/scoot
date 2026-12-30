@@ -10,12 +10,15 @@
 //   - a search that forgives typos (scripts/search-typos.js);
 //   - each picture's size and lazy loading, so the text under it does not
 //     jump when it arrives;
+//   - color in Nix and INI code, a link on each heading, typographic quotes
+//     (scripts/polish.mjs);
 //   - `<wbr>` and card labels in the HTML (scripts/wbr-code.mjs).
 //
 // Run it once per build: scripts/build.sh does.
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addTypos } from './patch-search.mjs';
+import { highlight, linkHeadings, typeset } from './polish.mjs';
 import { insertCardLabels, insertWbr } from './wbr-code.mjs';
 
 const dist = join(new URL('..', import.meta.url).pathname, 'dist');
@@ -91,6 +94,8 @@ for (const file of readdirSync(sets)) {
   edit(join(sets, file), forAgents);
   renameSync(join(sets, file), join(sets, `${setName(slug)}.txt`));
 }
+// The home page stands first in the sidebar's first group, so in its set too.
+edit(join(sets, 'start.txt'), (text) => `${text.trimEnd()}\n\n${readFileSync(join(dist, 'index.md'), 'utf8')}`);
 edit(join(dist, 'llms-full.txt'), forAgents);
 for (const file of ['llms.txt', 'llms-full.txt']) {
   edit(join(dist, file), (text) =>
@@ -109,9 +114,11 @@ const sizeOf = (bytes) => {
   if (kind === 'VP8X') return [bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1];
   throw new Error('neither PNG nor WebP');
 };
+const counts = { images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
 const sizeImages = (html, file) =>
   html.replace(/<img src="([^"]+)"(?![^>]* width=)([^>]*?)( loading="lazy" decoding="async")? ?\/?>/g, (_, src, rest) => {
     const path = src.startsWith('/') ? join(dist, src) : join(file, '..', src);
+    counts.images++;
     const [width, height] = sizeOf(readFileSync(path));
     return `<img src="${src}"${rest} width="${width}" height="${height}" loading="lazy" decoding="async">`;
   });
@@ -122,15 +129,19 @@ edit(join(dist, 'search/index.html'), addTypos);
 const assets = join(dist, '_assets');
 edit(join(assets, readdirSync(assets).find((name) => /^search\.\w+\.js$/.test(name))), addTypos);
 
-let spans = 0;
-let tables = 0;
+const step = (name, { html, count }) => {
+  counts[name] += count;
+  return html;
+};
 for (const file of walk(dist).filter((path) => path.endsWith('.html'))) {
-  edit(file, (html) => {
-    const broken = insertWbr(sizeImages(html, file));
-    const labelled = insertCardLabels(broken.html);
-    spans += broken.count;
-    tables += labelled.count;
-    return labelled.html;
+  edit(file, (page) => {
+    let html = sizeImages(page, file);
+    html = step('code', highlight(html));
+    html = step('headings', linkHeadings(html));
+    html = step('spans', insertWbr(typeset(html)));
+    return step('tables', insertCardLabels(html));
   });
 }
-console.log(`finish: ${known.size} pages as Markdown, <wbr> in ${spans} code spans, ${tables} card tables`);
+// A step that finds nothing no longer fits the HTML that redpen writes.
+for (const [name, count] of Object.entries(counts)) if (count === 0) throw new Error(`finish: no ${name} found in dist/`);
+console.log(`finish: ${known.size} pages as Markdown; ${Object.entries(counts).map(([name, count]) => `${count} ${name}`).join(', ')}`);

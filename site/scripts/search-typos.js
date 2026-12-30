@@ -51,7 +51,9 @@ function nearest(typed, words) {
     const [whole, start] = edits(typed, word);
     if (start > allowed) continue;
     // A whole word first, then the fewest edits, then the word that says most.
-    const now = [whole <= allowed ? whole : allowed + start, -weight];
+    // People lose a letter more often than they add one.
+    const lost = word.length > typed.length ? 0 : word.length === typed.length ? 0.25 : 0.5;
+    const now = [whole <= allowed ? whole + lost : allowed + start + 0.5, -weight];
     if (now[0] < rank[0] || (now[0] === rank[0] && now[1] < rank[1])) [best, rank] = [word, now];
   }
   return best;
