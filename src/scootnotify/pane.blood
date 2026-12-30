@@ -364,9 +364,11 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
         }
         s.pane.view.glide.turn(move old, next.rows, cleared, now)
         let high = s.pane.view.drawer.panel.height
-        if s.pane.view.glide.active() && next.height < high {
-            s.pane.hold = high
-            fit.least = high
+        // With nothing left to move, no last picture would let go of the height.
+        let least = if !s.pane.view.glide.active() { 0 } else if next.height < high { high } else { s.pane.hold }
+        s.pane.hold = least
+        if least != fit.least {
+            fit.least = least
             next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, s.pane.view.drawer.fresh, status, hours, fit, mut s.brush.text, wall)
         }
     }
