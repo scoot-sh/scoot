@@ -6,7 +6,10 @@ description: List, read, file, edit, claim and close scoot backlog issues in Lin
 # Working the backlog
 
 The backlog lives in Linear, team **YAC**. Every scoot issue has the App label
-`scoot` and one **Component** label: `compositor`, `scootbar` or `scootbg`.
+`scoot`. The **Component** group has three labels, `compositor`, `scootbar` and
+`scootbg`; use one when it fits. The other programs (`scootgreet`, `scootlock`,
+`scootnotify`, `scootctl` and so on) have none: start the title with the
+program's name, such as `scootgreet: …`.
 Active work sits in a project named `scoot: …`; everything else waits in the
 **Backlog** status with no project. Plans, specs, the roadmap,
 milestone write-ups, research and spike records are Linear docs under the
@@ -20,7 +23,8 @@ backlog state in the repo.
 
 - Everything open: `list_issues` with team `YAC`, label `scoot`, and the open
   statuses (Backlog, Todo, In Progress, In Review).
-- One component: add the label `scootbar`, `scootbg` or `compositor`.
+- One program: search the titles for its name. A Component label alone misses
+  issues, because many have none.
 - What to pick up: status Todo in a `scoot:` project, unassigned, and not
   blocked (no open "blocked by" relation).
 - What is blocked: issues with an open "blocked by" relation. Real-world
@@ -45,8 +49,8 @@ the PR body.
 
 ## File
 
-`save_issue` with team `YAC`, labels `scoot` and the right Component, a
-priority, and the project if the work belongs to one (otherwise status
+`save_issue` with team `YAC`, label `scoot`, a Component label if
+one fits, a priority, and the project if the work belongs to one (otherwise status
 Backlog). The description says what is wrong with evidence, what to do and
 what is out of scope. Check the claims against the code before writing them;
 entries here have been wrong before. Search with `list_issues` first so you
