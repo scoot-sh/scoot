@@ -252,7 +252,7 @@ priv fn Rig.usual(r: Rig) -> str {
     }
 }
 
-priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     if r.peer < 0 { return "no greetd" }
     let roll = t.pick(24)
     if roll == 0 || r.asked == "start_session" && t.pick(4) == 0 {
@@ -266,7 +266,14 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scoot
         if t.pick(3) == 0 {
             let some = [40u8, 0, 0, 0, '{', '"']
             let _ = scootkit.sys.Sys.send(r.peer, some, scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
-        } else { r.tell(["{}", DONE, "[", "{\"type\":\"auth_message\"}"][t.pick(4)]) }
+        } else {
+            let said = ["{}", DONE, "[", "{\"type\":\"auth_message\"}"][t.pick(4)]
+            // To a start that is on its way it makes sense, read by greetd or not.
+            let why = r.hear()
+            if r.c.wrong == "" { r.c.wrong = why }
+            if r.asked == "start_session" && said == DONE { r.yes = true }
+            r.tell(said)
+        }
         r.part()
         return "greetd makes no sense"
     }
@@ -915,7 +922,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 1_000_000_000])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 40_548, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)
