@@ -110,7 +110,7 @@ fn World.get_pane(mut w: World, c: u32, lock: u32, id: u32, s: u32, output: u64)
     let ours = w.guard.keeper == .Some(scoot.guard.Keeper { client: c, id: lock })
     let place = w.output_at(output)
     if ours && place is .Some(_) && w.panes.any({ p => p.output == output }) { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_DUPLICATE_OUTPUT, "the output has a surface"); return }
-    if has_buffer(w.clients[c].surfaces[s]) || w.pane_of(c, s) is .Some(_) { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_ALREADY_CONSTRUCTED, "the surface is in use"); return }
+    if w.has_content(c, s) || w.pane_of(c, s) is .Some(_) { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_ALREADY_CONSTRUCTED, "the surface is in use"); return }
     w.claim(c, id, .ExtSessionLockSurfaceV1, 1, s)
     w.clients[c].surfaces[s].role = .Lock
     // A lock that was refused, or an output that went, shows nothing.

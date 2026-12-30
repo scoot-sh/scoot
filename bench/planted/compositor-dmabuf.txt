@@ -164,9 +164,30 @@ if !w.clients[c].line[i].ready {
 >>>>
 
 <<<< scoot/sync.blood
-if w.clients[c].surfaces[s].shell != h.shell { w.drop_change(c, h.change) } else {
+let stale = w.clients[c].surfaces[s].shell != h.shell ||
 ====
-if false { w.drop_change(c, h.change) } else {
+let stale =
+>>>>
+
+# a picture from before a surface was a window's comes up in the window
+<<<< scoot/sync.blood
+ || h.shell == 0 && w.clients[c].surfaces[s].xdg != 0
+====
+
+>>>>
+
+# a surface becomes a window, a bar or a lock with a picture that waits for a GPU
+<<<< scoot/sync.blood
+    last != NONE || w.clients[c].surfaces[s].buffer != NONE ||
+====
+    w.clients[c].surfaces[s].buffer != NONE ||
+>>>>
+
+# a surface that took back the picture that waits is refused all the same
+<<<< scoot/sync.blood
+&& h.change.buffer is .Some(b) { last = b } }
+====
+&& h.change.buffer is .Some(b) && b != NONE { last = b } }
 >>>>
 
 <<<< scoot/sync.blood
