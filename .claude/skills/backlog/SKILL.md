@@ -23,8 +23,9 @@ backlog state in the repo.
 
 - Everything open: `list_issues` with team `YAC`, label `scoot`, and the open
   statuses (Backlog, Todo, In Progress, In Review).
-- One program: search the titles for its name. A Component label alone misses
-  issues, because many have none.
+- One program: for `compositor`, `scootbar` and `scootbg`, use the label and
+  search the titles too, because many issues have no Component. For any other
+  program, search the titles.
 - What to pick up: status Todo in a `scoot:` project, unassigned, and not
   blocked (no open "blocked by" relation).
 - What is blocked: issues with an open "blocked by" relation. Real-world
