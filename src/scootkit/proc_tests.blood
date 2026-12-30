@@ -299,7 +299,8 @@ test "when every place is taken, it is said by what" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let (l, by) = (Launcher.new(), "")
         for i in 0..MAX_RUNNING {
-            assert l.launch(["sleep", "20"], [], i * 1_000_000_000) == ""
+            // Longer than is waited below, or they would end by themselves.
+            assert l.launch(["sleep", "200"], [], i * 1_000_000_000) == ""
             by.push("${if i > 0 { "," } else { "" }} `sleep` pid ${l.running[i].child.pid} for 1m ${if i < 3 { "" } else { "0" }}${12 - i}s")
         }
         let said = l.launch(["/bin/last"], [], 72_000_000_000)

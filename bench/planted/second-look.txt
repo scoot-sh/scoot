@@ -40,16 +40,103 @@ last.generation.wrapping_add(1)
 last.generation + 1
 >>>>
 
-<<<< scootlock/checks.blood  # a comment that names pam_deny is taken for a rule
-{ l => l.split("#")[0].trim() }
+<<<< scootlock/rules.blood  # a comment that names a rule is taken for it
+l.split("#")[0].trim()
 ====
-{ l => l.trim() }
+l.trim()
 >>>>
 
-<<<< scootlock/checks.blood  # a file of PAM that has no rule is taken for one that lets somebody in
-return !rules.is_empty() && !rules
+<<<< scootlock/rules.blood  # a file of PAM that has no rule is taken for one that lets somebody in
+if w.refused || !w.hope {
 ====
-return !rules
+if w.refused || w.any && !w.hope {
+>>>>
+
+<<<< scootlock/rules.blood  # pam_warn is taken for a module that lets somebody in
+"pam_warn" => .Nothing, 
+====
+>>>>
+
+<<<< scootlock/rules.blood  # a rule that refuses everybody is passed over
+{ w.refused = true }
+====
+{}
+>>>>
+
+<<<< scootlock/rules.blood  # a rule that a good password jumps over refuses everybody
+ && must && !w.skips {
+====
+ && must {
+>>>>
+
+<<<< scootlock/rules.blood  # a module that never accepts counts as one that ends the walk
+w.skips || says == .Maybe
+====
+true
+>>>>
+
+<<<< scootlock/rules.blood  # only the rules for a password are read, not those for the account
+["auth", "account"] {
+        let w
+====
+["auth"] {
+        let w
+>>>>
+
+<<<< scootlock/rules.blood  # PAM's file for all others does not count once there is one of its own
+if !w.any { let _ = w.file(name, 0, false) }
+====
+if w.files == 0 { let _ = w.file(name, 0, false) }
+>>>>
+
+<<<< scootlock/rules.blood  # an include whose file is not there is passed over
+|| !w.file(t[2], deep + 1, true) {
+====
+|| !w.file(t[2], deep + 1, true) && false {
+>>>>
+
+<<<< scootlock/rules.blood  # the rules that all services share are not known, so the lock is called broken
+{ w.unknown() }
+        return
+====
+{}
+        return
+>>>>
+
+<<<< scootlock/rules.blood  # a line that goes on in the next is cut
+if !l.contains("#") && said.ends_with("\\") {
+====
+if false {
+>>>>
+
+<<<< scootlock/rules.blood  # a rule whose module may be missing is no rule
+if first.starts_with("-") { first[1..].clone() } else { first }
+====
+first
+>>>>
+
+<<<< scootlock/rules.blood  # a comment in another encoding makes a file unreadable
+if (try std.sys.Fs.read(path)).ok() is .Some(bytes) { return .Some(std.text.from_utf8_lossy(bytes)) }
+====
+if (try std.sys.Fs.read_text(path)).ok() is .Some(text) { return .Some(text) }
+>>>>
+
+<<<< scootlock/checks.blood  # a lock that nobody could open is called ready
+    if !kind.is_empty() { return refusal(pam, kind) }
+====
+>>>>
+
+<<<< scoot/logind.blood  # a locker gets what delays the machine's sleep, and holds it on
+                l.hold = fd
+====
+                l.hold = std.os.Libc.fcntl(fd, 0, 3) ?? -1
+                dbus.sys.close(fd)
+>>>>
+
+<<<< scootkit/proc.blood  # a command that is ended runs on
+pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 {
+====
+pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if false {
 >>>>
 
 <<<< scoot-portal/main.blood  # a program that says nothing keeps its place for ever

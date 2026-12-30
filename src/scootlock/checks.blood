@@ -24,7 +24,8 @@ fn words(why: str, silent: str) -> str {
 /// What would keep it from locking, or from opening again; or "".
 fn fault(checker: [str], pam: [str], ms: i32) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
     try { let _ = secret.person.Person.find()? } catch { secret.person.Nobody { why } => return why }
-    if !serves(pam) { return "PAM has no service `scootlock` (/etc/pam.d/scootlock; on NixOS security.pam.services.scootlock = {}), so no password would be accepted" }
+    let kind = scootlock.rules.refuses(pam, "scootlock")
+    if !kind.is_empty() { return refusal(pam, kind) }
     let judge = scootlock.checker.Checker.new(checker)
     let why = judge.start()
     if !why.is_empty() { return "cannot start the password checker: ${why}" }
@@ -40,16 +41,11 @@ fn silent(font: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.
     try { let _ = look.letters(font, mut reach)?; "" } catch { scootui.fonts.None { why } => why }
 }
 
-/// Whether PAM has something for us. What has no file of its own gets `other`,
-/// which most systems have refuse everybody.
-fn serves(folders: [str]) -> bool needs { std.sys.Fs } {
-    for f in folders { if std.sys.Fs.exists("${f}/scootlock") ?? false { return true } }
-    for f in folders {
-        let other = std.sys.Fs.read_text("${f}/other") ?? ""
-        if other.is_empty() { continue }
-        // What stands behind a '#' is no rule, and without a rule PAM refuses everybody.
-        let rules = other.lines().map({ l => l.split("#")[0].trim() }).filter({ l => l != "" })
-        return !rules.is_empty() && !rules.any({ l => l.contains("pam_deny") })
+/// Why PAM would accept no password: it has no `kind` of rule by which it could.
+fn refusal(folders: [str], kind: str) -> str needs { std.sys.Fs } {
+    let .Some(f) = folders.to_vec().find({ f => std.sys.Fs.exists("${f}/scootlock") ?? false }) else {
+        return "PAM has no service `scootlock` (/etc/pam.d/scootlock; on NixOS security.pam.services.scootlock = {}), so no password would be accepted"
     }
-    false
+    if (try std.sys.Fs.read("${f}/scootlock")).ok() is .None { return "${f}/scootlock cannot be read, so no password would be accepted" }
+    "the `${kind}` rules that ${f}/scootlock gives PAM let nobody in, so no password would be accepted"
 }

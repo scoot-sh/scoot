@@ -97,6 +97,9 @@ class Gate(unittest.TestCase):
         (self.lib / "old.nix").write_text("")
         (self.repo / "README.md").write_text("hi\n")
         git(self.repo.parent, "init", "-q", "-b", "main", str(self.repo))
+        # What git tidies up in the background is no work of the gate's.
+        git(self.repo, "config", "maintenance.auto", "false")
+        git(self.repo, "config", "gc.auto", "0")
         commit(self.repo, "chore: base")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         git(self.repo, "tag", "v0.1.0")

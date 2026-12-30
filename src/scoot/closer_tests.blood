@@ -9,13 +9,16 @@ fn lingering() -> Lingering needs { Sys, scootkit.proc.Grab, std.os.Libc, std.sy
     defer std.os.close_quiet(door)
     let fd = std.os.into_raw(std.os.tcp_connect(0x7f00_0001, std.sys.Net.local_port(door) catch { std.sys.IoError { .. } => 0 }, .None)?)
     let reader = std.os.into_raw(std.os.accept(door)?)
-    // SOL_SOCKET, SO_LINGER: on, for 30 s, which is more than any test here lets pass.
-    let _ = scootkit.proc.Grab.setsockopt(fd, 1, 13, [1u8, 0, 0, 0, 30, 0, 0, 0], 8)?
+    // SOL_SOCKET, SO_LINGER: on, for 100 s: longer than any test waits for anything (60 s), or a wait would end by itself.
+    let _ = scootkit.proc.Grab.setsockopt(fd, 1, 13, [1u8, 0, 0, 0, 100, 0, 0, 0], 8)?
     std.os.fcntl_nonblocking(fd, true)?
     let much = Vec.zeroed_u8(1 << 20)
     while (std.os.Libc.write(fd, much) ?? 0) > 0 {}
     Lingering { fd, reader }
 }
+
+/// What does not wait takes less than this, at least once in a few times on a busy machine.
+const SOON: u64 = 1_000_000_000
 
 fn pipe() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
     let ends: [u8; 8] = [0; 8]
@@ -72,15 +75,19 @@ test "what takes long to close is closed by few others, and what does not at onc
         c.take(disk)
         assert c.ends()
         let all: Vec<Lingering> = []
+        // A busy machine may stop us anywhere, but not each time.
+        let quickest = std.u64.MAX
         for i in 0u64..6 {
             let x = lingering()?
+            let since = std.perf.now_ns()
             c.take(x.fd)
+            quickest = std.num.min(quickest, std.perf.now_ns() - since)
             // The one before may just have been leaving.
             for _ in 0..60_000 { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
             assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4)
             all.push(x)
         }
-        assert std.perf.now_ns() - from < 20_000_000_000
+        assert quickest < SOON && std.perf.now_ns() - from < 60_000_000_000
         // Their readers go, and so does everything.
         for x in all { close(x.reader) }
         assert c.ends()
@@ -106,17 +113,23 @@ test "who hands over too much that does not close is one too many, until it is c
 
 test "at the end nobody waits for what does not close" {
     provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc } {
-        let c = Closer.new()
-        let x = lingering()?
-        c.take(x.fd)
-        let from = std.perf.now_ns()
-        c.leave()
-        assert std.perf.now_ns() - from < 20_000_000_000 && c.hands.len() == 1
-        // Its helper goes too, though the reader never reads.
-        let gone = false
-        for _ in 0..60_000 { if ended(c.hands[0], 1) != 0 { gone = true; break }; nap() }
-        assert gone
-        close(x.reader)
+        let quickest = std.u64.MAX
+        for _ in 0..5 {
+            let c = Closer.new()
+            let x = lingering()?
+            c.take(x.fd)
+            let from = std.perf.now_ns()
+            c.leave()
+            quickest = std.num.min(quickest, std.perf.now_ns() - from)
+            assert quickest < 20 * SOON && c.hands.len() == 1
+            // Its helper goes too, though the reader never reads.
+            let gone = false
+            for _ in 0..60_000 { if ended(c.hands[0], 1) != 0 { gone = true; break }; nap() }
+            assert gone
+            close(x.reader)
+            if quickest < SOON { break }
+        }
+        assert quickest < SOON
     }
 }
 

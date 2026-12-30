@@ -60,6 +60,11 @@ for s in "old 90" "new 30"; do
 done
 "$trim" 1 >"$dir/said"
 ok "the one that was not used for longest goes first" '[ ! -e "$where/tests/old" ] && [ -e "$where/tests/new" ]'
+# Two runs at once may each put a store of the same name aside: as one name, one moves its into the other's.
+rm -rf "$where/tests/new"; mkdir "$dir/bin"
+printf '#!/bin/sh\necho "$2" >>"%s/aside"\nexec "%s" "$@"\n' "$dir" "$(command -v mv)" >"$dir/bin/mv"; chmod +x "$dir/bin/mv"
+for _ in 1 2; do store "$where/tests/same" 90; PATH=$dir/bin:$PATH "$trim" 0 >"$dir/said"; done
+ok "each run puts aside what it deletes under a name of its own" '[ "$(grep -c "/same\.gone" "$dir/aside")" = 2 ] && [ "$(grep "/same\.gone" "$dir/aside" | sort -u | wc -l)" -eq 2 ]'
 got=0; "$trim" many 2>/dev/null || got=$?
 ok "a limit that is no number is refused" '[ $got = 2 ]'
 exit $bad
