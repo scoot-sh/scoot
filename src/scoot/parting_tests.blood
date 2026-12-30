@@ -100,6 +100,15 @@ test "news on the way does not excuse what comes after it" {
     assert titled(mut e, dock).starts_with("an event to nothing") && count_of(e.g, dock) == 2
 }
 
+test "who lets go of a handle twice is shown out, and not by what was on the way" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut e.w.clients[0].out, scoot.wire.To { id: dock, version: 3 }, b"x")
+    for _ in 0..2 { scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock) }
+    e.g.say(mut e.w)
+    assert e.w.clients[0].failed && e.g.hear(mut e.w) == "" && count_of(e.g, dock) == 1
+}
+
 test "a number that was never given, or is another's, is a mistake" {
     let (e, _) = in_hand()
     let dock = top_of(e.g, false)
