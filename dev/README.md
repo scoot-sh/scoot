@@ -57,6 +57,8 @@ Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
 bloodtest would have chosen (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
 every edit; `bloodtest.rules` says it for a few, and must name all that they read.
+It also says which data no test of Blood reads: a new kind of file outside `src/` that one does read has to be
+taken out of those rules, and added to `bench/beside.txt`.
 
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has

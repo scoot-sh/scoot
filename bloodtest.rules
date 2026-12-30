@@ -5,6 +5,16 @@ reads  lab/scripts/look-leaves.py           -> looks/** docs/examples/** addons/
 reads  scripts/scootbar-bench/bench.py      -> scripts/scootbar-bench/** scripts/scootbg-bench/** flake.nix flake.lock
 reads  src/scoot/name_tests.blood           -> nothing
 reads  src/scootctl/looks/said_tests.blood  -> src/scootctl/looks/said/**
+# These only say or write the names of files, or list folders that they made themselves: they open none here.
+reads  src/scoot/dress_tests.blood          -> nothing
+reads  src/scootctl/looks/links_tests.blood -> nothing
+reads  src/scootctl/looks/taking_tests.blood -> nothing
+reads  src/scoot-look/words.blood           -> nothing
+reads  src/scoot-look/words_tests.blood     -> nothing
+reads  src/scoot-look/files.blood           -> nothing
+reads  src/scootctl/looks/parcel.blood      -> nothing
+reads  src/scootctl/looks/making_tests.blood -> nothing
+reads  src/scootctl/looks/disk_tests.blood  -> nothing
 # Data that concerns only those on the right. "nothing": read by scripts, by the linker or by people.
 data   bench/**                             -> nothing
 data   src/order/**                         -> nothing
@@ -13,3 +23,16 @@ data   scripts/blood-*                      -> nothing
 data   src/scootpam/converse.c              -> src/scootpam/**
 data   src/scoot-protocols/xml/**           -> src/scoot-protocols/**
 data   src/scootctl/looks/said/**           -> src/scootctl/**
+# Beside src/ the tests of Blood read only what bench/beside.txt lists, so the rest is for the tests
+# of the lab and of scripts. Of resources/ that is default-bar.toml alone. Not here: what the shell
+# they run in is made from (flake.nix, vm/, most of nix/).
+data   {addons,dev,docs,site}/**            -> lab/** scripts/** packaging/**
+data   lab/{assets,scripts,src}/**          -> lab/** scripts/** packaging/**
+data   packaging/{arch,rpm,scootgreet}/**   -> lab/** scripts/** packaging/**
+data   resources/{scootgreet,systemd}/**    -> lab/** scripts/** packaging/**
+data   resources/scoot-*                    -> lab/** scripts/** packaging/**
+data   scripts/*/**                         -> lab/** scripts/** packaging/**
+data   nix/{modules,scootgreet-test-looks,test-look-packs,test-look-retired,test-looks}/** -> lab/** scripts/** packaging/**
+data   nix/{design-lab,docs-site,promo,redpen,tests}.nix -> lab/** scripts/** packaging/**
+data   formal/**/*.sh                       -> formal/** lab/** scripts/** packaging/**
+data   site/config-keys/**                  -> src/scootlock/**
