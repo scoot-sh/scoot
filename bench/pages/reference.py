@@ -154,7 +154,7 @@ def over(h, key, value):
 
 
 def starter(h, name):
-    shutil.copytree(f'{read.DOCS}/../../../../docs/examples/look-targets/{name}', f'{mine(h)}/{name}'); return rendered(h, lambda h: None, 'afterglow')
+    shutil.copytree(f'{read.DOCS}/../../../docs/examples/look-targets/{name}', f'{mine(h)}/{name}'); return rendered(h, lambda h: None, 'afterglow')
 
 
 def added(h, make):

@@ -130,10 +130,14 @@ def differs(a, b):
     off = [i for i in range(0, len(a)) if a[i] != b[i]]
     xs = [i // 3 % W for i in off]; ys = [i // 3 // W for i in off]
     return "%d values by up to %d in %d..%d x %d..%d" % (len(off), max(abs(a[i] - b[i]) for i in off), min(xs), max(xs), min(ys), max(ys))
-bad = {"again": [], "blood": []}; n = shots = 0; kinds = set(); W = int(SIZE[0]); SLOW = float(os.environ.get("SLOW", "3.2"))
+bad = {"again": [], "blood": []}; n = shots = 0; kinds = set(); display = None; W = int(SIZE[0]); SLOW = float(os.environ.get("SLOW", "3.2"))
 try:
-    while not os.path.exists(sock): time.sleep(.05)
-    time.sleep(.5); display = [f for f in os.listdir(top + "/run") if re.match(r"wayland-\d+$", f)][0]
+    # Either socket may be the first.
+    end = time.time() + 20
+    while not (display and os.path.exists(sock)):
+        if scoot.poll() is not None or time.time() > end: print("scoot shows no display, so nothing was compared. It ended with %s and said:\n%s" % (scoot.poll(), open(top + "/scoot.log", errors="replace").read()[-3000:])); sys.exit(75)
+        time.sleep(.05); display = next((f for f in os.listdir(top + "/run") if re.match(r"wayland-\d+$", f)), None)
+    time.sleep(.5)
     # A headless scoot has a state of its own for looks.
     base["SCOOT_LOOK_STATE"] = top + "/run/scoot-look-" + display; os.makedirs(base["SCOOT_LOOK_STATE"], exist_ok=True)
     for scale in SCALES:
@@ -161,6 +165,7 @@ try:
                     else: told.append("%s: %r not %r" % (k, x[k], a[k]))
                 if told: bad[who].append(c[0] + " at " + scale); print("%s %s at %s\n    %s" % (who, c[0], scale, "\n    ".join(t[:700] for t in told)), flush=True)
 finally:
-    mine(); scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
+    if display: mine()
+    scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases with %d pictures; Rust against itself differs in %d, Blood in %d" % (n, shots, len(bad["again"]), len(bad["blood"])))
 sys.exit(judge(n, bad["again"], bad["blood"], len(kinds) > 1))

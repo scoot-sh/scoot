@@ -440,7 +440,10 @@ class Gate(unittest.TestCase):
         pids.write_text("")
         gate = subprocess.Popen([sys.executable, str(GATE), "--quick", "--root", str(self.repo)],
                                 env=self.env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                # A background job or nohup has these tests ignore some, and
+                                # the gate leaves an ignored one ignored.
+                                preexec_fn=lambda: signal.signal(signum, signal.SIG_DFL))
         deadline = time.monotonic() + 30
         while len(pids.read_text().split()) < 4 and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -496,6 +499,25 @@ class Gate(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", code], env=self.env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 128 + signal.SIGTERM, result.stdout + result.stderr)
+
+    def test_a_signal_as_the_copy_of_the_index_comes_or_goes_leaves_none(self):
+        self.change("README.md")
+        for when, status in (("tempfile.mkdtemp", 128 + signal.SIGTERM), ("shutil.rmtree", 0)):
+            code = ("import os, runpy, shutil, signal, sys, tempfile\n"
+                    f"real, first = {when}, {when == 'tempfile.mkdtemp'}\n"
+                    "def now(*args, **more):\n"
+                    "    made = real(*args, **more) if first else None\n"
+                    "    os.kill(os.getpid(), signal.SIGTERM)\n"
+                    "    return made or real(*args, **more)\n"
+                    f"{when} = now\n"
+                    f"sys.argv[1:] = ['--quick', '--root', {str(self.repo)!r}]\n"
+                    f"runpy.run_path({str(GATE)!r}, run_name='__main__')\n")
+            with self.subTest(when):
+                scratch = self.scratch()
+                result = subprocess.run([sys.executable, "-c", code], env=self.env, stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertEqual(list(scratch.iterdir()), [])
 
     def test_a_changed_nix_file_goes_to_nix_fmt(self):
         self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")

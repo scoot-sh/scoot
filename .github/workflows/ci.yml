@@ -420,6 +420,8 @@ jobs:
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
                 # What blood-nightly.yml runs tonight: repo-rules tests it.
                 scripts/night-jobs | scripts/test_night_jobs.py) ;;
+                # The smoke test's own tests, with a stand-in for scoot: repo-rules too.
+                scripts/test_smoke_test.py) ;;
                 scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/parallel_tests.py | scripts/test_parallel_tests.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules, above),
@@ -652,6 +654,7 @@ jobs:
           python3 scripts/check-ci-filters.py
           python3 scripts/test_bloodtest_audit.py
           python3 scripts/test_night_jobs.py
+          python3 scripts/test_smoke_test.py
           python3 bench/plants-parts-test.py
       - name: Check the repository's rules
         if: ${{ !cancelled() }}

@@ -52,6 +52,15 @@ done; fi
 same=0 words=0 pixels=0 lenient=0 wrong=0
 # The standard leaves a decoder of JPEG some room in rounding, and none of the others.
 ROOM=5
+# near A B ROOM: says how two pictures differ; fails if it is by more than ROOM, or in size.
+near() {
+    perl -e 'local $/; my $room = pop @ARGV; my @d = map { open my $f, "<", $_; binmode $f; <$f> } @ARGV; my ($n, $m, $s) = (0, 0, 0);
+        for my $i (0 .. length($d[0]) - 1) { my $x = abs(ord(substr $d[0], $i, 1) - ord(substr $d[1], $i, 1)); next unless $x; $n++; $s += $x; $m = $x if $x > $m }
+        printf "%.2f%% of bytes, by %d at most, %.3f on average", 100 * $n / (length($d[0]) || 1), $m, $n ? $s / $n : 0; exit($m > $room || !length $d[0] || length $d[0] != length $d[1])' "$@"
+}
+# A damaged JPEG holds numbers that no encoder writes, and there Rust's decoder is not the measure: it
+# was up to 255 off where Blood's had each byte of libjpeg's. So one of the two has to be near.
+damaged_near() { near "$work/a" "$work/b" $((2 * ROOM)) > /dev/null || { magick "$1" -auto-orient -colorspace sRGB -depth 8 ppm:- > "$work/c" 2> /dev/null; near "$work/c" "$work/b" $ROOM > /dev/null; }; }
 for f in *; do
     timeout 20 "$rust" check-image "$f" >"$work/a" 2>"$work/ae"; ac=$?; timeout 20 "$blood" check-image "$f" >"$work/b" 2>"$work/be"; bc=$?
     if [ $bc -gt 1 ]; then wrong=$((wrong + 1)); echo "CRASH $f: status $bc $(head -c 300 "$work/be")"; fi
@@ -64,10 +73,10 @@ for f in *; do
         "$rust" sample-image --max $max "$f" >"$work/a"; "$blood" sample-image --max $max "$f" >"$work/b"
         cmp -s "$work/a" "$work/b" && continue
         [ $bad = 2 ] || bad=1
-        off=$(perl -e 'local $/; my @d = map { open my $f, "<", $_; binmode $f; <$f> } @ARGV; my ($n, $m, $s) = (0, 0, 0);
-            for my $i (0 .. length($d[0]) - 1) { my $x = abs(ord(substr $d[0], $i, 1) - ord(substr $d[1], $i, 1)); next unless $x; $n++; $s += $x; $m = $x if $x > $m }
-            printf "%.2f%% of bytes, by %d at most, %.3f on average", 100 * $n / length $d[0], $m, $n ? $s / $n : 0; exit($m > '$ROOM' || length $d[0] != length $d[1])' "$work/a" "$work/b") || bad=2
+        off=$(near "$work/a" "$work/b" $ROOM); far=$?
         [ $max = 1024 ] && echo "PIXELS $f: $off"
+        # The smaller ones are made of these same pixels.
+        case $far:$f in 0:*) ;; *-bad?.jpg) if [ $max = 1024 ] && damaged_near "$f"; then break; else bad=2; fi ;; *) bad=2 ;; esac
         case $f in *.jpg) ;; *) bad=2 ;; esac
     done
     [ $bad != 2 ] || { wrong=$((wrong + 1)); echo "WRONG $f"; }
