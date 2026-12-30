@@ -64,7 +64,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: scripts/release-pr tag "$BEFORE" "$AFTER"
-      # Also when the tag failed: neither waits for the other.
+      # Also when the tag failed, as when GitHub did not know the pull request yet.
       - name: Open or update the release PR
         if: ${{ !cancelled() }}
         env:
