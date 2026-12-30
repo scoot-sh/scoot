@@ -30,7 +30,7 @@
 // line and the `$ ` lines are commands; what follows a `$ ` line is its
 // output.
 //
-// TOML blocks: each names its file in an Expressive Code title. A title in
+// TOML blocks: each names its file in a title. A title in
 // config-keys/ (```toml title="config.toml") has every key checked; any
 // other title (```toml title="/etc/greetd/config.toml") is someone else's
 // file and only parsed.
@@ -39,7 +39,7 @@
 // block that is illustrative on purpose, such as a mistake shown as one.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
+import { parse as parseToml } from './toml.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 

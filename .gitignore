@@ -13,11 +13,10 @@ devenv.local.nix
 devenv.local.yaml
 __pycache__/
 
-# The docs site's build outputs and fetched dependencies (site/pnpm-lock.yaml
-# is tracked; what it fetches is not).
-/site/node_modules/
+# The docs site's build output, and what `redpen update-theme --apply` moves
+# aside.
 /site/dist/
-/site/.astro/
+/site/.redpen-trash/
 
 # scripts/promo-site-assets.sh stages its output here; a run killed
 # mid-copy can leave it behind.

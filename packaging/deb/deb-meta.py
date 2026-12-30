@@ -6,7 +6,7 @@
 Renders the `DEBIAN/control` each .deb ships and checks the
 `dpkg-shlibdeps` output the build feeds it against the `ldd`-derived
 allow-list from the site's packaging page
-(`site/src/content/docs/reference/packaging.md`). Stdlib only, like
+(`site/content/docs/reference/packaging.md`). Stdlib only, like
 `scripts/workspace-version`; tests in `test_deb.py`.
 
 Dependency model (the ticket asks for `dpkg-shlibdeps` `$auto`, the

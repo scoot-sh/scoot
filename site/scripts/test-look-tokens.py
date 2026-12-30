@@ -20,7 +20,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "site/scripts/look-tokens.py"
-TOKENS = "site/src/styles/look-tokens.css"
+TOKENS = "site/static/look-tokens.css"
 INPUTS = (
     "looks/afterglow/look.toml",
     "looks/linen/look.toml",
@@ -204,14 +204,14 @@ class BadInputIsRefused(unittest.TestCase):
             text = (s.root / "looks/linen/look.toml").read_text()
             hues = tomllib.loads(text)["terminal"]["colors"]
             s.edit("looks/linen/look.toml", f'"{hues[4]}"', '"#000000"')
-            self.assert_refused(s, "--sl-color-blue-low")
+            self.assert_refused(s, "--site-color-blue-low")
 
     def test_secondary_text_under_aa_on_the_accent_ground_is_refused(self):
         # A black accent still reads as a link on paper, but its low tint
         # is too dark for dim text.
         with Scratch() as s:
             s.edit("looks/linen/look.toml", 'accent = "#4b4588"', 'accent = "#000000"')
-            self.assert_refused(s, "--sl-color-accent-low")
+            self.assert_refused(s, "--site-color-accent-low")
 
     def test_root_without_a_directory_is_refused_cleanly(self):
         r = subprocess.run([sys.executable, str(SCRIPT), "--root"], capture_output=True, text=True)
@@ -237,19 +237,21 @@ class TextIsReadable(unittest.TestCase):
         for name in ("dark", "light"):
             v = theme(css, name)
             # Secondary text (gray-3) never sits on an inline-code chip.
-            pairs = [(t, g) for t in ("--sl-color-white", "--sl-color-gray-2", "--sl-color-gray-3", "--sl-color-text-accent")
-                     for g in ("--sl-color-black", "--sl-color-gray-6", "--sl-color-bg-nav")]
-            pairs += [(t, "--sl-color-bg-inline-code") for t in ("--sl-color-white", "--sl-color-gray-2", "--sl-color-text-accent")]
-            pairs += [(f"--sl-color-{h}-high", f"--sl-color-{h}-low") for h in ("orange", "green", "blue", "purple", "red")]
+            pairs = [(t, g) for t in ("--site-color-white", "--site-color-gray-2", "--site-color-gray-3", "--site-color-text-accent")
+                     for g in ("--site-color-black", "--site-color-gray-6", "--site-color-bg-nav")]
+            pairs += [(t, "--site-color-bg-inline-code") for t in ("--site-color-white", "--site-color-gray-2", "--site-color-text-accent")]
+            # Code hues on a code frame.
+            pairs += [(f"--site-color-{h}-high", "--site-color-gray-6") for h in ("orange", "green", "blue", "purple", "red")]
+            pairs += [(f"--site-color-{h}-high", f"--site-color-{h}-low") for h in ("orange", "green", "blue", "purple", "red")]
             # Body, secondary and link text inside an aside, a badge or a
             # card, and on the accent's low tint.
-            pairs += [(t, g) for t in ("--sl-color-white", "--sl-color-gray-2", "--sl-color-gray-3", "--sl-color-text-accent")
-                      for g in ("--sl-color-accent-low", *(f"--sl-color-{h}-low" for h in ("orange", "green", "blue", "purple", "red")))]
+            pairs += [(t, g) for t in ("--site-color-white", "--site-color-gray-2", "--site-color-gray-3", "--site-color-text-accent")
+                      for g in ("--site-color-accent-low", *(f"--site-color-{h}-low" for h in ("orange", "green", "blue", "purple", "red")))]
             for text, ground in pairs:
                 with self.subTest(theme=name, text=text, ground=ground):
                     self.assertGreaterEqual(contrast(v[text], v[ground]), 4.5)
             with self.subTest(theme=name, pair="button"):
-                self.assertGreaterEqual(contrast(v["--sl-color-text-invert"], v["--sl-color-bg-accent"]), 4.5)
+                self.assertGreaterEqual(contrast(v["--site-color-text-invert"], v["--site-color-bg-accent"]), 4.5)
 
 
 # CSS Color 4's named colors. transparent, currentColor and inherit are
@@ -282,7 +284,7 @@ COLOR_FUNCTION = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab
 # A selector's `:` (`a:hover {`) runs into its `{` first, so never matches.
 DECL_VALUE = re.compile(r":([^;{}]*)(?=[;}])")
 # A bare word in a value: not part of a longer name (`white-space`,
-# `--sl-color-white`) and not a function name.
+# `--site-color-white`) and not a function name.
 WORD = re.compile(r"(?<![\w-])([a-zA-Z]+)(?![\w(-])")
 
 
@@ -304,9 +306,9 @@ def hand_written_colors(css):
 
 
 class TheSiteUsesOnlyTheTokens(unittest.TestCase):
-    def test_custom_css_has_no_hand_written_color_but_the_named_exceptions(self):
-        found = hand_written_colors((REPO / "site/src/styles/custom.css").read_text())
-        self.assertEqual(found, [], "custom.css writes a color by hand: " + "; ".join(f"{n}: {t}" for n, t in found))
+    def test_site_css_has_no_hand_written_color_but_the_named_exceptions(self):
+        found = hand_written_colors((REPO / "site/static/site.css").read_text())
+        self.assertEqual(found, [], "site.css writes a color by hand: " + "; ".join(f"{n}: {t}" for n, t in found))
 
     def test_a_named_color_fails_the_gate(self):
         for planted in ("a { color: white; }", "a {\n  border: 1px solid RebeccaPurple;\n}", "a { background: linen }",
@@ -323,9 +325,9 @@ class TheSiteUsesOnlyTheTokens(unittest.TestCase):
         css = """
 a:hover span, .looks a { color: transparent; }
 b { color: currentColor; background: inherit; white-space: nowrap; }
-i { color: var(--sl-color-white); border-color: var(--sl-color-red-low); }
-s { background-image: linear-gradient(to right, var(--sl-color-bg) 30%, transparent); }
-u { background: color-mix(in srgb, var(--sl-color-white) 22%, transparent); }
+i { color: var(--site-color-white); border-color: var(--site-color-red-low); }
+s { background-image: linear-gradient(to right, var(--site-color-bg-nav) 30%, transparent); }
+u { background: color-mix(in srgb, var(--site-color-white) 22%, transparent); }
 /* a comment may say white or #fff */
 """
         self.assertEqual(hand_written_colors(css), [])
@@ -333,16 +335,16 @@ u { background: color-mix(in srgb, var(--sl-color-white) 22%, transparent); }
     def test_a_marked_exception_passes_the_gate(self):
         self.assertEqual(hand_written_colors("a { background: black; /* not a look color: the logo */ }"), [])
 
-    def test_custom_css_uses_every_spacing_token(self):
-        text = (REPO / "site/src/styles/custom.css").read_text()
+    def test_site_css_uses_every_spacing_token(self):
+        text = (REPO / "site/static/site.css").read_text()
         for var in ("--scoot-gap", "--scoot-step", "--scoot-pad", "--scoot-pad-compact"):
             with self.subTest(var=var):
                 self.assertRegex(text, r"var\(" + re.escape(var) + r"\)")
 
     def test_asides_and_cards_pad_at_scootuis_surface_pad(self):
-        text = re.sub(r"/\*.*?\*/", "", (REPO / "site/src/styles/custom.css").read_text(), flags=re.S)
+        text = re.sub(r"/\*.*?\*/", "", (REPO / "site/static/site.css").read_text(), flags=re.S)
         rules = re.findall(r"([^{}]+)\{([^{}]*)\}", text)
-        for sel in (".starlight-aside", ".card", ".sl-link-card"):
+        for sel in (".callout", ".card", ".link-card"):
             with self.subTest(selector=sel):
                 self.assertTrue(
                     any(re.search(re.escape(sel) + r"(?![\w-])", s) and "padding: var(--scoot-pad);" in b for s, b in rules),
@@ -350,7 +352,7 @@ u { background: color-mix(in srgb, var(--sl-color-white) 22%, transparent); }
                 )
 
     def test_the_header_names_the_radius_each_surface_takes(self):
-        text = (REPO / "site/src/styles/custom.css").read_text()
+        text = (REPO / "site/static/site.css").read_text()
         header = text[: text.index("*/")]
         shape = " ".join(header[header.index("Shape:"):header.index("Type:")].split())
         window = shape[: shape.index("--scoot-radius-window")]
@@ -359,33 +361,33 @@ u { background: color-mix(in srgb, var(--sl-color-white) 22%, transparent); }
         self.assertNotIn("cards", window)
         self.assertRegex(shape, r"asides[^;]*--scoot-radius-surface")
 
-    def test_custom_css_loads_the_token_file(self):
-        config = (REPO / "site/astro.config.mjs").read_text()
-        self.assertRegex(config, r"customCss:\s*\[\s*'\./src/styles/look-tokens\.css',\s*'\./src/styles/custom\.css'")
+    def test_site_css_loads_after_redpens_styles_and_the_token_file(self):
+        base = (REPO / "site/templates/base.html").read_text()
+        self.assertEqual(re.findall(r'rel="stylesheet" href="([^"]+)"', base), ["/style.css", "/look-tokens.css", "/site.css"])
 
     def test_the_site_follows_the_visitors_theme_with_a_picker(self):
-        config = (REPO / "site/astro.config.mjs").read_text()
-        self.assertNotIn("ThemeSelect:", config)
-        self.assertNotIn("ThemeProvider:", config)
-        self.assertFalse((REPO / "site/src/components/ThemeProvider.astro").exists())
-        self.assertFalse((REPO / "site/src/components/ThemeSelect.astro").exists())
+        vars_ = blocks((REPO / TOKENS).read_text())
+        auto = next(v for s, v in vars_.items() if s.endswith(":root:not([data-theme='dark'])"))
+        self.assertEqual(auto, vars_[":root[data-theme='light']"])
+        header = (REPO / "site/templates/partials/header.html").read_text()
+        self.assertEqual(re.findall(r'<option value="(\w+)">', header), ["auto", "dark", "light"])
 
-    def test_code_blocks_have_a_dark_and_a_light_theme(self):
-        config = (REPO / "site/astro.config.mjs").read_text()
-        self.assertRegex(config, r"themes:\s*\[\s*'starlight-dark',\s*'starlight-light'\s*\]")
+    def test_every_code_hue_is_a_token(self):
+        text = (REPO / "site/static/site.css").read_text()
+        for var in ("tk", "ts", "tc", "tn", "ty", "tf", "tp", "to", "td", "tx"):
+            with self.subTest(var=var):
+                self.assertRegex(text, rf"--{var}: var\(--site-color-[\w-]+\);")
 
 
 class TheBrowserChromeFollowsTheTheme(unittest.TestCase):
     def test_theme_color_is_afterglow_on_dark_and_linen_on_light(self):
-        config = (REPO / "site/astro.config.mjs").read_text()
-        self.assertEqual(config.count("name: 'theme-color'"), 2, "one theme-color per scheme")
+        base = (REPO / "site/templates/base.html").read_text()
+        self.assertEqual(base.count('name="theme-color"'), 2, "one theme-color per scheme")
         for scheme, look in (("dark", "afterglow"), ("light", "linen")):
             bg = tomllib.loads((REPO / f"looks/{look}/look.toml").read_text())["palette"]["background"]
             with self.subTest(scheme=scheme):
-                self.assertRegex(
-                    config,
-                    r"name: 'theme-color',\s*content: '" + re.escape(bg.lower())
-                    + r"',\s*media: '\(prefers-color-scheme: " + scheme + r"\)'",
+                self.assertIn(
+                    f'<meta name="theme-color" content="{bg.lower()}" media="(prefers-color-scheme: {scheme})">', base,
                 )
 
 

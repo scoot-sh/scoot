@@ -1,6 +1,6 @@
 // Build gate: the homepage's promo tour (the figure right under the cat
-// hero) is served the way the site promises. Run after `astro build`
-// (`pnpm verify`, the nix `docs-site` derivation, and CI). The assets come from
+// hero) is served the way the site promises. Run after
+// scripts/build.sh. The assets come from
 // `scripts/promo-site-assets.sh` (dev/promo-shots.md).
 //
 // It checks the built `dist/index.html`:

@@ -1,11 +1,11 @@
 // In-page keyboard for the scene. The browser keeps Super for itself, so Alt
 // stands in for scoot's Mod key, with scoot's default grammar
-// (site/src/content/docs/scoot/keybindings.md): Mod+h/l focus column,
+// (site/content/docs/scoot/keybindings.md): Mod+h/l focus column,
 // Mod+j/k focus window, Mod+Shift+h/l move column, Mod+1..9 workspace,
 // Mod+Ctrl+j/k workspace down/up, Mod+r cycle width, Mod+Return terminal,
 // Mod+q close, Mod+Shift+t next look (edits are kept per look), Mod+Escape
 // lock (the desktop profile's bind), Mod+d launcher (the desktop profile's
-// bind, site/src/content/docs/desktop/keys.md). Escape closes the launcher,
+// bind, site/content/docs/desktop/keys.md). Escape closes the launcher,
 // popup and lock. Mod+Shift+p opens the look picker (scene/picker/,
 // scoot's default bind for `scoot look pick`), which takes the keys while
 // it is open.

@@ -18,13 +18,13 @@
 #
 # Writes OUT/LOOK.png at W x H (default 1920x1080). The site files are
 # downscaled from it:
-#   site/src/assets/LOOK-preview.webp   1280x720
-#   site/public/looks/LOOK-480.webp     480x270
+#   site/static/images/LOOK-preview.webp   1280x720
+#   site/static/looks/LOOK-480.webp     480x270
 # for example with Pillow:
 #   python3 -c 'import sys; from PIL import Image as I; im=I.open(sys.argv[1]).convert("RGB")
 #   im.resize((1280,720),I.LANCZOS).save(sys.argv[2],quality=82,method=6)
 #   im.resize((480,270),I.LANCZOS).save(sys.argv[3],quality=80,method=6)' OUT/LOOK.png PREVIEW THUMB
-# The afterglow desktop shot (site/src/assets/afterglow-desktop.webp) is
+# The afterglow desktop shot (site/static/images/afterglow-desktop.webp) is
 # OUT/afterglow.png at full size,
 # through cwebp with spatial noise shaping and the loop filter off, which
 # keep the hard-edged palette swatches and text from smearing:

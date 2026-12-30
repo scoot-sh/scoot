@@ -2,7 +2,7 @@
 # `[binds]` plus the tools its hardware binds run. The option shapes
 # live in `./desktop.nix` (shared with the NixOS side); the tool
 # `package` defaults live here because only this side has `pkgs`. See
-# site/src/content/docs/desktop/keys.md ("Hardware keys and desktop actions").
+# site/content/docs/desktop/keys.md ("Hardware keys and desktop actions").
 {
   config,
   options,
@@ -52,7 +52,7 @@ let
   # and every menu below speaks its `--dmenu` with the look's colors as
   # CLI flags; by default they run scootlaunch with no color flags (the
   # look arrives through the runtime layer, and the user's own file wins
-  # per key -- see site/src/content/docs/scootlaunch/index.md).
+  # per key -- see site/content/docs/scootlaunch/index.md).
   isScootLaunch = cfg.desktop.launcher.daemon == "scootlaunch";
   makoctl =
     if cfg.desktop.notifications.package != null then
@@ -186,7 +186,7 @@ let
 
   # The launcher: the keymap's drun/run binds (XDG apps,
   # most-launched first, PATH executables on the run bind -- see
-  # site/src/content/docs/desktop/launcher.md). With fuzzel a script
+  # site/content/docs/desktop/launcher.md). With fuzzel a script
   # because the theme needs a shell beside the binary (the live look's
   # colors read out of its `fuzzel.ini` once a swap renders one, seven
   # eval-time colors as CLI flags before that -- the same ones the picker
@@ -393,7 +393,7 @@ let
 
   # A hardware bind: repeats while held and fires while locked (the
   # compositor's `[binds]` table form -- see
-  # site/src/content/docs/scoot/keybindings.md#the-bind-grammar).
+  # site/content/docs/scoot/keybindings.md#the-bind-grammar).
   # Exactly the volume, brightness and media binds opt into both: a held
   # key keeps stepping at the seat keyboard's own delay and rate, and the
   # keys keep working on the lock screen. Every other bind stays a plain

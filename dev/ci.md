@@ -3,7 +3,7 @@
 `ci.yml` gates every PR by path (the `changes` job); a docs-only push runs
 nothing. The main-only workflows skip docs-only pushes too:
 `release-pr.yml` ignores `docs/**` and `dev/**`, and `docs-site-deploy.yml`
-runs only on `site/**`, its Nix file and itself. The jobs run side by side, so
+runs only on `site/**`, its Nix files, what the lab is made of and itself. The jobs run side by side, so
 a run costs the longest job, not the sum. `ci-ok` waits for all of them and is
 the one required check.
 

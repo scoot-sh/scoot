@@ -4,8 +4,8 @@ Material for maintainers and reviewers, not users: how to build and test
 (below), CI's shape ([ci.md](ci.md)), what became of the dependency forks
 ([forks.md](forks.md)), measurements ([benches/](benches/benchmarks.md)),
 how to make the promo screenshots
-and clips ([promo-shots.md](promo-shots.md)), re-pinning the docs site's
-and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)),
+and clips ([promo-shots.md](promo-shots.md)), re-pinning the lab's pnpm
+deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)),
 how the design lab's
 wallpaper engine draws, prices and checks a scene
 ([lab-wallpaper-engine.md](lab-wallpaper-engine.md)), and the pitfalls

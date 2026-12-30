@@ -11,7 +11,7 @@
 // greedy fill point (`desktop.notifi|cations.enable`). A `<wbr>` after
 // each intra-token dot turns the dots into *preferred* break
 // opportunities, so names break at their segments; the emergency
-// `overflow-wrap: anywhere` rule in `custom.css` then only fires for a
+// `overflow-wrap: anywhere` rule in `site.css` then only fires for a
 // segment still longer than the line.
 //
 // The `<wbr>` splice applies to every inline `<code>` span outside the
@@ -22,20 +22,11 @@
 // the comment says so plainly after a review caught it claiming
 // table-only.
 //
-// Why post-build and not a remark/rehype plugin (same reason as
-// `md-links.mjs`, whose header documents it): `starlight-llms-txt`
-// renders each page through the same markdown pipeline
-// (`render(entry)` → HTML → Markdown), so any pipeline rewrite would leak
-// literal `<wbr>`s (and `data-label`/`role` attributes) into the bundles,
-// where agents read them as text.
-// (Astro 7.3.5's `markdown.rehypePlugins` additionally never runs without
-// the uninstalled `@astrojs/markdown-remark` legacy package.) Rewriting
-// only `dist/**/*.html` after the build keeps the split exact: the `.md`
-// twins and the llms.txt bundles are byte-identical with or without these
-// passes (`check-llms` pins that).
+// scripts/finish.mjs runs both on `dist/**/*.html` only, so the Markdown twins
+// and the llms.txt bundles never see a `<wbr>`.
 //
 // Safety properties:
-// - `<wbr>` contributes no characters: copy-paste, pagefind text, screen
+// - `<wbr>` contributes no characters: copy-paste, search text, screen
 //   readers and heading ids/slugs (all computed at build time, before
 //   this pass) are unchanged. Only HTML line-breaking changes, and only
 //   under constraint — with room to spare no break is taken, so desktop
@@ -48,15 +39,12 @@
 //   to both passes: snippet contents stay byte-identical for
 //   `test-snippets`, and no `<wbr>` can land inside a copyable block.
 // - A `<code>` span containing nested markup is left alone (the inner
-//   pattern requires pure text), so future Starlight markup inside code
+//   pattern requires pure text), so future markup inside code
 //   fails safe instead of being spliced mid-tag.
 // - A table that already carries `mtable-card` (re-run), has no `<thead>`
 //   headings, has a heading count unlike its columns, holds a `<kbd>`
 //   key grid, or has other than 4-5 columns is left alone: it keeps the
-//   scrolling table treatment from `custom.css` instead of cards.
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+//   scrolling table treatment from `site.css` instead of cards.
 
 // Opaque regions: never splice inside these.
 const PROTECTED =
@@ -93,38 +81,8 @@ export function insertWbr(html) {
   return { html: merged, count };
 }
 
-const walkHtml = (dir) =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return walkHtml(path);
-    return entry.name.endsWith('.html') ? [path] : [];
-  });
-
-export function wbrDottedCode() {
-  return {
-    name: 'scoot-wbr-dotted-code',
-    hooks: {
-      'astro:build:done': async ({ dir, logger }) => {
-        const distRoot = fileURLToPath(dir);
-        let files = 0;
-        let spans = 0;
-        for (const file of walkHtml(distRoot)) {
-          const html = readFileSync(file, 'utf8');
-          const { html: next, count } = insertWbr(html);
-          if (count > 0) {
-            files += 1;
-            spans += count;
-            writeFileSync(file, next);
-          }
-        }
-        logger.info(`inserted <wbr> into ${spans} code spans in ${files} HTML files`);
-      },
-    },
-  };
-}
-
 // Card tables: 4-5 column reference tables become stacked cards below the
-// breakpoint (see the `mtable-card` rules in `custom.css`). Each body cell
+// breakpoint (see the `mtable-card` rules in `site.css`). Each body cell
 // needs its column heading as a `data-label` (the card's row label via
 // `td::before`), and the table keeps explicit `table`/`row`/`cell` roles
 // so the accessibility tree still exposes table semantics once the CSS
@@ -201,27 +159,4 @@ export function insertCardLabels(html) {
     if (i < seps.length) merged += seps[i];
   }
   return { html: merged, count };
-}
-
-export function tableCardLabels() {
-  return {
-    name: 'scoot-table-card-labels',
-    hooks: {
-      'astro:build:done': async ({ dir, logger }) => {
-        const distRoot = fileURLToPath(dir);
-        let files = 0;
-        let tables = 0;
-        for (const file of walkHtml(distRoot)) {
-          const html = readFileSync(file, 'utf8');
-          const { html: next, count } = insertCardLabels(html);
-          if (count > 0) {
-            files += 1;
-            tables += count;
-            writeFileSync(file, next);
-          }
-        }
-        logger.info(`labelled ${tables} card tables in ${files} HTML files`);
-      },
-    },
-  };
 }

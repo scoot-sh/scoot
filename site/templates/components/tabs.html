@@ -1,0 +1,9 @@
+{#
+label: Tabs
+description: Choices of one kind, each a `details` with the choice as its summary. The site remembers the pick under `sync`, on every page with the same choices.
+fields:
+  sync: text
+#}
+<div class="tabs" data-sync="{{ sync }}">
+{{ content }}
+</div>

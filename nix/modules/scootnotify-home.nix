@@ -1,7 +1,7 @@
 # `programs.scootnotify` for home-manager: the config file, the user unit
 # and the D-Bus activation file. The options and the rendered file are
 # in ./scootnotify.nix; the NixOS side is ./scootnotify-nixos.nix.
-# See site/src/content/docs/scootnotify/index.md.
+# See site/content/docs/scootnotify/index.md.
 {
   config,
   lib,

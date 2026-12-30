@@ -3,7 +3,7 @@
 # `scootnotify-home.nix` and `scootnotify-nixos.nix` import it
 # and add only what their side has (where the file goes, the unit, the
 # D-Bus activation file). Written for
-# site/src/content/docs/scootnotify/index.md ("Overview").
+# site/content/docs/scootnotify/index.md ("Overview").
 #
 # The precedence of a `settings` value, highest first:
 #
@@ -219,7 +219,7 @@ in
     # silently dropping them.
     (lib.mkIf (profileOn && daemonIsNotify && slotSettings != { }) {
       warnings = [
-        "programs.scoot.desktop.notifications.settings is mako's config dialect and has no effect with desktop.notifications.daemon = \"scootnotify\": move what still applies into programs.scootnotify.settings (see site/src/content/docs/scootnotify/configure.md)."
+        "programs.scoot.desktop.notifications.settings is mako's config dialect and has no effect with desktop.notifications.daemon = \"scootnotify\": move what still applies into programs.scootnotify.settings (see site/content/docs/scootnotify/configure.md)."
       ];
     })
   ];

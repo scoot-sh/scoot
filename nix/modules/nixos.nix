@@ -222,7 +222,7 @@ let
   # D-Bus activation environment, and only then starts `scoot-session.target` (which
   # pulls in `graphical-session.target`, so the target is reached with
   # the display already imported), and on exit stops the session
-  # targets so session-bound units stop. See site/src/content/docs/desktop/login.md#the-greeter for the whole flow.
+  # targets so session-bound units stop. See site/content/docs/desktop/login.md#the-greeter for the whole flow.
   #
   # With the privilege prompt on, the entry also names the polkit
   # agent (`SCOOT_POLKIT_AGENT`, an `env` prefix before the launcher):
@@ -332,7 +332,7 @@ in
     enable = lib.mkEnableOption "scoot, the scrolling-tiling Wayland compositor";
 
     # One switch plus a look choice for a working desktop (see
-    # `desktop.nix` and site/src/content/docs/desktop/index.md). Each side wires only what it owns;
+    # `desktop.nix` and site/content/docs/desktop/index.md). Each side wires only what it owns;
     # this side owns the session entry, the system packages and the
     # greeter (aliased above). The compositor config itself
     # (`[appearance]`, `[wallpaper]`, the `[xwayland]` knob, the
@@ -1355,7 +1355,7 @@ in
       # teardown). A `scoot --tty -- <script>` value still runs exactly
       # what it says -- a session, just an unwired one -- and startup
       # programs that want the wiring belong in scoot's `[autostart]`,
-      # which runs inside it (see site/src/content/docs/scoot/configure.md#autostart).
+      # which runs inside it (see site/content/docs/scoot/configure.md#autostart).
       command = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -1368,12 +1368,12 @@ in
           session launcher, so existing configs gain the session wiring
           (user-manager import, `scoot-session.target` reaching
           `graphical-session.target` past the display import, the D-Bus
-          activation environment, teardown on exit -- see site/src/content/docs/desktop/login.md#the-greeter).
+          activation environment, teardown on exit -- see site/content/docs/desktop/login.md#the-greeter).
           Set it to run something else instead: the usual shape is
           `<package>/bin/scoot --tty -- <command>`, e.g. the
           home-manager module's `sessionScript` output at
           `/home/alice/.config/scoot/session.sh` (for a user `alice`;
-          see `programs.scoot.sessionScript` and site/src/content/docs/scoot/index.md#starting-a-session, which show
+          see `programs.scoot.sessionScript` and site/content/docs/scoot/index.md#starting-a-session, which show
           the pairing together). A wrapper script path (logging,
           environment setup) works too -- that is the gh-issue-#171
           acceptance shape. A set value replaces the whole line and
@@ -1397,7 +1397,7 @@ in
       # the user sets it. Roll back by turning it
       # off again (or by booting the previous generation): nothing about
       # the previous login screen is uninstalled while it is on, only
-      # displaced. See site/src/content/docs/desktop/login.md#the-greeter.
+      # displaced. See site/content/docs/desktop/login.md#the-greeter.
       enable = lib.mkOption {
         type = lib.types.bool;
         default = false;
@@ -2563,7 +2563,7 @@ in
       # PipeWire with WirePlumber running for the binds (`wpctl` is
       # WirePlumber's CLI: a PipeWire-only shape would leave the binds
       # with nothing to call, for ~4.7 MiB saved -- measured, see
-      # site/src/content/docs/desktop/sound.md).
+      # site/content/docs/desktop/sound.md).
       # Plain `mkDefault`, so an explicit value still wins -- and the
       # capture slot defaults the same switch, which merges rather
       # than conflicts.
@@ -2938,7 +2938,7 @@ in
         {
           # Same, for SDDM. Anything else owning the login screen
           # (lemurs, ly, another greetd setup) must be turned off by
-          # hand -- see site/src/content/docs/desktop/login.md#the-greeter.
+          # hand -- see site/content/docs/desktop/login.md#the-greeter.
           assertion = !config.services.displayManager.sddm.enable;
           message = ''
             programs.scoot.greeter.enable conflicts with SDDM

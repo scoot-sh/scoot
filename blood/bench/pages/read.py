@@ -1,8 +1,8 @@
-"""What the pages of site/src/content/docs state, in the forms that can be asked for: each row
+"""What the pages of site/content/docs state, in the forms that can be asked for: each row
 of a table, each block of code, and each setting of a list ("- `key`: what it is. Type: ... Default: ...")."""
 import collections, glob, hashlib, os, re
 
-DOCS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '../../../site/src/content/docs')
+DOCS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '../../../site/content/docs')
 # page is scoot/layout.md; under is the heading it stands under; key the first cell, or a block's
 # language; cells what a table's row says by the head of its column, or the title of a block; text all
 # of it; about the code in the bold words before it: `windows` in "**`windows`**, one entry each".

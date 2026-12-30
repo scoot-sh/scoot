@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero">
+  <div class="hero-html">{{ page.hero.image.html | safe }}</div>
+  <h1>{{ page.hero.title }}</h1>
+  <p class="lead">{{ page.hero.tagline }}</p>
+  <p class="hero-actions">
+    {% for action in page.hero.actions %}<a class="button{% if action.variant %} secondary{% endif %}" href="{{ action.link }}">{{ action.text }}</a>
+    {% endfor %}
+  </p>
+</div>
+<div class="prose">{{ page.content | safe }}</div>
+{# Starts the tour (the figure in content/pages/index.md) once it scrolls into view. Here, because redpen shows a script in Markdown as text. #}
+{% raw %}<script>{const v=document.querySelector(".home-tour video"),q=matchMedia("(prefers-reduced-motion: reduce)");let seen=!("IntersectionObserver"in globalThis),held=!1,ours=!1;const f=()=>{if(q.matches){if(!v.paused){ours=!0;v.pause()}}else if(seen&&!held&&v.paused)v.play().catch(()=>{})};v.addEventListener("pause",()=>{held=!ours;ours=!1});v.addEventListener("play",()=>{held=!1});if(!seen){const o=new IntersectionObserver(e=>{if(e.some(x=>x.isIntersecting)){seen=!0;o.disconnect();f()}});o.observe(v)}f();q.addEventListener("change",f)}</script>{% endraw %}
+{% endblock %}

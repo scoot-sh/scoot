@@ -2,7 +2,7 @@
 # the options, the rendered `launch.toml` and the package.
 # `scootlaunch-home.nix` and `scootlaunch-nixos.nix` import it
 # and add only what their side has (where the file goes). Written for
-# site/src/content/docs/scootlaunch/index.md ("Overview").
+# site/content/docs/scootlaunch/index.md ("Overview").
 #
 # The precedence of a `settings` value, highest first:
 #

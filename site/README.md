@@ -1,27 +1,66 @@
 # scoot docs site
 
-Astro Starlight + pnpm, built reproducibly through the flake
+Markdown built by [redpen](https://use-redpen.dev/docs/), a static site
+generator in one binary, reproducibly through the flake
 (`nix build .#docs-site`). [OUTLINE.md](OUTLINE.md) maps which page
 documents what.
 
-The machine-readable surface is `starlight-llms-txt` (pinned): `/llms.txt`,
-`/llms-full.txt`, `/llms-small.txt` and one `customSets` bundle per app at
-`/_llms-txt/<set>.txt`. It was chosen over the other llms plugins because it
-is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
-`src/pages/[...page].md.ts` serves each page's raw body at `/<slug>.md`.
+| Where | What |
+|---|---|
+| `content/docs/` | the pages, one folder per app |
+| `content/pages/index.md` | the home page |
+| `static/` | served as it is: pictures, fonts, the tour, `install.sh`, the styles |
+| `templates/` | the HTML around a page |
+| `site.yaml` | the title, the address and what redpen turns on |
+| `scripts/build.sh` | the build, and with `--check` every gate |
+
+## Build it
+
+`nix/redpen.nix` pins the redpen release. With it, Node, Python 3.11+, bash
+and nix on `PATH`:
+
+```sh
+export REDPEN="$(nix build --no-link --print-out-paths .#docs-site.redpen)/bin/redpen"
+site/scripts/build.sh --check     # writes site/dist/, then runs the gates
+"$REDPEN" serve site              # a preview that reloads as you write
+```
+
+The preview has the pages as redpen writes them, without what
+`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, the sizes of
+the pictures, the phone layout of the wide tables, the typo search, and the
+Nix colors, heading links and quotes. It has no design lab
+either, so `/lab/` is a dead link there: the Nix build has both.
+
+redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
+condenses every page into `/llms-small.txt` and keeps the sets at
+`/_llms-txt/<set>.txt` and each page's Markdown at `/<slug>.md`, the addresses
+that agents already use. It also teaches redpen's search to forgive typos
+(`scripts/search-typos.js`), colors Nix and INI code, and gives headings their
+links and prose its typographic quotes (`scripts/polish.mjs`).
 
 ## Add a page
 
-1. Write `src/content/docs/<section>/<slug>.md` in plain Markdown. The `.md`
-   twin serves the raw body, so small raw-HTML accents are allowed only
-   where Markdown can't do the job, with real links and alt text. Only
-   `start/install.mdx` and `start/compose.mdx` are MDX; there, use only
-   `Tabs`/`TabItem`, `Steps`, `Aside` and `LinkCard`/`CardGrid` from
-   `@astrojs/starlight/components`, which the twin route converts to plain
-   Markdown.
-2. Add it to its app's `sidebar` group in `astro.config.mjs`, to `promote`
-   if it should sort near the top of the bundles, and to that app's
-   `customSets` entry. A new app gets a new group and a new set.
+1. Write `content/docs/<section>/<slug>.md` in plain Markdown, with this
+   front matter:
+
+   ```yaml
+   title: Configure scoot
+   description: "One sentence, for search results and llms.txt."
+   url: /scoot/configure/
+   sidebar_label: "Configure"
+   order: 2
+   ```
+
+   The sidebar is built from it: a folder is a group and `order` the place
+   in it. A folder's `index.md` also names the group (`section_title`) and
+   places it (`section_order`). The Markdown twin serves the text, so small
+   raw-HTML accents are allowed only where Markdown can't do the job, with
+   real links and alt text; of the shortcodes use only `steps`, `details`,
+   `callout`, `link-card` and `tabs`, which become plain Markdown for agents.
+   `tabs` (`templates/components/tabs.html`) goes around a run of `details` and
+   remembers the reader's pick under its `sync` name.
+2. For a new app, give its folder a name in `SET_NAMES` in
+   `scripts/finish.mjs` if its llms set should not have the folder's.
 3. Lead with the task. Give options as tables (type, default, live reload,
    example), keep snippets copy-paste correct, write symptoms as
    `> **Symptom:** …`, and link concepts and options both ways.
@@ -29,7 +68,11 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
    (or `bar.toml`, `notify.toml`, `launch.toml`, `look.toml`, or another
    program's real path). A block that shows something wrong on purpose
    takes ` ```toml unchecked` or ` ```sh unchecked`.
-5. Run `pnpm verify` (build plus the gates) before pushing.
+5. Run `scripts/build.sh --check` before pushing.
+
+Link other pages by file (`../scoot/configure.md#lock`): it works in an
+editor, on GitHub and on the site. The home page links by address
+(`/scoot/configure/`).
 
 The name checks read `cli-help/` (each binary's command words and its
 help pages) and `config-keys/` (each file's keys).
@@ -42,28 +85,39 @@ list by hand: the check of the first snippet that uses it asks for it.
 
 ## Gates
 
-| Command | Fails when |
+`scripts/build.sh --check` runs these over `dist/`; the last two run on their
+own in CI's docs-site job.
+
+| Script | Fails when |
 |---|---|
-| `pnpm check` | `llms.txt` misses a page, a `.md` twin is missing or empty, a linked bundle 404s, or an `.mdx` twin keeps JSX, an unclosed wrapper or an unterminated fence |
-| `pnpm check-lockfile` | `pnpm-lock.yaml` resolves more than one `@astrojs/markdown-satteri` or `@astrojs/internal-helpers`, so `.mdx` pages would render through a different markdown pipeline from `.md` pages (the `@astrojs/mdx` override in `pnpm-workspace.yaml` says why it is pinned) |
-| `pnpm check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. The `.md` → page rewrite runs on `*.html` only, so twins and bundles keep `.md` links for agents |
-| `pnpm check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/` (Vite exits 0 on a missing font or image, so nothing else catches it) |
-| `pnpm test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, a scoot command in an `sh` block uses a command word its parent command doesn't take or a long flag its help doesn't list (`cli-help/`), a `toml` block names no file, a `config.toml`, `bar.toml`, `notify.toml`, `launch.toml`, `lock.toml` or `look.toml` block uses a key that file doesn't take (`config-keys/`), or the "color"/"compositor" wording rules break |
-| `pnpm test-snippet-names` | the command, flag and key checks regress against their fixtures |
-| `pnpm test-mdx-twin` | the MDX-to-Markdown converter regresses against its fixtures |
-| `pnpm test-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
-| `pnpm test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its inline script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `public/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
-| `pnpm test-install` | `public/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
+| `check-audit` | `redpen audit` finds a dead link, a missing fragment, a repeated `id`, a page without its metadata, or a script that is not redpen's or ours (the theme picker, the sidebar, the tabs, the tour), or a page lacks one of ours that it needs |
+| `check-llms` | `llms.txt` misses a page or a set, a `.md` twin is missing, empty or keeps a shortcode, or a linked bundle 404s |
+| `check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. Twins and bundles keep `.md` links for agents |
+| `check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/`, the lab's included |
+| `test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, a scoot command in an `sh` block uses a command word its parent command doesn't take or a long flag its help doesn't list (`cli-help/`), a `toml` block names no file, a `config.toml`, `bar.toml`, `notify.toml`, `launch.toml`, `lock.toml` or `look.toml` block uses a key that file doesn't take (`config-keys/`), or the "color"/"compositor" wording rules break |
+| `test-snippet-names` | the command, flag and key checks regress against their fixtures |
+| `check-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
+| `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its inline script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
+| `test-search` | a typo doesn't find its page, or a query without one gives other results than redpen's own search |
+| `test-polish` | the coloring, heading links or quotes regress |
+| `test-install` | `static/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
+| `look-tokens.py --check`, `test-look-tokens.py` | the colors are not the looks' (see [Brand](OUTLINE.md#brand)) |
 
 That the documented NixOS and Home Manager configs evaluate is tested in
 `nix/tests.nix` ("the documented install configs"); keep it in step with
-`start/install.mdx` and the top of `desktop/index.md`.
+`start/install.md` and the top of `desktop/index.md`.
+
+## Pictures
+
+A `.webp` beside a `.png` of the same name in `static/images/` is what
+browsers get; the page names the PNG. After replacing a PNG, write its WebP
+again (`cwebp -q 80`) or delete it.
 
 ## Look screenshots
 
-The Theming table (`src/assets/LOOK-preview.webp`, 1280x720), the home
-page's look strip (`public/looks/LOOK-480.webp`, 480x270) and the afterglow
-desktop shot (`src/assets/afterglow-desktop.webp`, 1920x1080)
+The Theming table (`static/images/LOOK-preview.webp`, 1280x720), the home
+page's look strip (`static/looks/LOOK-480.webp`, 480x270) and the afterglow
+desktop shot (`static/images/afterglow-desktop.webp`, 1920x1080)
 are native captures from `scripts/look-preview-shot.sh`. When a look's
 wallpaper or the desktop chrome changes, re-shoot both looks and the desktop
 shot so they stay consistent. Inside the dev shell (it provides foot,
@@ -85,12 +139,10 @@ against the new picture.
 
 ## Nix build
 
-`nix/docs-site.nix` builds offline from the hash-pinned `pnpm-lock.yaml`
-and runs the gates. The design lab is built separately
-(`nix/design-lab.nix`, so a docs-only change reuses it) and copied to
-`dist/lab/`; Pagefind and llms.txt never see it. `pnpm verify` builds
-without the lab, so `/lab/` is a dead link under `pnpm preview`; use the
-Nix build to see both. The lab's own gates are in
+`nix/docs-site.nix` runs `scripts/build.sh --check` offline. The design lab is
+built separately (`nix/design-lab.nix`, so a docs-only change reuses it) and
+copied to `dist/lab/` after redpen has run: neither the search nor llms.txt
+sees it. The lab's own gates are in
 [`lab/README.md`](../lab/README.md#hosted-at-lab).
 
 The package declares MIT, the shipped looks' wallpaper licences and the
@@ -99,10 +151,18 @@ counts it unfree. The flake builds it from a package set that allows that
 one licence (`nix/lib/allow-unsplash-only.nix`), so `nix build .#docs-site`
 needs no `allowUnfree`; any other unfree licence is still refused.
 
+## Update redpen
+
+Change `version` and `hash` in `nix/redpen.nix`, then run
+`"$REDPEN" update-theme site`. `static/style.css` is redpen's own stylesheet,
+kept as it ships so that `--apply` can replace it; what is scoot's is in
+`static/site.css`. The templates are ours: read what changed in redpen's with
+`--diff`.
+
 ## The domain
 
-`DEPLOY_TARGET` in `astro.config.mjs` sets `site` and `base` together:
-`'www'` (today) serves `https://www.scoot.sh/`, `'apex'` the bare domain.
+`base_url` in `site.yaml` is the address the site is served at, today
+`https://www.scoot.sh`.
 Cloudflare DNS has `www.scoot.sh` as a DNS-only CNAME to
 `scoot-sh.github.io`, and the Pages custom domain is `www.scoot.sh`
 (`gh api -X PUT repos/scoot-sh/scoot/pages -f cname=www.scoot.sh`).
@@ -113,6 +173,6 @@ The bare `scoot.sh` is proxied by Cloudflare, not served by Pages. To
 redirect it to `www`, add a Cloudflare redirect rule `scoot.sh/*` →
 `https://www.scoot.sh/$1`, or point the apex at GitHub Pages too (GitHub
 redirects it to the custom domain); nothing changes here. To serve the site
-at the apex instead, switch `DEPLOY_TARGET` to `'apex'` and set the Pages
+at the apex instead, change `base_url` to `https://scoot.sh` and set the Pages
 custom domain to `scoot.sh` with the same `gh api` call. Moving to
 Cloudflare Pages later changes only the deploy job and the DNS target.

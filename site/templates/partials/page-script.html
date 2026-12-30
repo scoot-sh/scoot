@@ -1,0 +1,29 @@
+<style>
+.search-open, .search-panel { display: none; }
+@supports selector(:popover-open) {
+  .search-open { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: .95rem; cursor: pointer; }
+  .search-open:hover { color: inherit; text-decoration: underline; }
+  .search-open + a { display: none; }
+  .search-panel:popover-open { display: flex; }
+}
+.search-panel { flex-direction: column; box-sizing: border-box; width: min(100% - 2rem, 40rem); max-height: 80vh; margin: 10vh auto auto; padding: 0; border: 1px solid var(--border); border-radius: .75rem; background: var(--bg); color: inherit; box-shadow: 0 1rem 3rem rgb(0 0 0 / .3); }
+/* While the panel is open the page behind it stays put, and a click outside only closes it. */
+html:has(.search-panel:popover-open) { overflow: hidden; scrollbar-gutter: stable; }
+body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: none; }
+.search-panel::backdrop { background: rgb(0 0 0 / .45); }
+.search-panel form { display: flex; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--border); }
+.search-panel input { flex: 1; min-width: 0; min-height: 44px; padding: 0 .75rem; border: 1px solid var(--muted); border-radius: .4rem; background: none; color: inherit; font: inherit; }
+.search-panel form button { min-height: 44px; padding: 0 .75rem; border: 0; background: none; color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.search-panel [role=status] { margin: 0; padding: .6rem 1rem; color: var(--muted); font-size: .9rem; }
+.search-panel [role=listbox] { margin: 0; padding: 0 .5rem .5rem; overflow-y: auto; overscroll-behavior: contain; }
+.search-panel [role=option] { display: block; padding: .6rem .5rem; border-radius: .4rem; color: inherit; text-decoration: none; }
+.search-panel [role=option]:hover, .search-panel [aria-selected=true] { background: rgb(128 128 128 / .16); }
+.search-panel small { margin-left: .5rem; color: var(--muted); }
+.search-panel span { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: .9rem; line-height: 1.45; }
+@media (max-width: 40rem) {
+  .search-panel { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+}
+.code-box, .code-frame { position: relative; }
+.copy { position: absolute; top: .3rem; right: .3rem; min-width: 44px; min-height: 28px; padding: 0 .6rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg); color: inherit; font: inherit; font-size: .8rem; cursor: pointer; }
+</style>
+{{ site.page_script_tag | safe }}

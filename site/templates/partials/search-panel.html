@@ -1,0 +1,10 @@
+{% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}
+<div id="search-panel" class="search-panel" popover role="dialog" aria-label="Search">
+  <form action="{{ site.search_url }}" role="search">
+    <input name="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" enterkeyhint="search" autofocus>
+    <button type="button" popovertarget="search-panel" popovertargetaction="hide">Close</button>
+  </form>
+  <p role="status">Press Enter to search.</p>
+  <div id="search-results" aria-label="Results"></div>
+</div>
+{% endif %}

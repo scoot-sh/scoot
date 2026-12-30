@@ -3,7 +3,7 @@
 # every user's graphical session. The options and the rendered file are
 # in ./scootnotify.nix; the home-manager side (per-user, the file at
 # the daemon's default path) is ./scootnotify-home.nix.
-# See site/src/content/docs/scootnotify/index.md.
+# See site/content/docs/scootnotify/index.md.
 {
   config,
   lib,

@@ -21,7 +21,7 @@ let
   # in `keys-home.nix` (they need `pkgs` for store paths); the
   # combos live here so both sides and the tests read the one table.
   # Reserved-but-unbound combos (keyboard backlight, window capture,
-  # power menu) are docs-only: see site/src/content/docs/desktop/index.md#xwayland-and-what-comes-next.
+  # power menu) are docs-only: see site/content/docs/desktop/index.md#xwayland-and-what-comes-next.
   keymap = {
     brightnessUp = {
       combo = "XF86MonBrightnessUp";
@@ -212,13 +212,13 @@ in
     # knob defaults on (read with `desktop.enable`). The package half is
     # already in `programs.scoot.package`: the single `scoot` build carries
     # XWayland compiled in with the binary on `PATH` -- see
-    # site/src/content/docs/scoot/xwayland.md.
+    # site/content/docs/scoot/xwayland.md.
     xwayland.enable = lib.mkOption {
       type = lib.types.bool;
       default = false;
       description = ''
         Default `[xwayland] enabled` on (read with `desktop.enable`).
-        The `scoot` package brings Xwayland. See site/src/content/docs/scoot/xwayland.md.
+        The `scoot` package brings Xwayland. See site/content/docs/scoot/xwayland.md.
       '';
     };
 
@@ -313,7 +313,7 @@ in
       # panel: `sway-audio-idle-inhibit` (any sink or source running)
       # holding a Wayland idle inhibitor. Needs PipeWire (or PulseAudio)
       # running; without an audio server the unit backs off and stays
-      # stopped (see site/src/content/docs/desktop/idle-lock.md).
+      # stopped (see site/content/docs/desktop/idle-lock.md).
       mediaInhibit = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -364,7 +364,7 @@ in
             every output, through the `swaylock` PAM service; `swaylock`
             is one line back from it (the same blurred screen, but its
             own hidden-until-you-type indicator and no message -- see
-            site/src/content/docs/desktop/idle-lock.md).
+            site/content/docs/desktop/idle-lock.md).
           '';
         };
 
@@ -426,7 +426,7 @@ in
           The daemon behind `enable`. `scootnotify` (the native daemon: its own
           panel over the same bus name, the look's own file instead of
           mako's dialect, and `msg` for dismiss, DND and restore -- see
-          site/src/content/docs/scootnotify/index.md) or `mako`
+          site/content/docs/scootnotify/index.md) or `mako`
           (a lean build without the GTK stack -- see
           `notifications-mako.nix`; X client libraries
           still ride along through cairo/pango, but mako has no X11
@@ -465,7 +465,7 @@ in
           instead). The feed that surfaces DND state and the unread
           count into the bar watches the daemon over D-Bus, so every
           key stays overridable without breaking it. Overriding
-          `layer` hides popups under fullscreen windows again (see site/src/content/docs/desktop/notifications.md).
+          `layer` hides popups under fullscreen windows again (see site/content/docs/desktop/notifications.md).
         '';
       };
 
@@ -564,7 +564,7 @@ in
           launcher: its own panel over the same index, the look's own
           file instead of CLI color flags, and the pickers and choosers
           through its `--dmenu` -- see
-          site/src/content/docs/scootlaunch/index.md) or `fuzzel`
+          site/content/docs/scootlaunch/index.md) or `fuzzel`
           (layer-shell `overlay` native, no toolkit -- one line back:
           `desktop.launcher.daemon = "fuzzel"` restores the previous
           menu, its flags and its frecency cache). The option and the
@@ -572,7 +572,7 @@ in
           1 under scootlaunch against 2 under fuzzel's dmenu, and the
           run bind lists PATH executables alone under scootlaunch
           against apps beside executables under fuzzel -- see
-          site/src/content/docs/desktop/launcher.md.
+          site/content/docs/desktop/launcher.md.
         '';
       };
     };
@@ -607,7 +607,7 @@ in
       # clipboard picker and the launcher speak, themed by the look),
       # `slurp` picks by clicking a screen (xdpw's own `simple`
       # shape), `none` casts `outputName` (or any output) with no
-      # picker at all. See site/src/content/docs/desktop/screenshots.md.
+      # picker at all. See site/content/docs/desktop/screenshots.md.
       chooser = lib.mkOption {
         type = lib.types.enum [
           "fuzzel"
@@ -660,7 +660,7 @@ in
     # failing with no agent.
     # `daemon` names the agent (polkit-gnome by default: the smallest
     # closure of the maintained set, measured against lxqt-policykit
-    # and hyprpolkitagent -- see site/src/content/docs/desktop/auth.md);
+    # and hyprpolkitagent -- see site/content/docs/desktop/auth.md);
     # a future scoot agent widens that enum without changing the
     # option (the native-replacement contract).
     #
@@ -728,7 +728,7 @@ in
         description = ''
           The daemon behind `enable`. Only gnome-keyring today (the
           only candidate with a login-password unlock path -- see
-          site/src/content/docs/desktop/auth.md
+          site/content/docs/desktop/auth.md
           for the measured pick); a future scoot keyring widens this
           enum, the option staying as it is.
         '';
@@ -772,7 +772,7 @@ in
           bar's module toast nor scootnotify's corner toast can show
           (with a bar, the value is a toast from the module).
           Only wob today (a single-purpose overlay bar with no toolkit
-          -- see site/src/content/docs/desktop/sound.md for the measured
+          -- see site/content/docs/desktop/sound.md for the measured
           pick); a future scoot OSD widens this enum, the option and the
           binds staying as they are.
         '';
@@ -817,7 +817,7 @@ in
           Keep the clipboard after its source closes: every copy lands
           in cliphist's history (its package beside this), restorable
           with the keymap's picker, with password-manager copies and
-          anything copied while locked kept out (see site/src/content/docs/desktop/clipboard.md).
+          anything copied while locked kept out (see site/content/docs/desktop/clipboard.md).
           `wl-copy`/`wl-paste` land on PATH beside it.
         '';
       };
@@ -838,7 +838,7 @@ in
       # Where the history db lives. Null keeps cliphist's default
       # (`~/.cache/cliphist/db`, honoring `XDG_CACHE_HOME`): on disk,
       # so history survives reboots -- with secrets never landing in
-      # it by construction (see site/src/content/docs/desktop/clipboard.md for the trade-off). Set it
+      # it by construction (see site/content/docs/desktop/clipboard.md for the trade-off). Set it
       # to move the db: an absolute path without shell specials (no
       # `~`, spaces, quotes, `$`, backticks, `;` or backslashes -- the
       # store entry, the picker and the idle policy's lock wipe all
@@ -860,7 +860,7 @@ in
     # Night light over `wlr-gamma-control-v1`. Filled by the
     # `desktop-nightlight` child: `wlsunset` as a user unit bound to
     # `scoot-session.target` (single purpose, tiny -- see
-    # site/src/content/docs/desktop/night-light.md for the measured
+    # site/content/docs/desktop/night-light.md for the measured
     # pick), manual sunrise/sunset by default (no location, no geoclue,
     # no network), `gammastep` for location-based sunrise/sunset.
     # Each `package` lives beside this in the side modules (`nixos.nix`
@@ -883,7 +883,7 @@ in
           through `wlr-gamma-control-v1`, one control per output (the
           compositor retires a control with `failed` on CRTC moves, so
           the daemon re-reads `gamma_size` and re-pushes -- see
-          site/src/content/docs/desktop/night-light.md). Without
+          site/content/docs/desktop/night-light.md). Without
           it the ramp stays linear day and night.
         '';
       };
@@ -892,7 +892,7 @@ in
       # geoclue nor network: `-S`/`-s`), `gammastep` on sunrise/sunset
       # computed from `latitude`/`longitude` (which it then requires:
       # without either it would reach for geoclue, which is not wired
-      # -- see site/src/content/docs/desktop/night-light.md). A
+      # -- see site/content/docs/desktop/night-light.md). A
       # future scoot-native widens this enum, the option and the unit
       # staying as they are (the native-replacement contract).
       daemon = lib.mkOption {
@@ -1044,7 +1044,7 @@ in
           logind, low-battery suspend through UPower, and the
           charge-limit service below. Opt-in, never with the profile:
           lid-close suspend and the charge cap change what the machine
-          does (see site/src/content/docs/desktop/power.md).
+          does (see site/content/docs/desktop/power.md).
         '';
       };
 
@@ -1055,7 +1055,7 @@ in
       # hardware with no PPD driver (Apple silicon: the placeholder
       # lists power-saver + balanced as no-ops) the charge limit and
       # the lid policy below are what save battery, not profiles
-      # (see site/src/content/docs/desktop/power.md).
+      # (see site/content/docs/desktop/power.md).
       profiles = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -1121,7 +1121,7 @@ in
         description = ''
           What closing the lid does (logind's `HandleLidSwitch`).
           Suspends under SSH too unless inhibited -- see
-          site/src/content/docs/desktop/power.md.
+          site/content/docs/desktop/power.md.
         '';
       };
 
@@ -1657,7 +1657,7 @@ in
           description = ''
             Install the file manager (its package beside this:
             pcmanfm, the smallest closure of the maintained
-            graphical set -- see site/src/content/docs/desktop/apps.md
+            graphical set -- see site/content/docs/desktop/apps.md
             for the measured pick). Off: nothing references one.
           '';
         };
@@ -1755,7 +1755,7 @@ in
           a future slot (launcher, clipboard, notifications,
           capture, the apps pickers) appear only while that slot is
           enabled too;
-          their keys stay reserved either way (see site/src/content/docs/desktop/keys.md).
+          their keys stay reserved either way (see site/content/docs/desktop/keys.md).
         '';
       };
 
@@ -1948,11 +1948,11 @@ in
     };
     # An input-method engine for CJK and compose, over the
     # compositor's `text-input-v3` + `input-method-v2`
-    # (site/src/content/docs/scoot/protocols.md "Input methods").
+    # (site/content/docs/scoot/protocols.md "Input methods").
     # Filled by the `desktop-input-method` child: fcitx5 (the only
     # maintained engine speaking `input-method-v2` -- ibus speaks its
     # own D-Bus protocol, kime is Korean-only on the v1 path, uim is
-    # XIM-only -- see site/src/content/docs/desktop/input-method.md
+    # XIM-only -- see site/content/docs/desktop/input-method.md
     # for the measured pick) as a user unit bound to
     # `scoot-session.target`, the toolkit variables only where a
     # toolkit still needs them (XMODIFIERS for XWayland, QT_IM_MODULE
@@ -1989,7 +1989,7 @@ in
         description = ''
           The engine behind `enable`. Only fcitx5 today (the only
           maintained engine speaking `input-method-v2` -- see
-          site/src/content/docs/desktop/input-method.md for the
+          site/content/docs/desktop/input-method.md for the
           measured pick); a future engine widens this enum, the option
           staying as it is.
         '';

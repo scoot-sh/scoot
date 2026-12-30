@@ -1,6 +1,5 @@
 // Nix gate: every fenced ```nix block in the docs tree must parse, so a
-// flake/module snippet cannot rot unnoticed. Runs in node (`pnpm
-// test-nix`), in the nix `docs-site` derivation (which provides the `nix`
+// flake/module snippet cannot rot unnoticed. Runs in node (scripts/build.sh --check), in the nix `docs-site` derivation (which provides the `nix`
 // binary), and in CI through both.
 //
 // Four shapes are accepted, tried in order: the block as written (a full
@@ -12,7 +11,7 @@
 // `inputs` or `pkgs` needs them in scope); and the block as a bare
 // expression under that lambda (e.g. `scootbar.override { ... }`).
 //
-// Every block also names the file it goes in, as an Expressive Code
+// Every block also names the file it goes in, as a
 // title (```nix title="home.nix"): `flake.nix`, `configuration.nix`,
 // `home.nix`, or "configuration.nix and home.nix" for the desktop
 // options each side wires half of. A reader should never have to know
@@ -27,7 +26,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
-const contentDir = join(root, 'src', 'content', 'docs');
+const contentDir = join(root, 'content');
 
 const failures = [];
 const fail = (file, message) => failures.push(`${file}: ${message}`);
@@ -45,9 +44,7 @@ const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return walk(path);
-    return entry.name.endsWith('.md') || entry.name.endsWith('.mdx')
-      ? [path]
-      : [];
+    return entry.name.endsWith('.md') ? [path] : [];
   });
 
 const fence = /```nix([^\n]*)\n([\s\S]*?)```/g;

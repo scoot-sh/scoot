@@ -70,7 +70,7 @@ const DAEMON: str = """
                              leaves loses its bar. The config file also sets a
                              bar's edge, layer, exclusive, height, margin and
                              module lists per output, in [output."NAME"] tables
-                             (see site/src/content/docs/scootbar/cli.md); those win over the
+                             (see site/content/docs/scootbar/cli.md); those win over the
                              flags below for that output
 
     The bar:
@@ -103,7 +103,7 @@ const DAEMON: str = """
         Fallback fonts (`bar.fallback-fonts`) and a clock icon (`clock.icon`, a
         glyph; `clock.icon-path`, SVG path data; `clock.icon-image`, a PNG, in a
         build with the icon-image feature) are config-file only; see
-        site/src/content/docs/scootbar/cli.md.
+        site/content/docs/scootbar/cli.md.
 
     Modules:
         --left IDS           the modules along the left, center and right,

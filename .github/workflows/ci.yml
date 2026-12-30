@@ -197,11 +197,11 @@ jobs:
                 # The homepage tour and the README poster, made by
                 # scripts/promo-site-assets.sh: the promo job checks the
                 # committed files too, and the site serves the tour.
-                site/public/tour/* | docs/assets/tour-poster.webp)
+                site/static/tour/* | docs/assets/tour-poster.webp)
                   docs_site=true
                   promo=true ;;
                 # The README holds the tour poster's caption, whose commit
-                # the promo job's tests check against site/public/tour/tour.json.
+                # the promo job's tests check against site/static/tour/tour.json.
                 # Before `*.md`, which runs nothing.
                 README.md)
                   promo=true ;;
@@ -406,7 +406,7 @@ jobs:
                 # them but the benches' own tests, in repo-rules on every change.
                 scripts/scootbar-unit-test.sh | scripts/scootbar-stylix-test.sh | scripts/scootbar-appearance-hw-test.sh | scripts/scootbar-bench/* | scripts/scootbg-bench/* | scripts/scootgreet-lockout-translations) ;;
                 # The pnpm hash helper: run by hand on a Linux box after a
-                # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
+                # lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
                 # executes it; repo-rules (always run) tests it and checks the
                 # lockfile record it writes, and the docs-site job the pin.
                 scripts/update-pnpm-deps-hash) ;;
@@ -766,18 +766,11 @@ jobs:
           shellcheck scripts/promo-shots.sh scripts/promo-nixos.sh scripts/promo-site-assets.sh
 
   # The docs site (site/, nix/docs-site.nix): its own build, so that no
-  # other job gains Node in its inputs. `nix build .#docs-site` renders the static site and runs the
-  # gates inside the sandbox — `check-llms` (llms.txt covers every page,
-  # every `.md` twin exists), `check-md-links` (no built HTML page links a
-  # raw `.md` twin, every rewritten link and `#fragment` resolves; fixtures
-  # pinned by `test-check-md-links`), `check-assets` (every
-  # asset url/src/srcset resolves to a file in `dist/`, base-aware, with
-  # its missing-font-plus-image fixture pinned by `test-check-assets`),
-  # `test-snippets` (fenced toml/sh blocks are sound in `.md` and `.mdx`),
-  # `test-mdx-twin` (the fixture `.mdx` converts to plain Markdown, broken
-  # variants trip the JSX gate), `test-nix`
-  # (fenced nix blocks parse) and `test-tour-hero` (the homepage's tour
-  # video keeps its attributes, sources, budgets and credit) — so a red gate fails this job, not the
+  # other job gains Node in its inputs. `nix build .#docs-site` renders the
+  # static site with redpen and runs every gate of
+  # `site/scripts/build.sh --check` inside the sandbox (site/README.md lists
+  # them: links and fragments, llms.txt and the Markdown twins, assets, the
+  # snippets, the homepage's tour), so a red gate fails this job, not the
   # deploy. It also builds the design lab's bundle (nix/design-lab.nix,
   # its own derivation, with its bundle gate `check-bundle.mjs`) and serves
   # it at /lab/. Runs when `site/**` changes
@@ -786,10 +779,10 @@ jobs:
   # from changes (lab/ bar its tests and tools, looks/, the example
   # desktops it reads, scootbar's default-bar.toml), on the
   # catch-all, and at night; fail open like the other jobs
-  # (only an explicit `false` skips). No store cache: the pnpm dependencies
-  # arrive through the derivation's own hash.
+  # (only an explicit `false` skips). No store cache: redpen and the lab's
+  # pnpm dependencies arrive through their own hashes.
   docs-site:
-    name: Docs site (Starlight + llms.txt)
+    name: Docs site (redpen + llms.txt)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' }}
     runs-on: ubuntu-latest
@@ -799,10 +792,10 @@ jobs:
 
       # The site's colors, radii and spacing are generated from the
       # flagship looks and scootui's surface constants: fail when
-      # site/src/styles/look-tokens.css is stale or a derived text color
-      # misses AA, and pin the generator and custom.css's token-only rule.
+      # site/static/look-tokens.css is stale or a derived text color
+      # misses AA, and pin the generator and site.css's token-only rule.
       # Plain Python 3.11+, before nix, so it fails fast.
-      - name: Site look tokens (fresh, AA, custom.css uses only tokens)
+      - name: Site look tokens (fresh, AA, site.css uses only tokens)
         run: |
           python3 site/scripts/look-tokens.py --check
           python3 site/scripts/test-look-tokens.py
@@ -815,22 +808,21 @@ jobs:
         run: |
           git ls-files -z '*.nix' | xargs -0 nix fmt -- --check
 
-      - name: nix build .#docs-site (builds the site, runs the llms, page-link, asset, snippet, mdx-twin and tour-hero gates)
+      - name: nix build .#docs-site (builds the site, runs its gates)
         id: build
         shell: bash
         run: |
           set -o pipefail
           nix build -L --no-link .#docs-site 2>&1 | tee "$RUNNER_TEMP/docs-site-build.log"
 
-      # A stale `pnpmDeps.hash` (site/pnpm-lock.yaml or lab/pnpm-lock.yaml
-      # changed, the pin in nix/docs-site.nix or nix/design-lab.nix did
-      # not) fails the build above with "hash mismatch"; say how to fix it
+      # A stale `pnpmDeps.hash` (lab/pnpm-lock.yaml changed, the pin in
+      # nix/design-lab.nix did not) fails the build above with "hash mismatch"; say how to fix it
       # instead of leaving that to the log.
       - name: How to fix a stale pnpmDeps hash
         if: ${{ failure() && steps.build.outcome == 'failure' }}
         run: |
           if grep -q 'hash mismatch' "$RUNNER_TEMP/docs-site-build.log"; then
-            echo "::error title=Stale pnpmDeps hash::A pnpm lockfile (site/ or lab/) and its pin (nix/docs-site.nix or nix/design-lab.nix) disagree. On an x86_64 Linux box run scripts/update-pnpm-deps-hash and commit the .nix file it names (see dev/pnpm-deps-hash.md)."
+            echo "::error title=Stale pnpmDeps hash::lab/pnpm-lock.yaml and its pin in nix/design-lab.nix disagree. On an x86_64 Linux box run scripts/update-pnpm-deps-hash and commit the .nix file it names (see dev/pnpm-deps-hash.md)."
           fi
 
       # The installer served at scoot.sh/install.sh, against a fake release
