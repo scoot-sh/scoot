@@ -1,6 +1,6 @@
 // boundText, the one sanitizer for untrusted text on the lock screen and
 // the greeter (src/scene/auth/text.ts). The cases live in
-// tests/fixtures/bound-text.json, which blood/scootui/draw/
+// tests/fixtures/bound-text.json, which src/scootui/draw/
 // shared_tests.blood reads too, so the twins cannot drift. Hostile characters are
 // built from code points so this file holds none of them literally.
 import { readFileSync } from "node:fs"
@@ -80,7 +80,7 @@ describe("boundText (the JS-only cases)", () => {
   })
 })
 
-describe("boundText's limits (twin of blood/scootui/draw/bound.blood)", () => {
+describe("boundText's limits (twin of src/scootui/draw/bound.blood)", () => {
   it("keeps the screens' bounds", () => {
     const flow = "scoot-greet/flow.blood"
     const bound = "scootui/draw/bound.blood"

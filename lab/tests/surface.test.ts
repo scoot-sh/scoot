@@ -8,7 +8,7 @@ import { frostDim, frostWorstFill, launchLook, notifyLook, resolveLook } from ".
 
 const konst = (name: string) => constant("scootui/draw/measure.blood", name)
 
-describe("the shared surface tokens (twin of blood/scootui/draw/measure.blood)", () => {
+describe("the shared surface tokens (twin of src/scootui/draw/measure.blood)", () => {
   it("keeps measure.blood's numbers", () => {
     expect(GAP).toBe(konst("GAP"))
     expect(STEP).toBe(konst("STEP"))

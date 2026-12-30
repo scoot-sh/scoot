@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The pane: the twin of blood/scootlaunch/looks/paint.blood, at the
+// The pane: the twin of src/scootlaunch/looks/paint.blood, at the
 // positions geometry.ts (geometry.rs) gives. A header (title, count, the
 // filter field, the key hints), then one column per shown look: its
 // miniature, its name (Current on the look the picker opened on), two lines

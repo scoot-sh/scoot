@@ -1,8 +1,8 @@
-# scoot and its apps, built from `blood/`. Everything is one derivation with an output for each program: the
+# scoot and its apps, built from `src/`. Everything is one derivation with an output for each program: the
 # programs share most of their code, so one build compiles it once (a package on
 # its own would compile scootkit ten times), and an install still fetches only
 # the program it asks for. On macOS there are two: scoot, which is only the client
-# there, and scoot-look. See blood/PACKAGE.md.
+# there, and scoot-look. See docs/PACKAGE.md.
 {
   lib,
   stdenv,
@@ -40,14 +40,14 @@
   version,
   blood ? callPackage ./blood.nix { },
   # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
-  # for the release's own choice. See "Which processors" in blood/PACKAGE.md.
+  # for the release's own choice. See "Which processors" in docs/PACKAGE.md.
   cpu ? "generic",
 }:
 
 let
   inherit (lib) fileset;
   inherit (stdenv.hostPlatform) isLinux;
-  root = ../blood;
+  root = ../src;
 
   # What programs link with.
   libraries = lib.optionals isLinux [
@@ -88,7 +88,7 @@ let
       description = "Status bar";
     };
     # `opt`: with Blood's usual 3 these take more room than they need, and are no
-    # faster than with this (blood/DISTRO.md).
+    # faster than with this (docs/DISTRO.md).
     scootbg = {
       entry = "scootbg.main";
       opt = "2";
@@ -158,9 +158,12 @@ let
 
   # The members that go into a program. Bench and trial packages stay out, and
   # so do tests: a change to one of them builds nothing here.
-  members = lib.filter (m: !(lib.hasPrefix "bench/" m)) (
-    lib.concatMap (m: if builtins.isList m then m else [ ]) (
-      builtins.split "\"([^\"]+)\"" (builtins.readFile (root + "/workspace.blood"))
+  # They are built side by side in one folder, as they lie in src/.
+  members = map (lib.removePrefix "src/") (
+    lib.filter (lib.hasPrefix "src/") (
+      lib.concatMap (m: if builtins.isList m then m else [ ]) (
+        builtins.split "\"([^\"]+)\"" (builtins.readFile ../workspace.blood)
+      )
     )
   );
   workspace = builtins.toFile "workspace.blood" ''
@@ -170,9 +173,7 @@ let
     want:
     fileset.toSource {
       inherit root;
-      fileset = fileset.unions (
-        [ (root + "/package.lock") ] ++ map (m: fileset.fileFilter want (root + "/${m}")) members
-      );
+      fileset = fileset.unions (map (m: fileset.fileFilter want (root + "/${m}")) members);
     };
 
   # What a program runs at its start and in its common actions lies side by side
@@ -203,6 +204,7 @@ let
     ];
     buildPhase = ''
       cp ${workspace} workspace.blood
+      cp ${../package.lock} package.lock
       export HOME=$TMPDIR BLOOD_PKG_CACHE=$out
       blood pkg fetch
       # The clone and what this one compiler derived: neither is the same twice.
@@ -216,13 +218,13 @@ let
 
   # What whoever gets a program must get with it: our license, what we took from
   # others (../NOTICE), and the licenses of what is compiled in. One for all
-  # programs; blood/PACKAGE.md, "Licenses".
+  # programs; docs/PACKAGE.md, "Licenses".
   # In the repository, so that no build waits for a website; `scripts/update-blood`
   # writes them.
   licenses =
     assert lib.assertMsg (
       lib.fileContents (root + "/licenses/VERSION") == blood.version
-    ) "blood/licenses has those of another Blood than ${blood.version}: run scripts/update-blood";
+    ) "src/licenses has those of another Blood than ${blood.version}: run scripts/update-blood";
     map (name: "${root + "/licenses/${name}"}") [
       "LICENSE"
       "THIRD-PARTY-NOTICES.md"
@@ -253,6 +255,7 @@ let
   compile = told: list: ''
     runHook preBuild
     cp ${workspace} workspace.blood
+    cp ${../package.lock} package.lock
     substituteInPlace scootkit/version.blood \
       --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
     # Blood takes packages only from a folder that is its user's own.
@@ -432,7 +435,7 @@ let
   };
   # Each program by itself, for a check in CI that runs only that one: it need not wait for the
   # nine others. The same bytes as in `all`, since the same link.sh answers Blood for both
-  # (blood/PACKAGE.md, "The order of functions"); `tests.alone` holds it to that.
+  # (docs/PACKAGE.md, "The order of functions"); `tests.alone` holds it to that.
   alone = lib.mapAttrs (
     output: p:
     all.overrideAttrs (old: {
@@ -473,7 +476,7 @@ let
         mainProgram = binaryOf output;
       };
     };
-  # The fonts that tests and blood/bench draw with (scootui/test_fonts.blood,
+  # The fonts that tests and bench draw with (scootui/test_fonts.blood,
   # bench/fonts.sh). Both shells name the folder in SCOOT_TEST_FONTS.
   testFonts = runCommand "scoot-test-fonts" { } ''
     mkdir -p $out/dejavu $out/jetbrains-mono
@@ -497,7 +500,7 @@ in
     notices
     testFonts
     ;
-  # To check, test and build blood/ by hand or in CI.
+  # To check, test and build src/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];
     packages = [

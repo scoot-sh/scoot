@@ -1,5 +1,5 @@
 ---------------- MODULE ScootBgClaim ----------------
-\* The claim protocol in blood/scootbg/daemon.blood, abstracted.
+\* The claim protocol in src/scootbg/daemon.blood, abstracted.
 \*
 \* One lock file guards one socket path. A daemon takes the lock, probes a
 \* socket already at the path (a live one refuses; a stale one is replaced by

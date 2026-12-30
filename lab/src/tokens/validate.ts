@@ -1,4 +1,4 @@
-// Validation, ported from blood/scoot-look/tokens.blood (validate_raw and
+// Validation, ported from src/scoot-look/tokens.blood (validate_raw and
 // validate_for_origin), allowlist.rs (check_app_value), targets.rs
 // (validate_overrides), resolved.rs (required tokens) and contrast.rs.
 // Error paths and messages follow scoot's wording. The parity check

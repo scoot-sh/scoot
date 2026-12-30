@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# blood-test [OPTION...]: every test of blood/, in groups that run side by side,
+# blood-test [OPTION...]: every test of src/, in groups that run side by side,
 # each with what Blood keeps in a folder of its own. The options go to
 # `blood test`, such as `--timeout 60` or `-k clock`. `--half 1` or `--half 2`, first,
 # runs only that half of the groups, for two machines that share the work. `--list`, after
@@ -8,9 +8,9 @@
 # One `blood test` works through the packages one after the other. And Blood
 # 0.0.23 does not find again what it knew of a run when that is more than about
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
-# small the edit (blood/TESTS.md). So scoot is two groups.
+# small the edit (docs/TESTS.md). So scoot is two groups.
 #
-# A package is left out when it, all it uses, what tests read beside blood/,
+# A package is left out when it, all it uses, what tests read beside src/,
 # Blood and what it is run with are as they were when it passed from nothing (blood-fresh notes that in the
 # folder that `scripts/blood-trim --where` names). No other pass is noted: Blood 0.0.22
 # could keep a wrong one.
@@ -37,7 +37,7 @@ for fd in /dev/fd/*; do
     case $fd in 0 | 1 | 2 | 255) ;; *[!0-9]*) ;; *) eval "exec $fd>&-" ;; esac
 done
 trim=$(cd "$(dirname "$0")" && pwd)/blood-trim
-cd "$(dirname "$0")/../blood"
+cd "$(dirname "$0")/../src"
 stores=${BLOOD_DB:-$("$trim" --where)/tests}
 out=$(mktemp -d)
 pids=()
@@ -75,7 +75,8 @@ panels="scootlaunch scootnotify"
 rest=
 members=
 is_test='^(@.* )?test "'
-for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
+# By their place from here: those of bench/ begin with "../".
+for p in $(grep -o '"[^"]*"' ../workspace.blood | tr -d '"' | sed 's,^,../,; s,^\.\./src/,,'); do
     [ ! -d "$p" ] || members="$members $p"
     # Blood looks long for what might test a package that has no tests.
     grep -rqE "$is_test" "$p" --include='*.blood' || continue
@@ -116,6 +117,8 @@ E
     exit 0
 fi
 
+# note_of PACKAGE: the name of its file there.
+note_of() { local p=${1#../}; echo "${p//\//_}"; }
 # made_of DIR: a file for each package, with the hash of every file that it and what
 # it uses are made of, and with all else that a test could see change.
 proved=${BLOOD_PROVED:-$("$trim" --where)/proved}
@@ -125,8 +128,8 @@ command -v sha256sum >/dev/null || sum="shasum -a 256"
 made_of() {
     local blood beside
     blood=$(command -v blood) || return 0
-    # What tests read beside blood/. Without this list nobody may say that a pass still holds.
-    beside=$(sed 's,^,../,' bench/beside.txt)
+    # What tests read beside src/. Without this list nobody may say that a pass still holds.
+    beside=$(sed 's,^,../,' ../bench/beside.txt)
     mkdir "$1"
     {
         echo "$given"
@@ -134,7 +137,7 @@ made_of() {
         ls /dev/udmabuf /dev/dri/renderD128 2>/dev/null || true
         # What of the machine the tests were seen to open, by strace.
         # shellcheck disable=SC2086
-        $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test bench/beside.txt workspace.blood package.lock 2>/dev/null || true
+        $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test ../bench/beside.txt ../workspace.blood ../package.lock 2>/dev/null || true
         # shellcheck disable=SC2086
         find -L $beside ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
     } >"$1.common"
@@ -147,9 +150,10 @@ made_of() {
     } | awk -v dir="$1" '
         $1 == "member" { is[$2] = 1; next }
         $1 == "uses" {
-            from = $2; sub("/package.blood:path:$", "", from); n = split(from "/" $3, part, "/"); m = 0
+            from = $2; sub("/package.blood:path:$", "", from); n = split("src/" from "/" $3, part, "/"); m = 0
             for (i = 1; i <= n; i++) if (part[i] == "..") m--; else at[++m] = part[i]
             to = at[1]; for (i = 2; i <= m; i++) to = to "/" at[i]
+            if (!sub("^src/", "", to)) to = "../" to
             uses[from] = uses[from] " " to; next
         }
         { p = $2; while (!(p in is) && sub("/[^/]*$", "", p)); files[p] = files[p] $0 "\n" }
@@ -162,7 +166,7 @@ made_of() {
                     k = split(uses[all[i]], next_, " ")
                     for (j = 1; j <= k; j++) if (!(next_[j] in seen)) { seen[next_[j]] = 1; all[++n] = next_[j] }
                 }
-                name = p; gsub("/", "_", name); name = dir "/" name
+                name = p; sub("^[.][.]/", "", name); gsub("/", "_", name); name = dir "/" name
                 for (i = 1; whole && i <= n; i++) printf "%s", files[all[i]] | ("LC_ALL=C sort >" name)
                 if (whole) close("LC_ALL=C sort >" name)
             }
@@ -176,7 +180,7 @@ for word in "$@"; do case $word in --timeout | --slowest | [0-9]*) ;; *) plain=0
 left=
 # changed NOTE PACKAGE: whether its tests have to run.
 changed() {
-    if [ $plain = 1 ] && [ -z "${BLOOD_FRESH-}" ] && cmp -s "$out/now/${2//\//_}" "$proved/${1//\//_}"; then left="$left $1"; return 1; fi
+    if [ $plain = 1 ] && [ -z "${BLOOD_FRESH-}" ] && cmp -s "$out/now/$(note_of "$2")" "$proved/$(note_of "$1")"; then left="$left $1"; return 1; fi
 }
 # stale PACKAGE...: those of a group that have to run, or none when only a part of it
 # has: those run alone, each in a folder of its own. For what Blood knew of a run is
@@ -217,7 +221,7 @@ export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
 names=()
 options=$#
 # Blood refuses an object that it compiled when another blood puts its own under that name
-# before it is done ("host object missing or unreadable after compile"; blood/TESTS.md).
+# before it is done ("host object missing or unreadable after compile"; docs/TESTS.md).
 # So groups that run side by side share none: each keeps its own with its store. What was
 # downloaded is only read.
 export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
@@ -244,7 +248,7 @@ run scoot-2 ${second[@]+"${second[@]}"} "$@"
     run apps $apps "$@"
     run kept $kept "$@"
     run rest $rest "$@"
-    for p in $alone; do run "${p//\//_}" "$p" "$@"; done
+    for p in $alone; do run "$(note_of "$p")" "$p" "$@"; done
 }
 # Then Blood ran that one's tests, and ends with 0.
 strange() { grep -qE '^warning: .* belongs to workspace ' "$1"; }
@@ -282,12 +286,12 @@ if [ $plain = 1 ] && [ -n "${BLOOD_FRESH-}" ] && [ -d "$out/now" ]; then
     mkdir -p "$proved"
     for p in $passed; do
         of=$p; case $p in scoot-[12]) of=scoot ;; esac
-        of=${of//\//_}
-        if [ -f "$out/now/$of" ] && cmp -s "$out/now/$of" "$out/then/$of"; then cp "$out/now/$of" "$proved/${p//\//_}"; fi
+        of=$(note_of "$of")
+        if [ -f "$out/now/$of" ] && cmp -s "$out/now/$of" "$out/then/$of"; then cp "$out/now/$of" "$proved/$(note_of "$p")"; fi
     done
 fi
 [ $any = 1 ] || echo "blood-test: no test ran" >&2
-# Nothing else passes unplayed for want of a device; those that a variable asks for: blood/TESTS.md.
+# Nothing else passes unplayed for want of a device; those that a variable asks for: docs/TESTS.md.
 if [ -z "$mac" ] && [ -f scoot/fences_tests.blood ] && [ ! -c /dev/dri/renderD128 ]; then
     echo "blood-test: NOT PLAYED: 2 tests of scoot/fences_tests.blood, as there is no GPU at /dev/dri/renderD128. SCOOT_TEST_ALL=1 has them fail" >&2
 fi

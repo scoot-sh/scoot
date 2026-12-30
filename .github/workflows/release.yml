@@ -130,9 +130,9 @@ on:
       - 'scripts/test_blood_sbom.py'
       # What the SBOM is read from.
       - 'nix/blood.nix'
-      - 'blood/package.lock'
+      - 'package.lock'
       - 'nix/blood-portable-cc.nix'
-      - 'blood/licenses/**'
+      - 'src/licenses/**'
       - 'scripts/test_release_resolve.py'
       - 'scripts/bump-downstream'
       - 'scripts/test_bump_downstream.py'
@@ -381,7 +381,7 @@ jobs:
           retention-days: 7
 
   # The programs, per architecture on its native runner: built and
-  # packaged by Nix (nix/blood-distro.nix, blood/DISTRO.md), then put to use.
+  # packaged by Nix (nix/blood-distro.nix, docs/DISTRO.md), then put to use.
   build:
     name: Programs and their packages (${{ matrix.arch }})
     needs: resolve
@@ -467,7 +467,7 @@ jobs:
           SYSTEMS: ${{ matrix.systems }}
         run: |
           read -ra systems <<<"$SYSTEMS"
-          blood/bench/package/distro.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/distro-out" "${systems[@]}"
+          bench/package/distro.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/distro-out" "${systems[@]}"
 
       - name: Keep what the systems said and showed
         if: failure()

@@ -1,5 +1,5 @@
 // The window switcher (scoot's Alt+Tab, drawn by `scootlaunch --switcher`):
-// the twin of blood/scootlaunch/cards.blood and switcher.blood.
+// the twin of src/scootlaunch/cards.blood and switcher.blood.
 // tests/switcher.test.ts reads those files to keep the numbers equal.
 //
 // scoot owns the switcher (the focus history, the cycle, every key) and the

@@ -70,15 +70,15 @@ def classify(paths):
 EVERYTHING = set(JOBS)
 CASES = {
     # the programs
-    "blood/scoot/main.blood": {"blood"},
-    "blood/scootbar/config.blood": {"blood", "lab"},
-    "blood/scootui/draw/measure.blood": {"blood", "lab", "docs_site"},
-    "blood/scoot-look/render_tests.blood": {"blood", "lab"},
-    "blood/package.lock": {"blood", "lab"},
-    "blood/link.sh": {"blood", "blood_ship"},
-    "blood/bench/package/package.sh": {"blood", "blood_ship"},
-    "blood/scoot-cursor/mocu/README.md": {"blood", "greeter_vm", "nix_flake"},
-    "blood/ARCHITECTURE.md": set(),
+    "src/scoot/main.blood": {"blood"},
+    "src/scootbar/config.blood": {"blood", "lab"},
+    "src/scootui/draw/measure.blood": {"blood", "lab", "docs_site"},
+    "src/scoot-look/render_tests.blood": {"blood", "lab"},
+    "package.lock": {"blood", "lab"},
+    "src/link.sh": {"blood", "blood_ship"},
+    "bench/package/package.sh": {"blood", "blood_ship"},
+    "src/scoot-cursor/mocu/README.md": {"blood", "greeter_vm", "nix_flake"},
+    "docs/ARCHITECTURE.md": set(),
     "scripts/blood-trim": {"blood", "nix_flake"},
     # shared roots and infra: fail open
     "flake.nix": EVERYTHING,
@@ -186,11 +186,11 @@ CASES = {
 NOT_RUN = {
     # on a pull request the programs answer with their own job (and the lab's
     # where it reads them); the queue runs the rest (ClassifyStepTest)
-    "blood/scoot/main.blood": EVERYTHING - {"blood"},
-    "blood/package.lock": EVERYTHING - {"blood", "lab"},
+    "src/scoot/main.blood": EVERYTHING - {"blood"},
+    "package.lock": EVERYTHING - {"blood", "lab"},
     "scripts/update-blood": EVERYTHING - {"blood"},
-    "blood/order/scoot.txt": EVERYTHING - {"blood", "blood_ship"},
-    "blood/licenses/LICENSE": EVERYTHING - {"blood", "blood_ship"},
+    "src/order/scoot.txt": EVERYTHING - {"blood", "blood_ship"},
+    "src/licenses/LICENSE": EVERYTHING - {"blood", "blood_ship"},
     "nix/blood-apps.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
     "nix/blood.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
     "nix/blood-itself.c": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
@@ -427,28 +427,28 @@ class LabReadsTest(unittest.TestCase):
 
     def test_each_relative_read_needs_the_lab(self):
         body = jobs()["changes"]
-        old = "blood/scootui/draw/*.blood | blood/scootbar/*.blood |"
+        old = "src/scootui/draw/*.blood | src/scootbar/*.blood |"
         self.assertIn(old, body)
-        ci = CI_YML.replace(body, body.replace(old, "blood/scootui/draw/*.blood |"))
+        ci = CI_YML.replace(body, body.replace(old, "src/scootui/draw/*.blood |"))
         errors = new_errors(ci_yml=ci, files={
             # a literal path
-            "lab/tests/planted-url.test.ts": 'new URL("../../blood/scootlock/main.blood", import.meta.url)\n',
+            "lab/tests/planted-url.test.ts": 'new URL("../../src/scootlock/main.blood", import.meta.url)\n',
             # a helper's path, filled from the file's strings
-            "lab/tests/planted-helper.test.ts": 'const text = (rel) => read(`../../blood/${rel}`)\ntext("scootlock/README.md")\n',
+            "lab/tests/planted-helper.test.ts": 'const text = (rel) => read(`../../src/${rel}`)\ntext("scootlock/README.md")\n',
             # a path native.ts reads
             "lab/tests/planted-native.test.ts": 'drawn("scootlock/cli.blood", "= #")\n',
             # a computed path this cannot fill
-            "lab/tests/planted-blind.test.ts": 'const text = (rel) => read(`../../blood/none/${rel}`)\ntext(name)\n',
+            "lab/tests/planted-blind.test.ts": 'const text = (rel) => read(`../../src/none/${rel}`)\ntext(name)\n',
             # a key into a map a glob filled: no read
-            "lab/tests/planted-key.test.ts": 'const rs = files[`../../blood/scootctl/${rel}`]\n',
+            "lab/tests/planted-key.test.ts": 'const rs = files[`../../src/scootctl/${rel}`]\n',
         })
-        self.assertTrue(any("blood/scootbar/config_parse.blood needs job lab" in e
+        self.assertTrue(any("src/scootbar/config_parse.blood needs job lab" in e
                             and "lab/tests/bar-generator.test.ts reads" in e for e in errors), errors)
-        self.assertTrue(any("blood/scootlock/main.blood needs job lab" in e
+        self.assertTrue(any("src/scootlock/main.blood needs job lab" in e
                             and "planted-url.test.ts reads" in e for e in errors), errors)
-        self.assertTrue(any("blood/scootlock/README.md needs job lab" in e
+        self.assertTrue(any("src/scootlock/README.md needs job lab" in e
                             and "planted-helper.test.ts reads" in e for e in errors), errors)
-        self.assertTrue(any("blood/scootlock/cli.blood needs job lab" in e
+        self.assertTrue(any("src/scootlock/cli.blood needs job lab" in e
                             and "planted-native.test.ts reads" in e for e in errors), errors)
         self.assertTrue(any(e.startswith("unread lab path: lab/tests/planted-blind.test.ts") for e in errors), errors)
         self.assertFalse([e for e in errors if "planted-key" in e], errors)
@@ -462,7 +462,7 @@ class LabReadsTest(unittest.TestCase):
 
 class ScriptsReadByNoJobTest(unittest.TestCase):
     """The paths the classify step runs nothing for are read by no code a
-    job builds or tests: a mention under lab/, site/, blood/, nix/ or vm/ must
+    job builds or tests: a mention under lab/, site/, src/, nix/ or vm/ must
     be a comment, or a reader listed here whose job the path runs."""
     READERS = {}
     COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
@@ -473,10 +473,9 @@ class ScriptsReadByNoJobTest(unittest.TestCase):
         for path in paths:
             name = path.rstrip("/").rsplit("/", 1)[-1]
             hits = {}
-            for top in ("lab", "site", "blood", "nix", "vm"):
+            for top in ("lab", "site", "src", "nix", "vm"):
                 for f in cf._walk(ROOT / top):
-                    # bench/ is played by hand and at night, by no job here.
-                    if f.suffix == ".md" or f.is_relative_to(ROOT / "blood/bench"):
+                    if f.suffix == ".md":
                         continue
                     try:
                         text = f.read_text()
@@ -534,7 +533,7 @@ class ClassifyStepTest(unittest.TestCase):
                     self.assertRegex(step, r"(?m)^        if: \$\{\{ !cancelled\(\)( && \(.*\))? \}\}$")
 
     def test_bloodtest_is_asked_on_a_pull_request_and_by_hand_for_blood(self):
-        program, page = self.new("blood/scoot/main.blood"), self.new("site/content/docs/planted.md")
+        program, page = self.new("src/scoot/main.blood"), self.new("site/content/docs/planted.md")
         run = lambda *a, **k: "blood_audit" in self.run_step(*a, paths_only=False, **k)
         self.assertTrue(run(program))
         self.assertTrue(run(program, "workflow_dispatch", only="blood"))
@@ -585,7 +584,7 @@ class ClassifyStepTest(unittest.TestCase):
     QUEUE = {"blood", "blood_ship", "greeter_vm", "nix_flake"}
 
     def test_blood_ships_in_the_merge_queue_and_answers_soon_on_a_pull_request(self):
-        program = self.new("blood/scoot/main.blood")
+        program = self.new("src/scoot/main.blood")
         self.assertEqual(self.run_step(program), {"blood"})
         self.assertEqual(self.run_step(program, "merge_group"), self.QUEUE)
         self.assertEqual(self.run_step(self.new("nix/blood-distro.nix")), {"nix_flake", "blood_ship", "blood_distro"})
@@ -593,21 +592,21 @@ class ClassifyStepTest(unittest.TestCase):
         self.assertEqual(self.run_step(page, "merge_group"), {"docs_site"})
 
     def test_every_night_runs_all_but_the_job_that_the_other_nightly_has(self):
-        for rel in ("site/content/docs/planted.md", "blood/scoot/main.blood", "a/path/nobody/knows"):
+        for rel in ("site/content/docs/planted.md", "src/scoot/main.blood", "a/path/nobody/knows"):
             with self.subTest(rel=rel):
                 self.assertEqual(self.run_step(self.new(rel), "schedule"), EVERYTHING - {"blood_distro"})
 
     def test_the_debian_fedora_and_arch_packages_wait_for_the_night_unless_theirs_changed(self):
         for event in ("pull_request", "merge_group"):
-            for rel, want in {"blood/scoot/main.blood": False, "blood/link.sh": False, "nix/blood-apps.nix": False,
+            for rel, want in {"src/scoot/main.blood": False, "src/link.sh": False, "nix/blood-apps.nix": False,
                               "packaging/rpm/planted": True, "packaging/deb/scoot.desktop": True, "nix/blood-distro.nix": True,
-                              "nix/blood-portable-cc.nix": True, "blood/bench/package/distro.sh": True,
+                              "nix/blood-portable-cc.nix": True, "bench/package/distro.sh": True,
                               "a/path/nobody/knows": True, "flake.lock": True}.items():
                 with self.subTest(event=event, rel=rel):
                     self.assertEqual("blood_distro" in self.run_step(self.new(rel), event), want)
         # What has not been seen there is seen before anybody can install it.
         release = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn('blood/bench/package/distro.sh "$RUNNER_TEMP/packages"', cf.jobs(release)["build"])
+        self.assertIn('bench/package/distro.sh "$RUNNER_TEMP/packages"', cf.jobs(release)["build"])
         self.assertIn("    needs: [resolve, papers, build]\n", cf.jobs(release)["assemble"])
         self.assertIn("    needs: [resolve, assemble, verify]\n", cf.jobs(release)["publish"])
 
@@ -753,7 +752,7 @@ class WorkflowJobsTest(unittest.TestCase):
         self.assertEqual(self.run_edit(lambda t: self.plant(t, job)), {"lab"})
 
     def test_another_change_in_the_same_diff_still_runs_its_jobs(self):
-        self.assertEqual(self.run_edit(self.edit_site_step, files=["blood/scoot/planted.blood"]),
+        self.assertEqual(self.run_edit(self.edit_site_step, files=["src/scoot/planted.blood"]),
                          {"blood", "docs_site"})
 
     def test_when_the_script_cannot_run_everything_runs(self):
@@ -976,7 +975,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
         # plants bugs in a copy, at night (blood-nightly.yml)
-        "blood/bench/package/package-plants.py": None,
+        "bench/package/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
     }
@@ -1252,7 +1251,7 @@ class BloodJobsTest(unittest.TestCase):
     # read, with the compiler and the shell that they run in.
     TOOLS = ("scripts/blood-test", "scripts/blood-build", "scripts/blood-trim", "scripts/test_blood_test.sh",
              "scripts/test_blood_build.sh", "scripts/test_blood_trim.sh", "nix/blood.nix", "nix/blood-itself.c",
-             "nix/blood-apps.nix", "flake.nix", "flake.lock", "blood/package.lock", ".github/workflows/ci.yml")
+             "nix/blood-apps.nix", "flake.nix", "flake.lock", "package.lock", ".github/workflows/ci.yml")
 
     def test_the_tests_of_the_tools_run_on_a_pull_request_that_changes_them_and_always_elsewhere(self):
         body = jobs()["blood"]
@@ -1286,19 +1285,19 @@ class BloodJobsTest(unittest.TestCase):
         for f in self.TOOLS:
             with self.subTest(changed=f):
                 self.assertEqual(run(f), "run=true\n")
-        self.assertEqual(run("blood/scoot/main.blood"), "run=false\n")
+        self.assertEqual(run("src/scoot/main.blood"), "run=false\n")
         self.assertEqual(run("scripts/smoke-test.sh"), "run=false\n")
         for event in ("merge_group", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.assertEqual(run("blood/scoot/main.blood", event), "run=true\n")
+                self.assertEqual(run("src/scoot/main.blood", event), "run=true\n")
         # No commit to compare with.
-        self.assertEqual(run("blood/scoot/main.blood", depth=1), "run=true\n")
+        self.assertEqual(run("src/scoot/main.blood", depth=1), "run=true\n")
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
         files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
-                 "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
-                 *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
-                   for p in (ROOT / "blood").glob(pattern))]
+                 "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "src/link.sh", "src/label.sh",
+                 *(str(p.relative_to(ROOT)) for pattern in ("src/order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
+                   for p in ROOT.glob(pattern))]
         for f, flags in cf.run_classify(CI_YML, files).items():
             with self.subTest(file=f):
                 self.assertEqual(flags.get("blood_ship"), "true")
@@ -1332,7 +1331,7 @@ class BloodReadsTest(unittest.TestCase):
         at = 'let path = "${std.sys.Env.var("LOOKS") ?? "../looks"}/${name}/look.toml"'
         # Nothing at the root has these names: bad input, or a package.
         noise = 'for bad in ["../x", "..", "../nowhere/", "/a/../looks"] {}'
-        blood = {"blood/scootui/planted.blood": at + "\n" + noise + "\n"}
+        blood = {"src/scootui/planted.blood": at + "\n" + noise + "\n"}
         with tempfile.TemporaryDirectory() as tmp:
             reads = cf.blood_reads(scratch_tree(tmp, files=blood))
         self.assertEqual({r for s, r in reads if s.endswith("planted.blood")}, {"looks"})
@@ -1342,9 +1341,9 @@ class BloodReadsTest(unittest.TestCase):
         errors = new_errors(cut, files=blood)
         self.assertTrue(any("looks/linen/look.toml needs blood=true" in e for e in errors), errors)
         # The scenes of bench/ run in no job of a pull request.
-        scene = {"/".join(("blood", "bench", "planted.blood")): '"../lab/README.md"\n'}
+        scene = {"/".join(("bench", "planted.blood")): '"../lab/README.md"\n'}
         self.assertEqual(new_errors(files=scene), [])
-        self.assertTrue(new_errors(files={"blood/scoot/planted.blood": '"../lab/README.md"\n'}))
+        self.assertTrue(new_errors(files={"src/scoot/planted.blood": '"../lab/README.md"\n'}))
 
     def test_the_hand_probes_stay(self):
         probes = dict(cf.HAND_PROBES)
@@ -1376,7 +1375,7 @@ class BloodNightTest(unittest.TestCase):
         night = (ROOT / ".github/workflows/blood-nightly.yml").read_text()
         self.assertRegex(night, r"(?m)^  schedule:\n    - cron: '\d+ \d+ \* \* \*'$")
         job = cf.jobs(night)["distro"]
-        known = set(re.findall(r"(?m)^        (\w+)\) image=", (ROOT / "blood/bench/package/distro.sh").read_text()))
+        known = set(re.findall(r"(?m)^        (\w+)\) image=", (ROOT / "bench/package/distro.sh").read_text()))
         self.assertLessEqual({"debian12", "fedora43", "arch"}, known)
         parts = re.findall(r"(?m)^          - arch: (.+)\n            runner: (.+)\n            deb: (.+)\n            systems: (.+)$", job)
         # Arch has no image for arm64.
@@ -1459,7 +1458,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
         here = jobs()["blood-packages"]
         self.assertIn("""arch: ${{ fromJSON(github.event_name == 'schedule' && '["x86-64"]' || '["arm64", "x86-64"]') }}\n""", here)
         night = cf.jobs((ROOT / ".github/workflows/blood-nightly.yml").read_text())
-        self.assertIn("        run: blood/bench/package/package.sh\n", night["walks"])
+        self.assertIn("        run: bench/package/package.sh\n", night["walks"])
         for job in ("walks", "machine"):
             self.assertIn("    runs-on: ubuntu-24.04-arm\n", night[job])
         self.assertIn("for storm in number-storm request-storm; do\n", here)

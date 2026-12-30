@@ -17,11 +17,11 @@ mod = importlib.machinery.SourceFileLoader("check_pr_title", str(SCRIPT)).load_m
 
 
 def workspace(tmp, packages):
-    """A repo root whose blood/ holds these packages."""
+    """A repo root whose src/ holds these packages."""
     root = Path(tmp)
     for name in packages:
-        (root / "blood" / name).mkdir(parents=True)
-        (root / "blood" / name / "package.blood").write_text("")
+        (root / "src" / name).mkdir(parents=True)
+        (root / "src" / name / "package.blood").write_text("")
     return root
 
 
@@ -42,12 +42,12 @@ class Check(unittest.TestCase):
     # A title with a type outside the list fails.
     def test_a_type_outside_the_list_fails(self):
         for bad in ("feature(scoot): x", "revert(scoot): x", "Fix(scoot): x", 'Revert "fix(scoot): x"'):
-            errors, _ = self.check(bad, ["blood/scoot/main.blood"])
+            errors, _ = self.check(bad, ["src/scoot/main.blood"])
             self.assertTrue(errors, bad)
 
     def test_every_listed_type_passes(self):
         for kind in ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore"):
-            errors, _ = self.check(f"{kind}(scoot): x", ["blood/scoot/main.blood"])
+            errors, _ = self.check(f"{kind}(scoot): x", ["src/scoot/main.blood"])
             self.assertEqual(errors, [], kind)
 
     def test_a_title_that_is_not_a_conventional_commit_fails(self):
@@ -59,7 +59,7 @@ class Check(unittest.TestCase):
     def test_a_package_with_changed_code_missing_from_the_scope_fails(self):
         errors, _ = self.check(
             "fix(scoot): x",
-            ["blood/scoot/main.blood", "blood/scootbar/bar.blood", "blood/scootui/package.blood"],
+            ["src/scoot/main.blood", "src/scootbar/bar.blood", "src/scootui/package.blood"],
         )
         self.assertEqual(len(errors), 1)
         self.assertIn("scootbar", errors[0])
@@ -67,28 +67,28 @@ class Check(unittest.TestCase):
         self.assertNotIn("`scoot`", errors[0])
 
     def test_no_scope_with_a_changed_package_fails(self):
-        errors, _ = self.check("chore: x", ["blood/scoot/main.blood"])
+        errors, _ = self.check("chore: x", ["src/scoot/main.blood"])
         self.assertTrue(errors)
 
     def test_every_changed_package_in_the_scope_passes(self):
         errors, warnings = self.check(
             "fix(scoot, scootbar,scootui)!: x",
-            ["blood/scoot/main.blood", "blood/scootbar/bar.blood", "blood/scootui/package.blood"],
+            ["src/scoot/main.blood", "src/scootbar/bar.blood", "src/scootui/package.blood"],
         )
         self.assertEqual((errors, warnings), ([], []))
 
     def test_blood_stands_for_every_package(self):
-        self.assertEqual(self.check("fix(blood): x", ["blood/scoot/main.blood", "blood/scootbar/bar.blood"]), ([], []))
+        self.assertEqual(self.check("fix(blood): x", ["src/scoot/main.blood", "src/scootbar/bar.blood"]), ([], []))
 
     # A package touched only by its tests or documents may be left out.
     def test_a_package_touched_only_by_tests_or_documents_may_be_left_out(self):
-        for path in ("blood/scootbar/clock_tests.blood", "blood/scootbar/README.md", "blood/bench/good-programs.sh", "blood/PORT.md"):
-            errors, warnings = self.check("test(scoot): x", ["blood/scoot/main.blood", path])
+        for path in ("src/scootbar/clock_tests.blood", "src/scootbar/README.md", "bench/good-programs.sh", "docs/PORT.md"):
+            errors, warnings = self.check("test(scoot): x", ["src/scoot/main.blood", path])
             self.assertEqual((errors, warnings), ([], []), path)
 
     def test_code_that_only_looks_like_a_test_needs_the_package(self):
-        for path in ("blood/scootbar/tests.blood", "blood/scootbar/fixtures/a.png", "blood/scootbar/package.lock"):
-            errors, _ = self.check("fix(scoot): x", ["blood/scoot/main.blood", path])
+        for path in ("src/scootbar/tests.blood", "src/scootbar/fixtures/a.png", "src/scootbar/package.lock"):
+            errors, _ = self.check("fix(scoot): x", ["src/scoot/main.blood", path])
             self.assertTrue(errors, path)
 
     # Areas that are not packages only warn.
@@ -103,16 +103,16 @@ class Check(unittest.TestCase):
             ".claude/agents/scoot-reviewer.md": "claude",
         }
         for path, scope in cases.items():
-            errors, warnings = self.check("fix(scoot): x", ["blood/scoot/main.blood", path])
+            errors, warnings = self.check("fix(scoot): x", ["src/scoot/main.blood", path])
             self.assertEqual(errors, [], path)
             self.assertEqual(len(warnings), 1, path)
             self.assertIn(f"`{scope}`", warnings[0], path)
-            errors, warnings = self.check(f"fix(scoot,{scope}): x", ["blood/scoot/main.blood", path])
+            errors, warnings = self.check(f"fix(scoot,{scope}): x", ["src/scoot/main.blood", path])
             self.assertEqual((errors, warnings), ([], []), path)
 
     def test_paths_outside_every_area_ask_for_nothing(self):
         errors, warnings = self.check(
-            "chore: x", ["VERSION", "README.md", "scripts/x", "lab/src/a.ts", "blood/README.md"]
+            "chore: x", ["VERSION", "README.md", "scripts/x", "lab/src/a.ts", "docs/README.md"]
         )
         self.assertEqual((errors, warnings), ([], []))
 
@@ -121,11 +121,11 @@ class Check(unittest.TestCase):
         self.assertEqual((errors, warnings), ([], []))
 
     def test_an_unknown_scope_only_warns(self):
-        errors, warnings = self.check("fix(scoot,looks): x", ["blood/scoot/main.blood"])
+        errors, warnings = self.check("fix(scoot,looks): x", ["src/scoot/main.blood"])
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 1)
         self.assertIn("`looks` is neither", warnings[0])
-        _, warnings = self.check("fix(scoot,looks,site): x", ["blood/scoot/main.blood"])
+        _, warnings = self.check("fix(scoot,looks,site): x", ["src/scoot/main.blood"])
         self.assertIn("`looks`, `site` are neither", warnings[0])
 
     def test_no_changed_paths_checks_only_the_title(self):
@@ -150,14 +150,14 @@ class Command(unittest.TestCase):
         )
 
     def test_a_good_title_exits_zero_and_a_bad_one_annotates_and_fails(self):
-        ok = self.run_script("fix(scoot): x", ["blood/scoot/main.blood"])
+        ok = self.run_script("fix(scoot): x", ["src/scoot/main.blood"])
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-        bad = self.run_script("fix(scoot): x", ["blood/scootbar/main.blood"])
+        bad = self.run_script("fix(scoot): x", ["src/scootbar/main.blood"])
         self.assertEqual(bad.returncode, 1)
         self.assertIn("::error", bad.stdout)
 
     def test_a_warning_alone_exits_zero(self):
-        out = self.run_script("fix(scoot): x", ["blood/scoot/main.blood", "flake.lock"])
+        out = self.run_script("fix(scoot): x", ["src/scoot/main.blood", "flake.lock"])
         self.assertEqual(out.returncode, 0)
         self.assertIn("::warning", out.stdout)
 
@@ -165,20 +165,20 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp) / "ran"
             title = f'fix(scoot): $(touch {marker}) `touch {marker}` ";touch {marker}"\n::error::x'
-            out = self.run_script(title, ["blood/scoot/main.blood"])
+            out = self.run_script(title, ["src/scoot/main.blood"])
             self.assertFalse(marker.exists())
             self.assertEqual(out.returncode, 1)  # a newline makes it malformed
             # The title is echoed with workflow-command characters escaped.
             self.assertNotIn("\n::error::x", out.stdout)
 
     def test_a_missing_title_fails(self):
-        out = self.run_script(None, ["blood/scoot/main.blood"])
+        out = self.run_script(None, ["src/scoot/main.blood"])
         self.assertNotEqual(out.returncode, 0)
 
     def test_the_real_workspace_package_names_are_scopes(self):
         self.assertLessEqual({"scoot", "scoot-ipc"}, mod.blood_packages(ROOT))
         out = self.run_script(
-            "fix(scoot-ipc,scootbar): x", ["blood/scoot-ipc/wire.blood", "blood/scootbar/main.blood"]
+            "fix(scoot-ipc,scootbar): x", ["src/scoot-ipc/wire.blood", "src/scootbar/main.blood"]
         )
         self.assertEqual(out.returncode, 0, out.stdout)
         self.assertNotIn("::warning", out.stdout)
@@ -232,15 +232,15 @@ class HeadCommit(unittest.TestCase):
         )
 
     def test_a_good_squash_subject_passes(self):
-        root = self.commit("fix(scootbar): x (#7)", "blood/scootbar/a.blood")
-        out = self.run_head(root, ["blood/scootbar/a.blood"])
+        root = self.commit("fix(scootbar): x (#7)", "src/scootbar/a.blood")
+        out = self.run_head(root, ["src/scootbar/a.blood"])
         self.assertEqual(out.returncode, 0, out.stdout)
         self.assertIn("title: fix(scootbar): x\n", out.stdout)
 
     def test_a_bad_squash_subject_fails_and_says_how_to_fix_it(self):
         # The PR's title (TITLE) would pass; the commit that lands is what counts.
-        root = self.commit("fix(scoot): x (#7)", "blood/scootbar/a.blood")
-        out = self.run_head(root, ["blood/scootbar/a.blood"])
+        root = self.commit("fix(scoot): x (#7)", "src/scootbar/a.blood")
+        out = self.run_head(root, ["src/scootbar/a.blood"])
         self.assertEqual(out.returncode, 1)
         self.assertIn("`scootbar`", out.stdout)
         self.assertIn("retitle the PR", out.stdout)
@@ -250,7 +250,7 @@ class HeadCommit(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "PR_NUMBER"}
         env["TITLE"] = "fix(scoot): x"
         out = subprocess.run(
-            [str(SCRIPT)], input="blood/scootbar/a.blood\n", capture_output=True, text=True, env=env, cwd=ROOT
+            [str(SCRIPT)], input="src/scootbar/a.blood\n", capture_output=True, text=True, env=env, cwd=ROOT
         )
         self.assertEqual(out.returncode, 1)
         self.assertNotIn("queue it again", out.stdout)
@@ -259,7 +259,7 @@ class HeadCommit(unittest.TestCase):
 class OneCommitPullRequest(unittest.TestCase):
     """A one-commit PR is squashed under its commit's subject, so that is checked too."""
 
-    PATHS = ["blood/scootbar/a.blood"]
+    PATHS = ["src/scootbar/a.blood"]
     GOOD, BAD = "fix(scootbar): x", "fix(scoot): x"
 
     def merge_commit(self, subject):

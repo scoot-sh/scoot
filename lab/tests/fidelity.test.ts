@@ -23,7 +23,7 @@ import type { SceneComposition } from "../src/wallpaper/spec"
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
 
-/** What a look may set in scoot itself: the keys blood/scoot-look/apps.blood lets it. */
+/** What a look may set in scoot itself: the keys src/scoot-look/apps.blood lets it. */
 function scootAllowlist(): string[] {
   const rows = [...native("scoot-look/apps.blood").matchAll(/AppKey \{ apps: "scoot", keys: "([^"]+)"/g)]
   if (!rows.length) throw new Error("no keys of scoot in apps.blood")

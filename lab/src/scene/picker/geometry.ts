@@ -1,5 +1,5 @@
 // Where everything in the look picker sits, logical px: the twin of
-// blood/scootlaunch/looks/place.blood (tests/picker.test.ts reads that
+// src/scootlaunch/looks/place.blood (tests/picker.test.ts reads that
 // file and pins these numbers to it).
 
 import { GAP, PAD } from "../../tokens/surface"

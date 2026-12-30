@@ -68,14 +68,20 @@ drop() {
     freed=$((freed + size))
 }
 path_of() { sed -n 's/.*"physical_path":"\([^"\\]*\)".*/\1/p' "$1"; }
-# Blood's stores of checkouts of scoot, whose workspace is the folder blood/.
+# Blood's stores of checkouts of scoot, whose workspace is the checkout. Until December 2026
+# it was the folder blood/ in it.
 ours=()
 for of in "$cache"/v1/ws/*/origin; do
     [ -f "$of" ] || continue
-    path=$(path_of "$of")
-    case $path in /*/blood) ;; *) continue ;; esac
-    if [ -f "${path%/blood}/scripts/blood-trim" ]; then place "${path%/blood}" >/dev/null
-    elif [ ! -f "$cache/scoot/$(printf %s "${path%/blood}" | cksum | tr ' ' -)/origin" ]; then continue; fi
+    path=$(path_of "$of") top=
+    [ -n "$path" ] || continue
+    for at in "$path" "${path%/blood}"; do
+        if [ -f "$at/scripts/blood-trim" ]; then place "$at" >/dev/null
+        elif [ ! -f "$cache/scoot/$(printf %s "$at" | cksum | tr ' ' -)/origin" ]; then continue; fi
+        top=$at
+        break
+    done
+    [ -n "$top" ] || continue
     if [ -d "$path" ]; then ours+=("$(dirname "$of")"); else drop "$(dirname "$of")"; fi
 done
 for of in "$cache"/scoot/*/origin; do

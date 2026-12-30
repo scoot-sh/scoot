@@ -29,9 +29,9 @@ scripts/update-blood   # move the repository to the newest release of Blood
 
 `nix develop .#blood-ci` (Linux) is a smaller one with only what the programs
 and their tests take, and CI's. On a Mac scoot is its client alone:
-[`blood/PACKAGE.md`](../blood/PACKAGE.md), "On a Mac".
-[`blood/README.md`](../blood/README.md) is where to start in the code, and
-[`blood/TESTS.md`](../blood/TESTS.md) says what each test command proves.
+[`docs/PACKAGE.md`](../docs/PACKAGE.md), "On a Mac".
+[`docs/README.md`](../docs/README.md) is where to start in the code, and
+[`docs/TESTS.md`](../docs/TESTS.md) says what each test command proves.
 
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
@@ -39,19 +39,19 @@ Blood's packages again and checks the code; give it a version to take that one.
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
 most 2 GB, and the stores of each checkout, at most 5 GB together. The shell and our
 scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
-`.blood` folder in `blood/` is from before Blood 0.0.23, and nothing reads it: delete it.
+`.blood` folder in `blood/`, where the programs were until December 2026, is from before Blood 0.0.23, and nothing reads it: delete both.
 
 That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
 only the tests that your edits can reach, in Blood, TypeScript, Python, Lean and TLA+:
 
 ```sh
 bloodtest list                  # what would run, and why
-bloodtest blood/scootbar lab/   # run it, below these folders only
+bloodtest src/scootbar lab/   # run it, below these folders only
 bloodtest list --since main     # what this branch can have broken
 ```
 
-For `blood/`, what you report still comes from `scripts/blood-test`
-(`blood/TESTS.md`). With bloodtest name
+For `src/`, what you report still comes from `scripts/blood-test`
+(`docs/TESTS.md`). With bloodtest name
 packages, and stay in this shell, as its own has too long a `TMPDIR`.
 Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
 bloodtest would have chosen (`dev/ci.md`). A change to a look makes
@@ -76,16 +76,16 @@ result/bin/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
 For every change of a program, on Linux:
 
 ```sh
-nix develop .#blood-ci -c bash -c '(cd blood && blood check) && scripts/blood-fresh scripts/blood-test --timeout 60'
+nix develop .#blood-ci -c bash -c '(cd src && blood check) && scripts/blood-fresh scripts/blood-test --timeout 60'
 nix build .#scoot-blood-all.tests.smoke       # the finished programs, driven by scripts/smoke-test.sh
 nix build .#scoot-blood-all.tests.site        # what the site says of flags and config keys
 ```
 
 `scripts/smoke-test.sh` alone tries the programs in `result/bin`;
 `MODE=--nested` runs it under a host compositor. The Nix builds and the
-scripts in `blood/bench/` compare and measure what a package's programs do
-([`blood/bench/README.md`](../blood/bench/README.md)); a planted bug shows that
-a test sees what it is for (`blood/bench/plants`).
+scripts in `bench/` compare and measure what a package's programs do
+([`bench/README.md`](../bench/README.md)); a planted bug shows that
+a test sees what it is for (`bench/plants`).
 
 ## devenv
 
@@ -120,11 +120,11 @@ Three traps when a `nix` result is evidence:
 
 ## The programs
 
-Each folder in `blood/` is a package, whose first lines say what it is.
+Each folder in `src/` is a package, whose first lines say what it is.
 `scoot` is the compositor and its CLI, `scoot-core` the platform-independent
 layout, `scoot-ipc` the wire protocol and `scootctl` the client behind
 `scoot msg`; the rest are the shell apps and what they share
-([`blood/ARCHITECTURE.md`](../blood/ARCHITECTURE.md)).
+([`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)).
 
 ## CI
 

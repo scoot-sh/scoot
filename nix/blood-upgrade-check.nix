@@ -1,7 +1,7 @@
 # An upgrade from the Rust packages to those of the programs in Blood, back to
 # Rust, and removal, each with that system's own package manager (dpkg, rpm,
 # pacman) in a root folder of its own that holds nothing else. No network and no
-# images, so it runs in Nix's sandbox; blood/bench/package/distro.sh does the
+# images, so it runs in Nix's sandbox; bench/package/distro.sh does the
 # same with apt, dnf, zypper and pacman in whole systems, and starts the programs.
 #
 #   nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64.tests.upgrade

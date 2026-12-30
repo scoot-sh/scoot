@@ -2,7 +2,7 @@
 #
 # The desktop profile's default cursor theme, so compositor-drawn, GTK,
 # Qt, XWayland and greeter cursors all agree on one family. Built FROM
-# THE VENDORED SVGs (`blood/scoot-cursor/mocu/`,
+# THE VENDORED SVGs (`src/scoot-cursor/mocu/`,
 # Mocu release 1.1, CC0 -- see that directory's README.md): the same
 # single source of truth scoot's built-in cursors rasterise, so the
 # theme files and the built-in fallback are the same art. Nothing is
@@ -46,7 +46,7 @@ in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "mocu-cursor-theme";
   # Mocu's own release, matching the vendored sources (see
-  # `blood/scoot-cursor/mocu/README.md`).
+  # `src/scoot-cursor/mocu/README.md`).
   version = "1.1";
 
   outputs = [
@@ -61,7 +61,7 @@ pkgs.stdenvNoCC.mkDerivation {
     # script also skips dotfiles, so a stray sidecar fails loudly at
     # the alias check rather than parsing as XML.)
     builtins.path {
-      path = ../blood/scoot-cursor/mocu;
+      path = ../src/scoot-cursor/mocu;
       filter =
         path: type:
         type != "directory"
@@ -107,7 +107,7 @@ pkgs.stdenvNoCC.mkDerivation {
     # Alias table: each key is a vendored base name (one `<name>.svg`),
     # each value the extra Xcursor names pointing at it. Covers the
     # freedesktop/CSS name set the compositor looks up (see
-    # `blood/scoot-cursor/shapes.blood`, which gives each
+    # `src/scoot-cursor/shapes.blood`, which gives each
     # drawing its names) plus the common legacy X11
     # names (`left_ptr`, `hand2`, `xterm`, `watch`, `fleur`,
     # `sb_h_double_arrow`, the `top_side`/`top_left_corner` sides and

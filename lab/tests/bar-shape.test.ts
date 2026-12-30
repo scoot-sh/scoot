@@ -17,7 +17,7 @@ const names = (key: string) => {
   return found[1]!.split(" ")
 }
 
-describe("bar shape and chrome (twin of blood/scootbar/chrome.blood)", () => {
+describe("bar shape and chrome (twin of src/scootbar/chrome.blood)", () => {
   it("keeps scootbar's numbers", () => {
     expect(CHIP_GAP).toBe(constant(chrome, "CHIP_GAP"))
     expect(CHIP_INSET).toBe(constant(chrome, "CHIP_INSET"))

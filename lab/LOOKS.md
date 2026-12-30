@@ -97,7 +97,7 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   Dawn and dusk (led by the picture's light) are kept for a change of
   light, the day/night switch. About a fade's cost per frame or less,
   nothing at idle (`src/transition/field.ts`, twin
-  `blood/scootbg/field.blood`).
+  `src/scootbg/field.blood`).
 - **Columns of light.** The strip's own proportions in the art: the
   `columns` primitive and vertical aurora rays, for a generated scene.
 - **Column minimap** (native: scootbar's `minimap` module, placed after
@@ -366,7 +366,7 @@ unset draws 400).
 ## Notifications
 
 Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
-`src/tokens/notify.ts`, the twin of `blood/scootnotify/stack.blood`;
+`src/tokens/notify.ts`, the twin of `src/scootnotify/stack.blood`;
 the decision is in `https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
 left; the accent washed faintly across the card's left; the summary at
@@ -392,7 +392,7 @@ critical battery. Native but not mocked here: the exit motions (dismissed
 slides to the edge, expired glides up toward the bar).
 
 The notification center (spec `NATIVE_CENTER`, twin of
-`blood/scootnotify/panel.blood`) carries the same language into
+`src/scootnotify/panel.blood`) carries the same language into
 its groups: each app is one block on the one 12 px gap, with no hairlines
 (the panel's fill lifted half a hover step, the app's wash, a lit top edge
 on dark looks), led by the card's glowing tile (the app's icon where one is found, else its initial;
@@ -663,7 +663,7 @@ draws each field state, the avatar with or without a picture, (`lockoutSeconds: 
 Alt+Tab (or Super+Tab) is scoot's own: the compositor keeps the focus
 history and the keys, and `scootlaunch --switcher` draws what it says
 (`src/scene/Switcher.vue`, tokens in `src/tokens/switcher.ts`, the twin of
-`blood/scootlaunch/cards.blood` and `switcher.blood`). It is the
+`src/scootlaunch/cards.blood` and `switcher.blood`). It is the
 launcher's panel, so the two read as one family in every look: the same
 fill, 2 px `focus` border, radius and shadow, centered on the output. One
 136 px card per window, most recent first, the previous window selected: the
@@ -690,7 +690,7 @@ The pane is the launcher's surface over scootbg's blurred lock picture,
 tinted to the opacity that holds the foreground at 4.5:1 over the worst
 wallpaper pixel, on the focused column's lift too, its plain text at the launcher's `fonts.ui-weight` and its
 labels bold; the quiet ink steps toward the foreground until it reads
-too (`inks.ts`, the twin of `blood/scootlaunch/looks/inks.blood`). The
+too (`inks.ts`, the twin of `src/scootlaunch/looks/inks.blood`). The
 focused look previews live after 150 ms; Enter keeps it, Esc restores the
 look and wallpaper it opened on.
 

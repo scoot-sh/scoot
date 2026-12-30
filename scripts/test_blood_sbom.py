@@ -20,8 +20,8 @@ class BloodSbomTest(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="blood-sbom-test-"))
         self.addCleanup(shutil.rmtree, self.root)
         listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "NOTICE", "nix/blood.nix", "nix/blood-portable-cc.nix",
-                                 "blood/package.lock", "blood/*/package.blood", "blood/licenses", "blood/scoot-protocols/xml",
-                                 "blood/scoot-cursor/mocu/LICENSE.txt"],
+                                 "package.lock", "src/*/package.blood", "src/licenses", "src/scoot-protocols/xml",
+                                 "src/scoot-cursor/mocu/LICENSE.txt"],
                                 cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
         for name in listed:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -56,23 +56,23 @@ class BloodSbomTest(unittest.TestCase):
         self.assertEqual(words(parts["libgcc-12-dev"]), "GPL-3.0-or-later WITH GCC-exception-3.1")
         self.assertIn("LGPL-2.1-or-later", words(parts["libc6-dev"]))
         self.assertEqual((words(parts["xdg-shell.xml"]), words(parts["ext-workspace-v1.xml"])), ("MIT", "HPND-sell-variant"))
-        self.assertEqual({n for n in parts if n.endswith(".xml")}, {f.name for f in (ROOT / "blood/scoot-protocols/xml").glob("*.xml")})
+        self.assertEqual({n for n in parts if n.endswith(".xml")}, {f.name for f in (ROOT / "src/scoot-protocols/xml").glob("*.xml")})
 
     def test_a_package_that_only_tests_ask_for_is_left_out_until_a_program_does(self):
         self.assertNotIn("verify", [c["name"] for c in self.bom()["components"]])
-        self.change("blood/scootkit/package.blood", "    deps: [", '    deps: [Dep { name: "verify", source: .Blood }, ')
+        self.change("src/scootkit/package.blood", "    deps: [", '    deps: [Dep { name: "verify", source: .Blood }, ')
         self.assertIn("verify", [c["name"] for c in self.bom()["components"]])
 
     def test_a_license_nobody_knows_is_refused(self):
-        self.change("blood/licenses/THIRD-PARTY-NOTICES.md", "## Zstandard — BSD License", "## Zstandard — Another License")
+        self.change("src/licenses/THIRD-PARTY-NOTICES.md", "## Zstandard — BSD License", "## Zstandard — Another License")
         self.assertIn("Another License", self.make().stderr)
 
     def test_a_protocol_under_another_license_is_refused(self):
-        self.change("blood/scoot-protocols/xml/viewporter.xml", "Permission is hereby granted", "Nothing is granted")
+        self.change("src/scoot-protocols/xml/viewporter.xml", "Permission is hereby granted", "Nothing is granted")
         self.assertIn("viewporter.xml", self.make().stderr)
 
     def test_what_the_linker_adds_and_the_cursors_are_in_the_licenses_too(self):
-        said = (ROOT / "blood/licenses/START-FILES.txt").read_text()
+        said = (ROOT / "src/licenses/START-FILES.txt").read_text()
         self.assertIn("unlimited permission", said)
         self.assertIn("GCC Runtime Library Exception", said)
         self.assertIn('"START-FILES.txt"', (ROOT / "nix/blood-apps.nix").read_text())
@@ -83,7 +83,7 @@ class BloodSbomTest(unittest.TestCase):
         self.assertEqual(made.returncode, 0, made.stderr)
         bom = json.loads(made.stdout)
         self.assertEqual((bom["bomFormat"], bom["metadata"]["component"]["version"]), ("CycloneDX", "1.2.3"))
-        lock = (ROOT / "blood/package.lock").read_text()
+        lock = (ROOT / "package.lock").read_text()
         pins = dict(zip(re.findall(r'^ +name: "(.*)"', lock, re.M), re.findall(r"blake3:([0-9a-f]+)", lock)))
         named = {c["name"]: c["hashes"][0]["content"] for c in bom["components"] if c["bom-ref"].startswith("pkg:github/anomalyco") and "hashes" in c}
         self.assertEqual(named, {n: d for n, d in pins.items() if n != "verify"})
@@ -103,17 +103,17 @@ class BloodSbomTest(unittest.TestCase):
         self.assertEqual(json.loads(self.make().stdout)["metadata"]["timestamp"], time)
 
     def test_a_lock_it_cannot_read_is_refused(self):
-        self.change("blood/package.lock", "\n    }", "\n  }")
+        self.change("package.lock", "\n    }", "\n  }")
         self.assertEqual(self.make().returncode, 1)
 
     def test_a_package_from_elsewhere_is_refused(self):
-        self.change("blood/package.lock", "anomalyco/blood.git", "somebody/else.git")
+        self.change("package.lock", "anomalyco/blood.git", "somebody/else.git")
         made = self.make()
         self.assertEqual(made.returncode, 1)
         self.assertIn("does not know", made.stderr)
 
     def test_another_kind_of_hash_is_refused(self):
-        self.change("blood/package.lock", '"blake3:', '"sha1:')
+        self.change("package.lock", '"blake3:', '"sha1:')
         self.assertEqual(self.make().returncode, 1)
 
     def test_a_pin_it_cannot_read_is_refused(self):

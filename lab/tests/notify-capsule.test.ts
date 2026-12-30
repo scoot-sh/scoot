@@ -1,4 +1,4 @@
-// The capsule's rules, as scootnotify applies them (blood/scootnotify/stack.blood, paint.blood).
+// The capsule's rules, as scootnotify applies them (src/scootnotify/stack.blood, paint.blood).
 
 import { describe, expect, it } from "vitest"
 import { constant } from "./native"

@@ -13,7 +13,7 @@
 # touches your session: its own XDG_RUNTIME_DIR, HOME and scoot config.
 #
 # Sampling: scootbg has no paused or step mode — the eased progress comes
-# from the clock (blood/scootbg/transition.blood), so frames are sampled with
+# from the clock (src/scootbg/transition.blood), so frames are sampled with
 # sleeps. Every transition uses `--easing linear` over 4000 ms and shots
 # at ~1 s, ~2 s, ~3 s and at completion (~4 s), i.e. progress ~0.25,
 # ~0.50, ~0.75 and 1.0. Daemon startup latency (tens of ms) moves each

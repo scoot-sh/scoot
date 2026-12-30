@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// scootlaunch's apps panel (blood/scootlaunch/layout.blood):
+// scootlaunch's apps panel (src/scootlaunch/layout.blood):
 // width = width_em·em, rows shown (min 3), the top kept where a full-height
 // panel's top would be; border 2 px `focus`; pad = max(round(.75em),
 // ceil(.3·radius)); gap = round(.4em); row = ceil(1.75em); icon =

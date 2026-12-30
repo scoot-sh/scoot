@@ -1,6 +1,6 @@
 // One sanitizer for untrusted text on the lock screen and the greeter:
 // PAM's prompts and messages, GECOS names, session names. The twin of
-// blood/scootui/draw/bound.blood (tests/auth-text.test.ts and
+// src/scootui/draw/bound.blood (tests/auth-text.test.ts and
 // bound_tests.blood pin the same cases). Semantics match the greeter mock's first
 // boundText (#1038), which this will replace
 // (https://linear.app/yackey-labs/issue/YAC-503):

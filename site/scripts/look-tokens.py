@@ -5,7 +5,7 @@ Writes site/static/look-tokens.css from three files:
 
 - looks/afterglow/look.toml, the default look: the site's dark theme;
 - looks/linen/look.toml, the light flagship: the site's light theme;
-- blood/scootui/draw/measure.blood: the spacing and radii every native
+- src/scootui/draw/measure.blood: the spacing and radii every native
   surface shares (the lab's lab/src/tokens/surface.ts is its twin).
 
 Each theme carries the look's thirteen palette roles as `--scoot-<role>`,
@@ -30,7 +30,7 @@ import tomllib
 from pathlib import Path
 
 OUT = "site/static/look-tokens.css"
-SURFACE = "blood/scootui/draw/measure.blood"
+SURFACE = "src/scootui/draw/measure.blood"
 # (theme, look, the polarity it must have). The lab's flagships
 # (lab/src/tokens/presets.ts FLAGSHIPS), afterglow first: the default look.
 THEMES = (("dark", "afterglow", "dark"), ("light", "linen", "light"))

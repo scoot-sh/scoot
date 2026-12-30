@@ -1,6 +1,6 @@
-# The rows of blood/SPEED.md on GitHub's machines: this Blood against the one of the newest mark
-# (blood/bench/speed/marks), or, when a commit of Rust's is named, against Rust. The script is
-# blood/bench/speed/github.py; it names what a runner cannot play, and that stays where it was.
+# The rows of docs/SPEED.md on GitHub's machines: this Blood against the one of the newest mark
+# (bench/speed/marks), or, when a commit of Rust's is named, against Rust. The script is
+# bench/speed/github.py; it names what a runner cannot play, and that stays where it was.
 #
 # Both programs of a pair run in the same job, by turns: never one from one machine and the other from
 # another, nor from another day. Before each part Blood is played against a copy of itself, and the last job prints how
@@ -76,7 +76,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: The table's own test
-        run: python3 blood/bench/speed/github-test.py
+        run: python3 bench/speed/github-test.py
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -103,7 +103,7 @@ jobs:
           fi
           case "$rounds" in '' | *[!0-9]* | 0* | ?????*) echo "::error::rounds is a number up to 9999"; exit 1 ;; esac
           read -ra words <<<"${groups//,/ }"
-          python3 blood/bench/speed/github.py parts "${words[@]}" | tee -a "$GITHUB_OUTPUT"
+          python3 bench/speed/github.py parts "${words[@]}" | tee -a "$GITHUB_OUTPUT"
           few=$((rounds / 10)); [ "$few" -ge 1 ] || few=1
           commit() { git rev-parse --verify --quiet --end-of-options "${1:-HEAD}^{commit}" || git rev-parse --verify --end-of-options "origin/$1^{commit}"; }
           against=blood packages=scoot-blood-all
@@ -112,7 +112,7 @@ jobs:
             against=rust OLD=$RUST
             packages="scoot scootbar scootbg scootlaunch scootnotify scootlock scootgreet scoot-look scoot-globalshortcuts-portal"
           elif [ -z "$OLD" ]; then
-            OLD=$(python3 blood/bench/speed/github.py marked)
+            OLD=$(python3 bench/speed/github.py marked)
           fi
           old=$(commit "$OLD")
           new=$(commit "$NEW")
@@ -120,8 +120,10 @@ jobs:
           if [ "$against" = rust ] && ! git cat-file -e "$old:crates/scoot/Cargo.toml"; then
             echo "::error::rust=$RUST has no Rust in it"; exit 1
           fi
-          git cat-file -e "$new:blood/scoot" || { echo "::error::new=$new has no Blood in it"; exit 1; }
-          [ "$against" = rust ] || git cat-file -e "$old:blood/scoot" || { echo "::error::old=$OLD has no Blood in it"; exit 1; }
+          # Until December 2026 it was in blood/.
+          has_blood() { git cat-file -e "$1:src/scoot" 2>/dev/null || git cat-file -e "$1:blood/scoot"; }
+          has_blood "$new" || { echo "::error::new=$new has no Blood in it"; exit 1; }
+          [ "$against" = rust ] || has_blood "$old" || { echo "::error::old=$OLD has no Blood in it"; exit 1; }
           printf '%s\n' "rounds=$rounds" "few=$few" "against=$against" "old=$old" "old_packages=$packages" "new=$new" | tee -a "$GITHUB_OUTPUT"
 
   # Once for all parts, by the flags of what ships: they are the packages of the flake.
@@ -216,8 +218,8 @@ jobs:
               FONT=$SCOOT_TEST_FONTS/dejavu/DejaVuSans.ttf LOOKS=$PWD/looks JPEGTRAN=$(command -v jpegtran)
               export FONT LOOKS JPEGTRAN
               part=$1 rounds=$2; shift 2
-              python3 blood/bench/speed/github.py lay "$RUNNER_TEMP/laid" "$@"
-              python3 blood/bench/speed/github.py play "$part" "$rounds" "$RUNNER_TEMP/laid" "$RUNNER_TEMP/rows"' - "$PART" "$ROUNDS" "$new" "${old[@]}"
+              python3 bench/speed/github.py lay "$RUNNER_TEMP/laid" "$@"
+              python3 bench/speed/github.py play "$part" "$rounds" "$RUNNER_TEMP/laid" "$RUNNER_TEMP/rows"' - "$PART" "$ROUNDS" "$new" "${old[@]}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -269,11 +271,11 @@ jobs:
           # The shells are kept: a flake that is asked for again copies the folder with all that was built in it.
           # shellcheck disable=SC2016
           nix develop "path:$RUNNER_TEMP/build/new#blood" --profile "$RUNNER_TEMP/new-shell" --command bash -euo pipefail -c '
-            (cd "$RUNNER_TEMP/build/new/blood" && blood pkg fetch)'
+            (cd "$RUNNER_TEMP/build/new"; [ -e workspace.blood ] || cd blood; blood pkg fetch)'
           # shellcheck disable=SC2016
           nix develop "path:$RUNNER_TEMP/build/old#blood" --profile "$RUNNER_TEMP/old-shell" --command bash -euo pipefail -c '
             cd "$RUNNER_TEMP/build/old"
-            if [ "$AGAINST" = rust ]; then cargo fetch --locked; else cd blood; blood pkg fetch; fi'
+            if [ "$AGAINST" = rust ]; then cargo fetch --locked; else [ -e workspace.blood ] || cd blood; blood pkg fetch; fi'
           df -h "$RUNNER_TEMP"
       - name: Build both by turns
         env:
@@ -286,7 +288,7 @@ jobs:
           export OLD_SHELL=$RUNNER_TEMP/old-shell
           nix develop "$RUNNER_TEMP/new-shell" --command \
             nix shell --inputs-from . nixpkgs#python3 --command \
-            python3 blood/bench/speed/github.py build "$PART" "$FEW" "$RUNNER_TEMP/build/old" "$RUNNER_TEMP/build/new" "$RUNNER_TEMP/rows"
+            python3 bench/speed/github.py build "$PART" "$FEW" "$RUNNER_TEMP/build/old" "$RUNNER_TEMP/build/new" "$RUNNER_TEMP/rows"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
@@ -316,7 +318,7 @@ jobs:
           mkdir -p rows
           mapfile -t want < <(jq -r '.[]' <<<"$PROGRAMS"; jq -r '.[]' <<<"$BUILDS")
           red=0
-          python3 blood/bench/speed/github.py table rows "${want[@]}" >table.md || red=$?
+          python3 bench/speed/github.py table rows "${want[@]}" >table.md || red=$?
           cat table.md >>"$GITHUB_STEP_SUMMARY"
           cat table.md
           exit "$red"

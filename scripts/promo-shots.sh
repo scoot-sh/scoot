@@ -899,7 +899,7 @@ stills() { # size
 
   # Workspace 2: Helix on real code beside btop.
   focus_ws 1
-  term helix 'exec hx blood/scoot-core/layout.blood:33'
+  term helix 'exec hx src/scoot-core/layout.blood:33'
   term btop 'exec btop'
   scoot msg action focus-column left >/dev/null
   shot duo
@@ -1070,7 +1070,7 @@ binds = true'
   record_start opening
   start_shell
   pause 0.5
-  open_window helix 'exec hx blood/scoot-core/layout.blood:33'
+  open_window helix 'exec hx src/scoot-core/layout.blood:33'
   open_window btop 'exec btop'
   open_window lazygit 'exec lazygit'
   open_window yazi 'exec yazi crates'

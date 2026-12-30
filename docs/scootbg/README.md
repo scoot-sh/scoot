@@ -1,6 +1,6 @@
 # scootbg
 
-The lightest wallpaper daemon for Wayland, written in [Blood](../../blood/README.md), in place of
+The lightest wallpaper daemon for Wayland, written in [Blood](../../docs/README.md), in place of
 `awww` (formerly `swww`), `swaybg`, `hyprpaper`, `wpaperd` and friends.
 It shows a color or an image on each output, and one command changes it.
 
@@ -14,7 +14,7 @@ with [the CLI](https://www.scoot.sh/scootbg/cli/),
 [the `[wallpaper]` section](https://www.scoot.sh/scootbg/#the-wallpaper-section)
 that scoot applies with `scootbg apply-config` at start-up and on every
 reload. Testing is in
-[`blood/TESTS.md`](../../blood/TESTS.md).
+[`docs/TESTS.md`](../../docs/TESTS.md).
 
 ## What it is for
 
@@ -47,7 +47,7 @@ waits until it can be held to a per-frame budget.
 ## The resource budget
 
 What scootbg cost before 0.10, when it was in Rust; what it costs now, side by
-side, is in [`blood/SPEED.md`](../../blood/SPEED.md). Release builds against `scoot --headless` (a debug
+side, is in [`docs/SPEED.md`](../../docs/SPEED.md). Release builds against `scoot --headless` (a debug
 build, scale 1) on a 4-CPU container with no GPU; the method and every raw number are in
 [Buffers, memory and zero idle cost](https://linear.app/yackey-labs/issue/YAC-1100).
 The image is a 6000×4000 JPEG, `fill`.
@@ -85,7 +85,7 @@ other:
   contents are validated before a decoder or the scaler sees them; a bad
   file is an error reply. A panic aborts the daemon.
 - **Decoders are stormed**: random and broken files go through decode, crop,
-  scale and pack in the tests, and for longer at night (`blood/TESTS.md`).
+  scale and pack in the tests, and for longer at night (`docs/TESTS.md`).
 
 The design (restore, `apply-config`, the control protocol), the
 measurements and the comparison with other daemons are in Linear:

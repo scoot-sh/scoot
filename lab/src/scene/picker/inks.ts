@@ -1,5 +1,5 @@
 // The picker's fill and quiet ink, measured: the twin of
-// blood/scootlaunch/looks/inks.blood. The tint is FROSTED's, raised to the
+// src/scootlaunch/looks/inks.blood. The tint is FROSTED's, raised to the
 // least opacity at which the foreground and dim read at 4.5:1 over any
 // wallpaper, the foreground on a focused column's lift too (or the foreground
 // alone when no opacity gets dim there); the quiet ink is dim, stepped toward the foreground until it reads on every

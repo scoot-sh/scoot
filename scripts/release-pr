@@ -7,8 +7,8 @@ main; docs/versioning.md has the rules.
     scripts/release-pr propose [--dry-run]  # open or update the PR
     scripts/release-pr tag BEFORE AFTER     # tag a release PR merged in that push
 
-A commit counts when it changes the programs that a release ships: blood/ without
-bench/, licenses/, the tests and the documents, the compiler and its settings in
+A commit counts when it changes the programs that a release ships: src/ without
+licenses/, the tests and the documents, the list of packages and their lock, the compiler and its settings in
 nix/, and flake.lock.
 Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
 build, chore, docs and style are not, unless they break something: "!" after the type,
@@ -109,9 +109,14 @@ def notice(text, kind="notice"):
 
 def counts(path):
     """Whether the released programs are made from this file."""
+    # Until December 2026 src/, bench/ and the workspace were in blood/, and a release may hold both.
     if path.startswith("blood/"):
-        return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
-    return path in ("nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+        path = path.removeprefix("blood/")
+        if path not in ("workspace.blood", "package.lock") and not path.startswith("bench/"):
+            path = "src/" + path
+    if path.startswith("src/"):
+        return not (path.startswith("src/licenses/") or path.endswith((".md", "_tests.blood")))
+    return path in ("workspace.blood", "package.lock", "nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
 def undone(subject, body, commit, before):

@@ -1,10 +1,10 @@
 // The numbers and words the programs themselves draw with, read from their
-// source under blood/, so that the lab's twins cannot drift from them.
+// source under src/, so that the lab's twins cannot drift from them.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
-/** A file of the programs' source, by its path under blood/. */
-export const native = (file: string) => readFileSync(fileURLToPath(new URL(`../../blood/${file}`, import.meta.url)), "utf8")
+/** A file of the programs' source, by its path under src/. */
+export const native = (file: string) => readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), "utf8")
 
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 

@@ -1,5 +1,5 @@
 // A whole look from a wallpaper's pixels: the port of scoot-look's
-// `from_image` (blood/scoot-look/picture.blood and its colors, clusters,
+// `from_image` (src/scoot-look/picture.blood and its colors, clusters,
 // palette and terminal modules), the generator behind
 // `scoot look new NAME --from-image PATH`.
 //

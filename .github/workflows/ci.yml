@@ -17,7 +17,7 @@
 #     GPU produced. The tests that draw with GLES do run here, against Mesa's
 #     software rasteriser, and those that share buffers through /dev/udmabuf;
 #     no run here starts a live compositor with `--renderer gpu`
-#     (blood/bench/card/ does, on the dev VM).
+#     (bench/card/ does, on the dev VM).
 #   * `--nested` -- needs a host compositor (cage/sway) around the run. Only
 #     `--headless` is exercised here.
 #   * Performance. A shared runner's timings are noise; the before/after
@@ -80,7 +80,7 @@ jobs:
   # from the sources what the lab, the flake check, the programs' tests and
   # their packages take from outside, and fails on a job this block skips.
   #
-  #   blood/                 -> blood: the programs, checked and tested on arm64,
+  #   src/, bench/           -> blood: the programs, checked and tested on arm64,
   #                             and but for a pull request on x86-64 too. What
   #                             their packages are made of, and in the merge
   #                             queue all of it: blood-ship too (the packages,
@@ -162,7 +162,7 @@ jobs:
           blood_distro=true
           blood_audit=false
           # By hand, for Blood alone: as a change to what tests its packages.
-          if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=blood/bench/package/distro.sh; } ||
+          if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=bench/package/distro.sh; } ||
             { [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; }; then
             printf 'Changed:\n%s\n' "$changed"
             blood=false
@@ -209,7 +209,7 @@ jobs:
                 # check of Blood's packages asks the programs whether each is still
                 # true (scripts/check-site-copy).
                 # The locker, which cannot be asked, has a test for its keys
-                # (blood/scootlock/stage_tests.blood).
+                # (src/scootlock/stage_tests.blood).
                 site/config-keys/lock.toml.txt)
                   docs_site=true
                   blood=true
@@ -243,7 +243,7 @@ jobs:
                 # The cursor shapes, which the cursor theme is built from as well
                 # (nix/mocu-cursor-theme.nix): nix-check, and the greeter's VMs,
                 # which install it. Before `*.md`: their licence notes are read.
-                blood/scoot-cursor/mocu/*)
+                src/scoot-cursor/mocu/*)
                   blood=true
                   greeter_vm=true
                   nix_flake=true ;;
@@ -303,29 +303,29 @@ jobs:
                 # The programs, on a pull request: their own job, and the lab's
                 # for the files its tests read. After `*.md`: their documents
                 # run nothing. First what only their packages can prove; the
-                # rest of blood/ meets those, and the VMs, in the merge queue
+                # rest of src/ meets those, and the VMs, in the merge queue
                 # (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
+                src/link.sh | src/label.sh | src/order/* | src/licenses/* | bench/package/package.sh | bench/package/order* | bench/package/processor.sh | bench/compositor/number-storm.py | bench/compositor/request-storm.py | bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 # What puts the Debian, Fedora and Arch packages to use.
-                blood/bench/package/distro*)
+                bench/package/distro*)
                   blood=true
                   blood_ship=true
                   blood_distro=true ;;
                 # What the docs site's token file is made from (site/scripts/
                 # look-tokens.py --check), and one of the files below.
-                blood/scootui/draw/measure.blood)
+                src/scootui/draw/measure.blood)
                   blood=true
                   lab=true
                   docs_site=true ;;
                 # The packages the lab's tests read numbers from
                 # (lab/tests/native.ts), and those its parity binary,
                 # scoot-look, is built from.
-                blood/scootui/draw/*.blood | blood/scootbar/*.blood | blood/scootlaunch/*.blood | blood/scootnotify/*.blood | blood/scoot-greet/*.blood | blood/scoot-look/* | blood/scoot-common/* | blood/scootkit/*.blood | blood/scoot/settings_table.blood | blood/scoot/switcher.blood | blood/package.lock)
+                src/scootui/draw/*.blood | src/scootbar/*.blood | src/scootlaunch/*.blood | src/scootnotify/*.blood | src/scoot-greet/*.blood | src/scoot-look/* | src/scoot-common/* | src/scootkit/*.blood | src/scoot/settings_table.blood | src/scoot/switcher.blood | package.lock)
                   blood=true
                   lab=true ;;
-                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
+                src/* | bench/* | workspace.blood | package.lock | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
                   blood=true ;;
                 # The development shell runs it too.
                 scripts/blood-trim)
@@ -339,7 +339,7 @@ jobs:
                   blood=true
                   blood_ship=true ;;
                 # Their login VM, and their Debian, Fedora and Arch packages
-                # (blood/PACKAGE.md, blood/DISTRO.md): no test reads these.
+                # (docs/PACKAGE.md, docs/DISTRO.md): no test reads these.
                 nix/blood-vm-test.nix)
                   nix_flake=true
                   blood_ship=true ;;
@@ -365,7 +365,7 @@ jobs:
                   promo=true
                   nix_flake=true ;;
                 # The rules the lab shares with the programs, a file of cases each,
-                # which the programs' tests read too (blood/scoot-prove/shared.blood).
+                # which the programs' tests read too (src/scoot-prove/shared.blood).
                 # Before `lab/*`.
                 lab/tests/fixtures/*)
                   blood=true
@@ -412,7 +412,7 @@ jobs:
                 scripts/update-pnpm-deps-hash) ;;
                 # The pre-push gate and its Claude Code hook, and CI's own checks:
                 # repo-rules runs them and their tests on
-                # every change, and no file under lab/, site/, blood/, nix/ or vm/
+                # every change, and no file under lab/, site/, src/, nix/ or vm/
                 # reads them (ScriptsReadByNoJobTest in
                 # scripts/test_check_ci_filters.py), so a change to them alone
                 # runs nothing more.
@@ -652,7 +652,7 @@ jobs:
           python3 scripts/check-ci-filters.py
           python3 scripts/test_bloodtest_audit.py
           python3 scripts/test_night_jobs.py
-          python3 blood/bench/plants-parts-test.py
+          python3 bench/plants-parts-test.py
       - name: Check the repository's rules
         if: ${{ !cancelled() }}
         run: scripts/check-repo-rules
@@ -675,8 +675,8 @@ jobs:
       - name: Planted bugs of the packages have their place
         if: ${{ !cancelled() }}
         run: |
-          python3 blood/bench/package/package-plants.py --check
-          python3 blood/bench/package/distro-plants.py --check
+          python3 bench/package/package-plants.py --check
+          python3 bench/package/distro-plants.py --check
       - name: The scootgreet packages' script filler and its check (sh on stand-ins)
         if: ${{ !cancelled() }}
         run: python3 packaging/scootgreet/test_fill_scripts.py
@@ -889,7 +889,7 @@ jobs:
   # reads (the NixOS module files they import, docs/examples/ through the
   # shipped looks' records, the session's launcher and units and the
   # greeter's scripts under resources/, the cursor theme's shapes under
-  # blood/scoot-cursor/mocu/; all pinned by GreeterVmTest in
+  # src/scoot-cursor/mocu/; all pinned by GreeterVmTest in
   # scripts/test_check_ci_filters.py), the catch-all (other nix/ files,
   # flake.*, ...), and in the merge queue any change of the programs in Blood.
   # The desktop VMs run stand-ins for scoot and the desktop's other programs.
@@ -942,7 +942,7 @@ jobs:
   # match a freshly built `scoot-look validate` (lab/tests/parity.test.ts;
   # SCOOT_LOOK_REQUIRE=1 makes a missing binary a failure, not a skip).
   # Node and pnpm come from the flake's nixpkgs, like the docs site's. Runs
-  # when lab/, looks/, docs/examples/ or a package in blood/ whose numbers
+  # when lab/, looks/, docs/examples/ or a package in src/ whose numbers
   # it reads change, on the catch-all, and at night; fail open
   # like the other jobs.
   lab:
@@ -972,7 +972,7 @@ jobs:
           name: scoot-sh
 
       # Built without the nine other programs, and the same to the byte
-      # (blood/bench/package/package.sh, `tests.alone`).
+      # (bench/package/package.sh, `tests.alone`).
       - name: Build scoot-look (the parity check's reference)
         run: |
           built=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.scootlook)
@@ -1104,8 +1104,8 @@ jobs:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/gl-determinism.cjs
 
-  # The programs written in Blood (blood/, blood/README.md): checked, and all of
-  # their tests, from nothing. Runs when blood/ or
+  # The programs written in Blood (src/, docs/README.md): checked, and all of
+  # their tests, from nothing. Runs when src/ or
   # what builds it changes, on the catch-all, and nightly. In halves, so that
   # the answer comes within five minutes (dev/ci.md has what each costs).
   # A pull request is answered by arm64 alone, whose tests are the same: of 197
@@ -1143,7 +1143,7 @@ jobs:
           run=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
             found=0
-            grep -qE '^(scripts/(test_)?blood[-_]|nix/blood|flake\.(nix|lock)$|blood/package\.lock$|\.github/workflows/ci\.yml$)' <<<"$changed" || found=$?
+            grep -qE '^(scripts/(test_)?blood[-_]|nix/blood|flake\.(nix|lock)$|package\.lock$|\.github/workflows/ci\.yml$)' <<<"$changed" || found=$?
             # 1 is "none of them"; more is an error of grep.
             [ $found != 1 ] || run=false
           fi
@@ -1152,19 +1152,19 @@ jobs:
       # What takes seconds and is the same on every machine: names of scripts
       # and pages that are gone, planted bugs whose text is gone, arithmetic
       # that a number from outside could make trap, scripts that red.txt does
-      # not know, and the tests of blood/'s own tools.
+      # not know, and the tests of src/'s own tools.
       - name: Names, planted bugs and tools
         if: ${{ matrix.arch == 'arm64' && matrix.half == 1 }}
         run: |
-          python3 blood/bench/names.py
-          python3 blood/bench/plants --check
-          python3 blood/bench/outside-numbers.py
-          bash blood/bench/numbers-test.sh
-          bash blood/bench/red-test.sh --list
+          python3 bench/names.py
+          python3 bench/plants --check
+          python3 bench/outside-numbers.py
+          bash bench/numbers-test.sh
+          bash bench/red-test.sh --list
           python3 scripts/test_update_blood.py
           python3 scripts/test_blood_sbom.py
-          blood/bench/package/version.sh
-          bash blood/bench/package/order-test.sh
+          bench/package/version.sh
+          bash bench/package/order-test.sh
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
@@ -1192,31 +1192,30 @@ jobs:
       # Only what it downloads. Never what it compiled or which tests passed:
       # Blood 0.0.22 took old code for new after some edits, and then said that a
       # test passed which should fail. 0.0.24 was not seen to, which is no proof
-      # (blood/bench/cache-edits.py). A runner is thrown away, so nothing grows.
+      # (bench/cache-edits.py). A runner is thrown away, so nothing grows.
       - name: Restore Blood's downloads
         id: blood-pkgs
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/blood/v1/pkgs
-          key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
+          key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'package.lock') }}
 
       # All of it compiles, also what no test reaches. In the half whose tests
       # take less time.
       - name: blood check
         if: ${{ matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        working-directory: blood
         run: |
           blood pkg fetch
           blood check
 
       # On a Mac scoot is a client, and no job runs on one. Everything but the
-      # last step of its build is done here (blood/PACKAGE.md, "On a Mac").
+      # last step of its build is done here (docs/PACKAGE.md, "On a Mac").
       # After `blood check`, which leaves it a third of the work.
       - name: The client still builds for macOS
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        run: python3 blood/bench/mac-symbols.py
+        run: python3 bench/mac-symbols.py
 
       - name: The tests
         id: tests
@@ -1224,7 +1223,7 @@ jobs:
         env:
           HALF: ${{ matrix.half }}
         run: |
-          (cd blood && blood pkg fetch)
+          blood pkg fetch
           scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"
 
       - name: blood-test fails when it should
@@ -1381,7 +1380,7 @@ jobs:
           fi
 
       - name: The packages
-        run: blood/bench/package/package.sh --once
+        run: bench/package/package.sh --once
 
       # Another seed for each run, which it prints; `--seed N --rounds 1` plays
       # that one again. The storms mostly wait for answers, so they run beside
@@ -1401,7 +1400,7 @@ jobs:
           # storms fewer steps a second.
           seconds=50; [ "$ARCH" != x86-64 ] || seconds=75
           for storm in number-storm request-storm; do
-            python3 "blood/bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
+            python3 "bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
             declare "${storm%-storm}=$!"
           done
           if [ "$ARCH" = x86-64 ]; then
@@ -1422,7 +1421,7 @@ jobs:
           else
             least number-storm steps 20402; least request-storm requests 7745
           fi
-          python3 blood/bench/compositor/far-hostile.py "$scoot" || bad=1
+          python3 bench/compositor/far-hostile.py "$scoot" || bad=1
           [ $bad = 0 ]
           if [ "$ARCH" = x86-64 ]; then
             nix build --out-link result-blood-vm .#legacyPackages.x86_64-linux.scoot-blood-vm
@@ -1451,7 +1450,7 @@ jobs:
           if-no-files-found: error
 
   # The packages for Debian, Ubuntu, Fedora, openSUSE and Arch
-  # (blood/DISTRO.md): put over the last Rust ones and back in every format, then
+  # (docs/DISTRO.md): put over the last Rust ones and back in every format, then
   # installed, used and removed in a clean system: here the oldest glibc and
   # one more format on each processor. When packaging/, their Nix files or their
   # scripts change, and by hand; else blood-nightly.yml sees it, on all
@@ -1502,7 +1501,7 @@ jobs:
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
           nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
           read -ra systems <<<"$SYSTEMS"
-          blood/bench/package/distro.sh result-distro distro-out "${systems[@]}"
+          bench/package/distro.sh result-distro distro-out "${systems[@]}"
 
       - name: Keep what the systems said and showed
         if: failure()

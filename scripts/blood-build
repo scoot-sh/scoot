@@ -15,7 +15,7 @@
 #
 # FOR YOUR DESK ONLY. What is shipped, measured or reported is built from nothing: the
 # Nix package, whose programs also have their functions in order and so hold less memory
-# (blood/PACKAGE.md), or `BLOOD_PROGRAMS=... scripts/blood-fresh scripts/blood-build`.
+# (docs/PACKAGE.md), or `BLOOD_PROGRAMS=... scripts/blood-fresh scripts/blood-build`.
 #
 # What it keeps lies in Blood's cache folder. scripts/blood-trim keeps that small, for all
 # checkouts together, and says how to delete it.
@@ -24,7 +24,9 @@ case ${1-} in -h | --help) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd)
 trim=$here/blood-trim self=$here/${0##*/}
-cd "$here/../blood"
+cd "$here/../src"
+# What says which packages there are, and which of others they take.
+members=(); for f in ../workspace.blood ../package.lock; do [ ! -e "$f" ] || members+=("$f"); done
 to=${BLOOD_DB:-$("$trim" --where)}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
 made=$to/made lock=$to/made.lock now=$to/made.$$
@@ -120,14 +122,14 @@ changes() {
     # The find and the stat of macOS.
     find . -maxdepth 0 -printf '' 2>/dev/null || show=(-exec /usr/bin/stat -L -f '%i %Fc %N' {} +)
     {
-        find -L . ! -path './bench/*' ! -path '*/.*/*' "${show[@]}"
+        find -L . "${members[@]}" ! -path '*/.*/*' "${show[@]}"
         [ ! -d "$packages" ] || find -L "$packages" "${show[@]}"
         find -L "${named[@]}" -maxdepth 0 "${show[@]}"
     } | LC_ALL=C sort | awk -v now="$(date +%s)" '{ print } $2 !~ /\.[0-9]*[1-9]/ && $2 > now - 3600 { whole = 1 } END { exit whole }'
 }
 # lists FOLDER: writes there, for each program, all that it is made of: how, and a line with
 # the hash of each file of its package, of all packages that one names by a path, and of
-# blood/ that belongs to no package. bench/ is not in any program. Nothing is written for a
+# src/ that belongs to no package, and of the workspace. bench/ is not in any program. Nothing is written for a
 # program whose package takes something in a way that this does not understand.
 lists() {
     [ ! -e "$1" ] || rm -rf "$1"
@@ -135,7 +137,7 @@ lists() {
     # Side by side, and in this order. Each says that it came to its end.
     cat <(blood --version | sed 's/^/how /' && echo end) <(how | sed 's/^/how /' && echo end) <(c_libraries | sed 's/^/how /' && echo end) <(downloads "$packages" | sed 's/^/how /' && echo end) <(
         for i in "${!names[@]}"; do echo "program ${names[$i]} ${entries[$i]} ${opts[$i]}"; done
-        find . -name package.blood ! -path './bench/*' ! -path '*/.*/*' -exec awk '
+        find . -name package.blood ! -path '*/.*/*' -exec awk '
             FNR == 1 { at = FILENAME; sub(/\/package.blood$/, "", at) }
             !(at in named) && match($0, /name: "[^"]*"/) { named[at] = 1; print "package", at, substr($0, RSTART + 7, RLENGTH - 8) }
             {
@@ -143,7 +145,7 @@ lists() {
                 if ($0 !~ /^ *\/\// && $0 ~ /"[^" ]*\.\.|"\/|batches|include|lib_dirs|_flags/) print "doubt", at
             }
         ' {} + && echo end
-    ) <(find . \( -type f -o -type l \) ! -path './bench/*' ! -path '*/.*/*' -print0 | LC_ALL=C sort -z | xargs -0 $sum | sed 's/^/file /' && echo end) | awk -v to="$1" '
+    ) <(find . "${members[@]}" \( -type f -o -type l \) ! -path '*/.*/*' -print0 | LC_ALL=C sort -z | xargs -0 $sum | sed 's/^/file /' && echo end) | awk -v to="$1" '
         $1 == "end" { ends++ }
         $1 == "how" { how = how $0 "\n" }
         $1 == "program" { names[++n] = $2; entry[$2] = $3; opt[$2] = $4 }
@@ -272,7 +274,7 @@ build() {
         ahead=$!
     fi
     # Blood refuses an object when another blood puts its own under that name meanwhile
-    # (blood/TESTS.md), so each program keeps its own with its store.
+    # (docs/TESTS.md), so each program keeps its own with its store.
     BLOOD_DB=$to/kept-${names[$1]} BLOOD_CACHE_DIR=$to/kept-${names[$1]}/cache BLOOD_PKG_CACHE=$packages blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 &
     run=$!
     wait "$run" || r=$?

@@ -1,0 +1,8 @@
+/// The Blood half of bench/speed/small.sh: reads what the Rust half reads, and says
+/// what it made of it.
+Package {
+    name: "small_probe"
+    entry: "small_probe.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scootkit", source: .Path { path: "../../../src/scootkit" }, allow_ffi: true }, Dep { name: "zone", source: .Path { path: "../../../src/scoot-zone" }, caps: [.Fs, .Env], allow_ffi: true }]
+}

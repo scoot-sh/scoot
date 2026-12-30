@@ -49,7 +49,7 @@ sys.exit(int(read("gate.rc", "0")))
 
 GATE_FAILURE = """ok   repo rules (1.9s)
 FAIL nix fmt (1 file(s)) (1.8s)
-     Diff in blood/scoot/help.blood
+     Diff in src/scoot/help.blood
 FAIL PR title (fix(scoot): x) (0.0s)
      the title does not name scootbar
 pre-push: 2 changed file(s) since origin/main, 1.9s
@@ -234,7 +234,7 @@ class Hook(unittest.TestCase):
         first = result.stderr.splitlines()[0]
         self.assertIn("nix fmt (1 file(s))", first)
         self.assertIn("PR title", first)
-        self.assertIn("Diff in blood/scoot/help.blood", result.stderr)
+        self.assertIn("Diff in src/scoot/help.blood", result.stderr)
         self.assertIn("the title does not name scootbar", result.stderr)
         self.assertEqual(result.stdout, "")
 

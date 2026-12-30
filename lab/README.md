@@ -141,7 +141,7 @@ update the pin in `nix/design-lab.nix`.
   scootlock's lock screen (both modes, its text opposite the wallpaper's
   subject; the card and column directions, and a photo's left side, in
   aspirational mode only). Geometry follows the native sources
-  in `../blood/` (`scoot-core/layout.blood`, `scootlaunch/layout.blood`,
+  in `../src/` (`scoot-core/layout.blood`, `scootlaunch/layout.blood`,
   `scootnotify/stack.blood`, `scootbar/popups.blood`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen:
   in scoot-native mode the one that ships (the card and the power row), in
@@ -156,7 +156,7 @@ update the pin in `nix/design-lab.nix`.
   unlock, three failures lock out). It solves the backdrop's scrim on the
   real blurred wallpaper and measures every text against the pixels behind
   it (`lab.authKitReport()`). Its tokens are `src/tokens/auth.ts`, pinned to
-  `blood/scootui/draw/shape.blood` by `tests/auth.test.ts`; every
+  `src/scootui/draw/shape.blood` by `tests/auth.test.ts`; every
   component is a `gap:auth-*` until its native widget lands. Untrusted text
   (PAM's messages, names) goes through one sanitizer, `boundText` in
   `src/scene/auth/text.ts`, the twin of `scootui::bound_text`. The header's
@@ -216,10 +216,10 @@ native design decision lands in the lab's tokens and mocks in the same PR
 as the programs, and an entry in `src/fidelity/approximations/` names each
 place the lab draws a native effect a little differently. The shared
 tokens are pinned against their native sources: `tests/signature.test.ts`
-reads `blood/scootkit/hue.blood` (the app color) and the
+reads `src/scootkit/hue.blood` (the app color) and the
 notifier's layout, `tests/surface.test.ts` reads
-`blood/scootui/draw/measure.blood`, and `tests/bar-shape.test.ts` reads
-`blood/scootbar/chrome.blood` (the bar's shape and chrome numbers)
+`src/scootui/draw/measure.blood`, and `tests/bar-shape.test.ts` reads
+`src/scootbar/chrome.blood` (the bar's shape and chrome numbers)
 and the allowlist's `BAR_SHAPES`, `BAR_CHROMES` and `PILL_SHAPES`.
 
 Where a comment names a `.rs` file, a number or a rule came from scoot's
@@ -292,7 +292,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.listScenes()` | each catalog look's own scene (the lab ships no [scene library](LOOKS.md#the-scene-library)), with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
-  | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `blood/scootbg/field.blood`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
+  | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `src/scootbg/field.blood`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](../dev/lab-wallpaper-engine.md#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot?, palette? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
@@ -508,7 +508,7 @@ from afterglow for a dark image and linen for a light one, as the CLI does;
 `base: null` (the menu's **none**, like `--no-base`) makes a complete look
 with scoot's default structure. The port is
 [`src/tokens/from-image.ts`](src/tokens/from-image.ts); the native one is
-`blood/scoot-look/picture.blood`. Change both together.
+`src/scoot-look/picture.blood`. Change both together.
 
 Given the same pixels, the two produce the same palette.
 `tests/fixtures/from-image/` holds pixel maps (real wallpapers as

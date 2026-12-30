@@ -40,10 +40,12 @@ if [ "${1-}" = --plants ]; then
     plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
     exit $lived
 fi
-mkdir -p "$dir/scripts" "$dir/nix" "$dir/blood"/{one,two,both}
-cp "$script" "$dir/scripts/blood-build"
-cp "$(dirname "$0")/blood-trim" "$dir/scripts/"
-cd "$dir/blood"
+# Blood takes no store inside a workspace, so what is not of the checkout lies beside it.
+t=$dir/t
+mkdir -p "$t/scripts" "$t/nix" "$t/src"/{one,two,both}
+cp "$script" "$t/scripts/blood-build"
+cp "$(dirname "$0")/blood-trim" "$t/scripts/"
+cd "$t/src"
 export BLOOD_DB=$dir/stores TMPDIR=$dir
 # In CI nothing is left alone; this tests the desk.
 unset CI BLOOD_FRESH NIX_BUILD_TOP
@@ -63,7 +65,7 @@ cat >../nix/blood-apps.nix <<'E'
   };
   binaryOf = name: name;
 E
-echo 'Workspace { members: ["one", "two", "both"] }' >workspace.blood
+echo 'Workspace { members: ["src/one", "src/two", "src/both"] }' >../workspace.blood
 echo 'Package { name: "both" }' >both/package.blood
 printf 'namespace both\n\npub fn word() -> str { "first" }\n' >both/word.blood
 for p in one two; do
@@ -129,14 +131,14 @@ left "a file that cannot be read, so all are built" 0
 left "    and again" 0
 chmod a+r one/icon.png
 changed "and can be read" 0
-echo 'Lock { deps: [] }' >package.lock
+echo 'Lock { deps: [] }' >../package.lock
 changed "the lock file" 0
 mkdir order && echo main >order/one.txt
 changed "an order list" 0
 sed -i.old 's/name: "both"/name:  "both"/' both/package.blood && rm both/package.blood.old
 left "a package that is not understood, always" 0
 left "    and again" 0
-echo 'Package { name: "both", batches: [Batch { name: "all", include: ["both/*.blood"] }] }' >both/package.blood
+echo 'Package { name: "both", batches: [Batch { name: "all", include: ["src/both/*.blood"] }] }' >both/package.blood
 left "one that names files, which could be anywhere" 0
 left "    and again" 0
 echo 'Package { name: "both" }' >both/package.blood
@@ -228,11 +230,11 @@ meanwhile() {
     if [ "$(grep -c '^one: built' "$dir/out")" = 2 ] && [ "$("$bin/one")" = "one later" ]; then echo "ok: $1"; else bad=1; echo "FAILED: $1: $("$bin/one")"; cat "$dir/out"; fi
     left "    and then nothing is" 3
 }
-word=$dir/blood/both/word.blood
+word=$t/src/both/word.blood
 meanwhile "an edit that is taken back" "sed 's/later/wrong/' $word >$dir/new; cp $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word"
 meanwhile "a file that comes back as it was, with its date" "mv $word $dir/word; sed 's/later/wrong/' $dir/word >$word" "mv $dir/word $word"
 meanwhile "an edit that is taken back, and the date too" "sed 's/later/wrong/' $word >$dir/new; cp -p $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word; touch -r $dir/word $word"
-meanwhile "a file that was there for a while" "echo 'namespace both' >$dir/blood/both/more.blood" "rm $dir/blood/both/more.blood"
+meanwhile "a file that was there for a while" "echo 'namespace both' >$t/src/both/more.blood" "rm $t/src/both/more.blood"
 meanwhile "a package that was another for a while" "echo c >$dir/packages/abc/x.blood" "echo b >$dir/packages/abc/x.blood"
 # With its date as before: these are listed by date and size too, to the minute, and a new minute would build all again.
 note=$dir/libs/libm.note
@@ -362,8 +364,8 @@ rm -rf "$dir/stores/quick"
     echo "ok: --quick, one of them, beside the shipped ones" || { bad=1; echo "FAILED: --quick"; }
 # With the store of this checkout Blood builds these sources for another one too, and ends with 0.
 mkdir "$dir/other"
-cp -r "$dir/blood" "$dir/nix" "$dir/scripts" "$dir/other/"
-cd "$dir/other/blood"
+cp -r "$t" "$dir/other/"
+cd "$dir/other/t/src"
 sed -i.old 's/third/other/' both/word.blood
 try "a store made for another checkout, and what came of it is gone" 1 "two third one third " one
 grep -q "made for another checkout" "$dir/out" || { bad=1; echo "FAILED: it does not say whose store it is"; }

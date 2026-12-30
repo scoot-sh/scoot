@@ -549,7 +549,7 @@ export const lab = {
   },
   /**
    * Play a wallpaper transition from look `from` to look `to` on slot A,
-   * as scootbg draws it (its field math, blood/scootbg/field.blood; the chrome cross-fade as scoot and scootbar draw it):
+   * as scootbg draws it (its field math, src/scootbg/field.blood; the chrome cross-fade as scoot and scootbar draw it):
    * kind fade, wipe, grow, bloom, dawn, dusk or curtain, by default the
    * incoming look's own with its duration, position and glow. `t` (eased
    * progress, 0..1) freezes a frame for a screenshot; without it, or with

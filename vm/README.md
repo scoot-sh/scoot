@@ -103,9 +103,9 @@ Edit on the Mac, build and run in the VM:
 
 ```sh
 ssh -p 2222 dev@localhost
-nix develop /mnt/scoot#blood-ci        # the compiler and fonts for blood/
-cp -r /mnt/scoot/blood ~/blood         # build on the guest disk, not over 9p
-cd ~/blood && blood build scoot --release
+nix develop /mnt/scoot#blood-ci        # the compiler and fonts for src/
+mkdir ~/scoot && cp -r /mnt/scoot/{src,bench,workspace.blood,package.lock} ~/scoot  # build on the guest disk, not over 9p
+cd ~/scoot/src && blood build scoot --release
 ```
 
 Run it from the QEMU window's tty1 or over ssh: an ssh-started `--tty` run

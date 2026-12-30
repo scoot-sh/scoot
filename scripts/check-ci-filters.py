@@ -10,7 +10,7 @@ Nothing here is a hand-kept job list:
   evaluates them.
 - What the lab's sources, tests and scripts name outside lab/ must run the
   lab job.
-- What Blood's sources (blood/, bar its bench/) name outside blood/, as
+- What Blood's sources (src/, bar its bench/) name outside src/, as
   "../looks", must run the blood job; what nix/blood*.nix take from outside,
   as ../resources/scoot-session, the jobs of their packages.
 
@@ -37,11 +37,11 @@ UNGATED = {"changes", "repo-rules", "ci-ok"}
 # (path, the classify variable that must be true for it)
 HAND_PROBES = (
     # The programs and what builds them.
-    ("blood/scoot/main.blood", "blood"),
-    ("blood/scoot/server_tests.blood", "blood"),
-    ("blood/scootpam/converse.c", "blood"),
-    ("blood/package.lock", "blood"),
-    ("blood/workspace.blood", "blood"),
+    ("src/scoot/main.blood", "blood"),
+    ("src/scoot/server_tests.blood", "blood"),
+    ("src/scootpam/converse.c", "blood"),
+    ("package.lock", "blood"),
+    ("workspace.blood", "blood"),
     ("nix/blood.nix", "blood"),
     ("nix/blood-itself.c", "blood"),
     ("nix/blood-apps.nix", "blood"),
@@ -55,10 +55,10 @@ HAND_PROBES = (
     ("nix/blood-portable-cc.nix", "blood_distro"),
     ("nix/blood-rust-packages.nix", "blood_distro"),
     ("nix/blood-upgrade-check.nix", "blood_distro"),
-    ("blood/bench/package/distro.sh", "blood_distro"),
-    ("blood/link.sh", "blood_ship"),
-    ("blood/order/scoot.txt", "blood_ship"),
-    ("blood/licenses/LICENSE", "blood_ship"),
+    ("bench/package/distro.sh", "blood_distro"),
+    ("src/link.sh", "blood_ship"),
+    ("src/order/scoot.txt", "blood_ship"),
+    ("src/licenses/LICENSE", "blood_ship"),
     ("scripts/update-blood", "blood"),
     ("scripts/test_update_blood.py", "blood"),
     ("scripts/blood-fresh", "blood"),
@@ -288,41 +288,39 @@ def lab_reads(root):
                                   "check-ci-filters.py can find; name the files it reads literally")
                 reads |= {(rel_f, p) for p in found}
             # A program's source, which lab/tests/native.ts reads by its path
-            # under blood/.
-            reads |= {(rel_f, "blood/" + s) for s in _JS_STRING.findall(text)
-                      if s.endswith(".blood") and (root / "blood" / s).is_file()}
+            # under src/.
+            reads |= {(rel_f, "src/" + s) for s in _JS_STRING.findall(text)
+                      if s.endswith(".blood") and (root / "src" / s).is_file()}
     return reads, errors
 
 
 # --- the programs in Blood ----------------------------------------------------
-# `blood test` runs in blood/, so there a test finds what lies beside it as
+# `blood test` runs in src/, so there a test finds what lies beside it as
 # "../looks", also inside a string's ${...}.
 _BLOOD_PATH = re.compile(r'"(\.\./[\w./-]+)')
 
 
 def blood_reads(root):
-    """[(source, repo path)] that Blood's sources name outside blood/ and
+    """[(source, repo path)] that Blood's sources name outside src/ and
     that is there. Not bench/: the blood job runs no scene of it."""
     reads = []
-    for src in _walk(root / "blood", ".blood"):
+    for src in _walk(root / "src", ".blood"):
         rel_src = src.relative_to(root).as_posix()
-        if rel_src.startswith("blood/bench/"):
-            continue
         for lit in _BLOOD_PATH.findall(src.read_text(errors="replace")):
-            rel = os.path.normpath(os.path.join("blood", lit))
-            if not rel.startswith(("..", "blood/")) and rel not in (".", "blood") and (root / rel).exists():
+            rel = os.path.normpath(os.path.join("src", lit))
+            if not rel.startswith(("..", "src/")) and rel not in (".", "src") and (root / rel).exists():
                 reads.append((rel_src, rel))
     return reads
 
 
-# What their packages, and the machine that tries them, are made of beside blood/.
+# What their packages, and the machine that tries them, are made of beside src/.
 _NIX_FOLDER = re.compile(r"(?m)^\s*(\w+) = (\.\./[\w./-]+);")
 _NIX_NO_DOCUMENTS = re.compile(r'fileFilter \(\w+: !\w+\.hasExt "md"\) (\.\./[\w./-]+)')
 
 
 def blood_package_reads(root):
     """[(nix file, repo path)] that nix/blood*.nix take from outside nix/ and
-    blood/. A folder with a name (`resources = ../resources;`) counts by what is
+    src/. A folder with a name (`resources = ../resources;`) counts by what is
     taken from it, unless the name is used alone. A fileset says how it leaves
     the documents out, and its `root = ../.` is no read. Not the checks
     (*-tests.nix), which nix-check evaluates."""
@@ -339,7 +337,7 @@ def blood_package_reads(root):
                 found = (found - {folder}) | {folder + use for use in uses}
         for lit in sorted(found):
             target = os.path.normpath(os.path.join("nix", lit))
-            if target.startswith(("..", "blood", "nix")) or target == "." or not (root / target).exists():
+            if target.startswith(("..", "src", "nix")) or target in (".", "workspace.blood", "package.lock") or not (root / target).exists():
                 continue
             if lit in _NIX_NO_DOCUMENTS.findall(text):
                 reads += [(rel, p) for p in expand(root, Path(target)) if not p.endswith(".md")]

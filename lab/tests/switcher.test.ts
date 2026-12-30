@@ -32,7 +32,7 @@ import { launchLook, resolveLook } from "../src/tokens/resolve"
 const cards = "scootlaunch/cards.blood"
 const paint = "scootlaunch/switcher.blood"
 
-describe("the window switcher tokens (twin of blood/scootlaunch/cards.blood and switcher.blood)", () => {
+describe("the window switcher tokens (twin of src/scootlaunch/cards.blood and switcher.blood)", () => {
   it("keeps the switcher's numbers", () => {
     expect(MAX_CARDS).toBe(constant(cards, "MOST"))
     expect(CARD_W).toBe(constant(cards, "SIDE"))

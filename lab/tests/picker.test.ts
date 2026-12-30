@@ -1,5 +1,5 @@
 // The look picker's twin: its numbers are scootlaunch's own (read from
-// blood/scootlaunch/looks), its layout is a 1080p pane's, its inks hold 4.5:1 for every shipped look, and its model
+// src/scootlaunch/looks), its layout is a 1080p pane's, its inks hold 4.5:1 for every shipped look, and its model
 // moves as the program's does.
 import { describe, expect, it } from "vitest"
 import { constant, drawn, native } from "./native"

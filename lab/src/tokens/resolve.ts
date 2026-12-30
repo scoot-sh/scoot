@@ -1,6 +1,6 @@
 // Resolution: `extends`, derived palette roles, font sizes, and the per-app
 // values each scoot program ends up drawing with. Mirrors
-// blood/scoot-look/look.blood (defaults) and render.blood (fragments):
+// src/scoot-look/look.blood (defaults) and render.blood (fragments):
 // app defaults < look fragment < `apps.<app>` < the user's own config file.
 
 import { contrastRatio, gradientStops, luminance, mix, withAlpha } from "./color"

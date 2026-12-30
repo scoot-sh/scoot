@@ -1,5 +1,5 @@
 // Text on a translucent surface over a wallpaper the look cannot know:
-// blood/scoot-look/contrast.blood, ported. A translucent bar,
+// src/scoot-look/contrast.blood, ported. A translucent bar,
 // terminal or popup is measured against the worst wallpaper there is: the
 // fill at its opacity over white (the lightest it can composite to) or
 // black (the darkest), or, for an ink in between, the gray that brings the

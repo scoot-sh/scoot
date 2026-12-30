@@ -101,7 +101,7 @@ function over(top: [number, number, number], alpha: number, under: [number, numb
   return [top[0] * alpha + under[0] * (1 - alpha), top[1] * alpha + under[1] * (1 - alpha), top[2] * alpha + under[2] * (1 - alpha)]
 }
 
-/** `accent` at the glow's alpha `a` over `under`, at both ends of its dither (blood/scootui/draw/bake.blood's `lift`): the pixels around lie between. */
+/** `accent` at the glow's alpha `a` over `under`, at both ends of its dither (src/scootui/draw/bake.blood's `lift`): the pixels around lie between. */
 export function litEnds(accent: [number, number, number], a: number, under: [number, number, number]): [number, number, number][] {
   if (a <= 0) return [under]
   const lit = over(accent, a, under)
@@ -185,7 +185,7 @@ export function worstIn(c: Composite, rect: Rect, ink: string, inkAlpha = 1, fil
  * alpha held to the text's end. A look that still does not read has no
  * contrast to spare: it gives up the glow and the paler inks (`full`) and
  * tries again from `start`, now up to 1, where the picture is hidden there. As
- * scootlock and scootgreet do (blood/scootui/draw/bake.blood).
+ * scootlock and scootgreet do (src/scootui/draw/bake.blood).
  */
 export function stronger(s: ScrimAlphas, end: number, start: ScrimAlphas): ScrimAlphas | null {
   const text = Math.round(s.text * 255)

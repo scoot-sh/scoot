@@ -28,9 +28,9 @@ compatibility; these numbers do.
 
 | Contract | Constant | Between | Enforced |
 |---|---|---|---|
-| scoot IPC | `PROTOCOL_VERSION` in `blood/scoot-ipc/response.blood` | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 18)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
-| scootbg control | `PROTOCOL` in `blood/scootbg/request.blood` | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
-| scootbar control | `"protocol": 1` in `blood/scootbar/msg.blood` | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
+| scoot IPC | `PROTOCOL_VERSION` in `src/scoot-ipc/response.blood` | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 18)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
+| scootbg control | `PROTOCOL` in `src/scootbg/request.blood` | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
+| scootbar control | `"protocol": 1` in `src/scootbar/msg.blood` | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
 | Looks `schema` | not landed yet | the looks a desktop profile reads | To be numbered and checked when it lands. |
 
 scootbar talks to the compositor through standard Wayland protocols. Its only
@@ -74,7 +74,7 @@ decides it in the release PR.
 - "Breaking" means the public interface above: a removed or renamed flag,
   config key or request, a reply field that changes meaning, or a protocol
   bump an older peer cannot speak.
-- A commit counts only if it changes the programs that a release ships: `blood/`
+- A commit counts only if it changes the programs that a release ships: `src/`
   without its tests, documents, `bench/` and `licenses/`; the compiler and its
   settings (`nix/blood.nix`, `nix/blood-itself.c`, `nix/blood-apps.nix`,
   `nix/blood-portable-cc.nix`);
@@ -172,7 +172,7 @@ scoot 0.2.1+14.g615608c (ipc protocol 13)
 
 The line keeps its shape (`scoot X (ipc protocol N)`); only `X` grows the
 suffix, and the IPC `version` reply carries the same string.
-`blood/label.sh` works it out from `git describe` and has a build carry it, as
+`src/label.sh` works it out from `git describe` and has a build carry it, as
 `scripts/blood-build` does:
 
 - At a `vX.Y.Z` tag, or from a tree with no `.git` (the release tarball, a

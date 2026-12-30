@@ -14,7 +14,7 @@
 //
 // The colon is two dots drawn by hand, about the stroke's width and centered
 // on the cap height. The login and lock screens take the font's own, raised
-// (blood/scootui/draw/words.blood; auth-clock-digits in src/fidelity). Both draw Inter, Light
+// (src/scootui/draw/words.blood; auth-clock-digits in src/fidelity). Both draw Inter, Light
 // (300) on dark looks and Regular (400) on light ones, the time in the
 // variable Inter at its display optical size (the browser's automatic
 // font-optical-sizing; natively the opsz axis at its maximum).

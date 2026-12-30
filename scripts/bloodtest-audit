@@ -12,9 +12,9 @@ that a test failed is for the job that has to be green to say."""
 import json, os, re, subprocess, sys
 from pathlib import Path
 
-HERE = os.path.dirname(os.path.realpath(__file__)); BLOOD = os.path.join(os.path.dirname(HERE), "blood")
+HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE); BLOOD = os.path.join(TOP, "src")
 # It has a manifest for a build beside a checkout of Rust's sources, and no test.
-NOT = "blood/bench/probes/lock-pixels-rust"
+NOT = "bench/probes/lock-pixels-rust"
 # What blood-test says at the end of each group.
 GROUP = re.compile(r"^([a-z0-9_-]+), \d+ s: (.*)$")
 PLACE = re.compile(r"\(([\w./-]+\.blood):\d+\)")
@@ -22,7 +22,7 @@ BAD = re.compile(r"\b(?:blood failure: |timeout cases=|timed out|refused )")
 
 
 def ask(*words):
-    r = subprocess.run([os.environ.get("BLOODTEST") or "bloodtest", "list", "--json", *words, "blood/"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    r = subprocess.run([os.environ.get("BLOODTEST") or "bloodtest", "list", "--json", *words, "src/", "bench/"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     if r.returncode: sys.exit(2)
     return {x["key"]: x for x in json.loads(r.stdout)["run"] if not x["path"].startswith(NOT)}
 
@@ -38,15 +38,20 @@ def picks(base, out):
     return 0
 
 
+def folder(package):
+    """Where a package is that blood-test names, as it stands in src/."""
+    return os.path.normpath("src/" + package)
+
+
 def names():
     """The folder of each package, by the word that its tests' names begin with."""
     at = {}
-    for folder, _, files in os.walk(BLOOD):
+    for folder, _, files in (x for top in ("src", "bench") for x in os.walk(os.path.join(TOP, top))):
         for f in files:
             if not f.endswith(".blood"): continue
             own = folder
-            while own != BLOOD and not os.path.exists(own + "/package.blood"): own = os.path.dirname(own)
-            if own == BLOOD: continue
+            while own != TOP and not os.path.exists(own + "/package.blood"): own = os.path.dirname(own)
+            if own == TOP: continue
             for word in re.findall(r"^namespace (\w+)", Path(folder, f).read_text(errors="replace"), re.M): at.setdefault(word, set()).add(os.path.relpath(own, BLOOD))
     return at
 
@@ -61,7 +66,7 @@ def failures(log, groups):
             found = set(); nameless = False
             for l in said:
                 bad = BAD.search(l)
-                for place in PLACE.findall(l) if bad else (): found |= {p for p in groups[m[1]] if place.startswith(p + "/")}
+                for place in PLACE.findall(l) if bad else (): found |= {p for p in groups[m[1]] if place.startswith(folder(p) + "/")}
                 # A test that timed out is named only by the line that says how to run it again.
                 word = re.search(r"refused (\w+)\.", l) if bad else nameless and re.search(r"^ *rerun: blood test '?(\w+)\.", l)
                 if word: words = words or names(); found |= words.get(word[1], set()) & groups[m[1]]
@@ -73,7 +78,7 @@ def failures(log, groups):
 
 def judge(picked, all, groups, failed):
     """(missed, unsure): packages that failed and were not picked, and what cannot be told, in words."""
-    folder = lambda p: "blood/" + p; missed = []; unsure = []
+    missed = []; unsure = []
     parts = lambda p: [k for k, path in all.items() if path == folder(p)]
     for group, packages in failed.items():
         if not packages:

@@ -96,39 +96,42 @@ class ReleasePrTest(unittest.TestCase):
     # -- what is released, and as what -------------------------------------------
 
     def test_a_fix_in_blood_alone_is_a_release_with_its_entry(self):
-        self.commit("fix(scootbar): show the clock (#12)", "blood/scootbar/clock.blood")
+        self.commit("fix(scootbar): show the clock (#12)", "src/scootbar/clock.blood")
         self.assertEqual(self.planned(), (
             "0.9.1", "### scootbar\n\n- fixed: show the clock ([#12](https://github.com/scoot-sh/scoot/pull/12))"))
 
     def test_what_the_released_programs_are_made_of_counts(self):
-        for path in ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-itself.c",
-                     "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock"):
+        for path in ("src/scoot/a.blood", "src/link.sh", "src/order/scoot.txt", "workspace.blood", "package.lock", "nix/blood.nix",
+                     "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock",
+                     # Where they were until December 2026.
+                     "blood/scoot/a.blood", "blood/order/scoot.txt", "blood/workspace.blood", "blood/package.lock"):
             with self.subTest(path=path):
                 self.commit("fix(scoot): mend it", path)
                 self.assertEqual(self.planned()[0], "0.9.1")
                 self.git("reset", "-q", "--hard", "HEAD~1")
 
     def test_what_is_in_no_program_is_no_release(self):
-        for path in ("blood/bench/good-programs.sh", "blood/PORT.md", "blood/scoot/README.md", "blood/scoot/seat_tests.blood", "blood/licenses/x.txt",
-                     "site/a.md", "nix/blood-distro.nix", "packaging/x", "docs/x.md", "bloody/x", "scripts/x"):
+        for path in ("bench/good-programs.sh", "docs/PORT.md", "src/scoot/README.md", "src/scoot/seat_tests.blood", "src/licenses/x.txt",
+                     "site/a.md", "nix/blood-distro.nix", "packaging/x", "docs/x.md", "bloody/x", "scripts/x",
+                     "blood/bench/x.sh", "blood/PORT.md", "blood/scoot/seat_tests.blood", "blood/licenses/x.txt"):
             self.commit("fix(scoot): mend it", path)
         self.assertIn("no program has changed since v0.9.0", self.planned()[1])
 
     def test_one_file_of_a_program_among_others_is_enough(self):
-        self.commit("fix(scoot): mend it", "a.md", "blood/bench/good-programs.sh", "blood/scoot/seat.blood", "z.md")
+        self.commit("fix(scoot): mend it", "a.md", "bench/good-programs.sh", "src/scoot/seat.blood", "z.md")
         self.assertEqual(self.planned()[0], "0.9.1")
 
     def test_a_deleted_file_counts(self):
-        self.commit("feat(scoot): a", "blood/scoot/old.blood")
+        self.commit("feat(scoot): a", "src/scoot/old.blood")
         self.git("tag", "v0.9.1")
         self.version("0.9.1")
-        self.git("rm", "-q", "blood/scoot/old.blood")
+        self.git("rm", "-q", "src/scoot/old.blood")
         self.commit("refactor(scoot): without it")
         self.assertEqual(self.planned(), ("0.9.2", "### scoot\n\n- changed: without it"))
 
     def test_housekeeping_is_not_listed(self):
         for kind in ("test", "ci", "build", "chore", "docs", "style"):
-            self.commit(f"{kind}(scoot): x", f"blood/scoot/{kind}.blood")
+            self.commit(f"{kind}(scoot): x", f"src/scoot/{kind}.blood")
         self.assertIn("no program has changed", self.planned()[1])
 
     def test_a_breaking_change_raises_the_minor_below_one(self):
@@ -136,14 +139,14 @@ class ReleasePrTest(unittest.TestCase):
                         "fix(scoot): x\n\nBREAKING CHANGE:\nthe key is gone", "fix(scoot): x\n\n* one\n\n* BREAKING CHANGE: the key is gone",
                         "fix(scoot): x\n\n- BREAKING-CHANGE: the key is gone", "fix(scoot): x\n\n* fix(scoot): one\n\n* feat(scoot)!: two", "fix(scoot): x\n\n* feat!: two"):
             with self.subTest(message=message):
-                self.commit(message, "blood/scoot/a.blood")
+                self.commit(message, "src/scoot/a.blood")
                 version, text = self.planned()
                 self.assertEqual(version, "0.10.0")
                 self.assertIn("[**breaking**] x", text)
                 self.git("reset", "-q", "--hard", "HEAD~1")
 
     def test_only_a_line_of_its_own_says_breaking(self):
-        self.commit("fix(scoot): x\n\nThis is no BREAKING CHANGE: nobody sees it.\nNor is feat(scoot)!: here.\n* beware!: of this\n* fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): x\n\nThis is no BREAKING CHANGE: nobody sees it.\nNor is feat(scoot)!: here.\n* beware!: of this\n* fix(scoot): one", "src/scoot/a.blood")
         self.assertEqual(self.planned()[0], "0.9.1")
 
     # -- what was taken back ---------------------------------------------------------
@@ -153,7 +156,7 @@ class ReleasePrTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD").strip()
 
     def test_a_change_and_its_revert_cancel_each_other(self):
-        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
+        self.commit("feat(scootbar)!: an odd clock (#1)", "src/scootbar/clock.blood")
         self.revert()
         self.assertIn("no program has changed", self.planned()[1])
         # As a squashed pull request says it, with what is in no program besides.
@@ -161,12 +164,12 @@ class ReleasePrTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock (#1)" (#2)')
         self.assertIn("no program has changed", self.planned()[1])
-        self.commit("fix(scoot): mend it (#3)", "blood/scoot/a.blood")
+        self.commit("fix(scoot): mend it (#3)", "src/scoot/a.blood")
         self.assertEqual(self.planned()[0], "0.9.1")
         self.assertNotIn("clock", self.planned()[1])
 
     def test_a_reverted_revert_leaves_the_change(self):
-        self.commit("feat(scootbar)!: an odd clock", "blood/scootbar/clock.blood")
+        self.commit("feat(scootbar)!: an odd clock", "src/scootbar/clock.blood")
         self.revert(self.revert())
         self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
         # As squashed pull requests, which name no commit.
@@ -178,7 +181,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
 
     def test_a_revert_of_the_revert_leaves_the_change_under_githubs_title_too(self):
-        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
+        self.commit("feat(scootbar)!: an odd clock (#1)", "src/scootbar/clock.blood")
         self.revert()
         self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock (#1)" (#2)')
         self.revert()
@@ -186,7 +189,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock ([#1](https://github.com/scoot-sh/scoot/pull/1))"))
 
     def test_two_reverts_do_not_take_back_one_change(self):
-        change = self.commit("feat(scootbar): an odd clock", "blood/scootbar/clock.blood")
+        change = self.commit("feat(scootbar): an odd clock", "src/scootbar/clock.blood")
         self.revert()
         self.git("checkout", "-q", change, "--", ".")
         self.git("commit", "-q", "-m", "feat(scootbar): the clock again")
@@ -195,14 +198,14 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_a_change_that_came_and_went_twice_is_gone(self):
         for _ in range(2):
-            self.commit("feat(scootbar)!: an odd clock", "blood/scootbar/clock.blood")
+            self.commit("feat(scootbar)!: an odd clock", "src/scootbar/clock.blood")
             self.revert()
             self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock"')
         self.assertIn("no program has changed", self.planned()[1])
 
     def test_a_revert_that_is_not_the_whole_change_hides_nothing(self):
         lines = [f"line {n}" for n in range(30)]
-        clock, hands = "blood/scootbar/clock.blood", "blood/scootbar/hands.blood"
+        clock, hands = "src/scootbar/clock.blood", "src/scootbar/hands.blood"
         self.put(clock, "\n".join(lines))
         self.commit("chore: a clock", hands)
         self.git("tag", "-f", "v0.9.0")
@@ -213,7 +216,7 @@ class ReleasePrTest(unittest.TestCase):
                                        ("a file too few", lines, None, {}),
                                        ("something new in it", ["new", *lines[1:]], old, {}),
                                        ("spaces only", [*lines[:29], "  " + lines[29]], old, {}),
-                                       ("a new file", lines, old, {"blood/scoot/new.blood": "new"})):
+                                       ("a new file", lines, old, {"src/scoot/new.blood": "new"})):
             for body in ("", f"\n\nThis reverts commit {change}.", "\n\nReverts scoot-sh/scoot#1"):
                 with self.subTest(what=what, body=body):
                     self.git("reset", "-q", "--hard", change)
@@ -227,7 +230,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_a_revert_after_other_changes_of_the_same_file_cancels(self):
         lines = [f"line {n}" for n in range(30)]
-        clock = "blood/scootbar/clock.blood"
+        clock = "src/scootbar/clock.blood"
         self.put(clock, "\n".join(lines))
         self.commit("chore: a clock")
         self.git("tag", "-f", "v0.9.0")
@@ -240,38 +243,38 @@ class ReleasePrTest(unittest.TestCase):
         self.assertNotIn("odd clock", self.planned()[1])
 
     def test_a_revert_that_needed_a_hand_is_listed_with_its_change(self):
-        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
-        self.commit("fix(scootbar): mend it (#2)", "blood/scootbar/clock.blood")
-        self.put("blood/scootbar/clock.blood", "solved")
+        self.commit("feat(scootbar)!: an odd clock (#1)", "src/scootbar/clock.blood")
+        self.commit("fix(scootbar): mend it (#2)", "src/scootbar/clock.blood")
+        self.put("src/scootbar/clock.blood", "solved")
         self.commit('Revert "feat(scootbar)!: an odd clock (#1)" (#3)')
         self.assertEqual((self.planned()[0], self.planned()[1].count("\n- ")), ("0.10.0", 3))
 
     def test_a_revert_by_a_pull_request_with_a_title_of_its_own_cancels_too(self):
-        self.commit("feat(scoot)!: odd (#12)", "blood/scoot/a.blood")
-        self.commit("fix(scoot): between (#13)", "blood/scoot/b.blood")
-        self.git("rm", "-q", "blood/scoot/a.blood")
+        self.commit("feat(scoot)!: odd (#12)", "src/scoot/a.blood")
+        self.commit("fix(scoot): between (#13)", "src/scoot/b.blood")
+        self.git("rm", "-q", "src/scoot/a.blood")
         self.commit("fix(scoot): take the odd one back (#14)\n\nReverts scoot-sh/scoot#12")
         version, text = self.planned()
         self.assertEqual((version, text.count("\n- ")), ("0.9.1", 1))
         self.assertIn("between", text)
 
     def test_one_that_does_more_than_take_back_stays_with_what_it_takes_back(self):
-        self.commit("feat(scoot)!: odd (#12)", "blood/scoot/a.blood")
-        self.git("rm", "-q", "blood/scoot/a.blood")
-        self.commit("fix(scoot): another way (#14)\n\nReverts #12", "blood/scoot/c.blood")
+        self.commit("feat(scoot)!: odd (#12)", "src/scoot/a.blood")
+        self.git("rm", "-q", "src/scoot/a.blood")
+        self.commit("fix(scoot): another way (#14)\n\nReverts #12", "src/scoot/c.blood")
         version, text = self.planned()
         self.assertEqual((version, text.count("\n- ")), ("0.10.0", 2))
 
     def test_the_revert_of_a_released_change_keeps_its_scope(self):
         for title, version, word in (("fix(scootbar): a clock (#1)", "0.9.1", ""), ("feat(scootbar)!: a clock (#1)", "0.10.0", "[**breaking**] ")):
             with self.subTest(title=title):
-                self.commit(title, "blood/scootbar/clock.blood")
+                self.commit(title, "src/scootbar/clock.blood")
                 self.git("tag", "-f", "v0.9.0")
                 self.revert()
                 self.assertEqual(self.planned(), (version, f'### scootbar\n\n- changed: {word}revert "a clock ([#1](https://github.com/scoot-sh/scoot/pull/1))"'))
 
     def test_a_feature_raises_the_patch_below_one(self):
-        self.commit("feat(scoot): x", "blood/scoot/a.blood")
+        self.commit("feat(scoot): x", "src/scoot/a.blood")
         self.assertEqual(self.planned()[0], "0.9.1")
 
     def test_from_one_on_it_is_semver(self):
@@ -279,20 +282,20 @@ class ReleasePrTest(unittest.TestCase):
         self.commit("chore: release v1.2.3")
         self.git("tag", "v1.2.3")
         for message, version in (("fix(scoot): x", "1.2.4"), ("feat(scoot): x", "1.3.0"), ("fix(scoot)!: x", "2.0.0")):
-            self.commit(message, "blood/scoot/a.blood")
+            self.commit(message, "src/scoot/a.blood")
             self.assertEqual(self.planned()[0], version)
 
     def test_entries_are_grouped_by_scope_oldest_first(self):
-        self.commit("fix(scootbg): one", "blood/scootbg/a.blood")
-        self.commit("perf(scoot): two", "blood/scoot/a.blood")
-        self.commit("feat(scootbg): three", "blood/scootbg/b.blood")
-        self.commit("feat: four", "blood/scoot/b.blood")
-        self.commit("Revert something", "blood/scoot/c.blood")
+        self.commit("fix(scootbg): one", "src/scootbg/a.blood")
+        self.commit("perf(scoot): two", "src/scoot/a.blood")
+        self.commit("feat(scootbg): three", "src/scootbg/b.blood")
+        self.commit("feat: four", "src/scoot/b.blood")
+        self.commit("Revert something", "src/scoot/c.blood")
         self.assertEqual(self.planned()[1], "### general\n\n- added: four\n- other: Revert something\n\n### scoot\n\n- performance: two\n\n"
                                             "### scootbg\n\n- fixed: one\n- added: three")
 
     def test_the_last_release_is_the_highest_tag_on_this_branch(self):
-        self.commit("fix(scoot): in 0.10", "blood/scoot/a.blood")
+        self.commit("fix(scoot): in 0.10", "src/scoot/a.blood")
         self.version("0.10.0")
         self.commit("chore: release v0.10.0")
         self.git("tag", "v0.10.0")
@@ -302,12 +305,12 @@ class ReleasePrTest(unittest.TestCase):
         self.commit("x")
         self.git("tag", "v0.11.0")
         self.git("checkout", "-q", "main")
-        self.commit("fix(scoot): after", "blood/scoot/b.blood")
+        self.commit("fix(scoot): after", "src/scoot/b.blood")
         self.assertEqual(self.planned(), ("0.10.1", "### scoot\n\n- fixed: after"))
 
     def test_a_version_that_waits_for_its_tag_is_not_overtaken(self):
         self.version("0.9.1")
-        self.commit("fix(scoot): x", "blood/scoot/a.blood")
+        self.commit("fix(scoot): x", "src/scoot/a.blood")
         self.assertIn("a release waits for its tag", self.planned()[1])
         self.tool("propose")
         self.assertEqual(self.calls(), [])
@@ -315,7 +318,7 @@ class ReleasePrTest(unittest.TestCase):
     # -- what is written -----------------------------------------------------------
 
     def test_the_version_and_the_changelog_are_written(self):
-        self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
+        self.commit("fix(scoot): mend it", "src/scoot/a.blood")
         self.tool("propose", "--dry-run")
         self.assertEqual((self.repo / "VERSION").read_text(), "0.9.1\n")
         self.assertRegex((self.repo / "CHANGELOG.md").read_text(), re.escape(
@@ -324,14 +327,14 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_a_changed_work_tree_is_refused_and_kept(self):
-        self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
-        self.put("blood/scoot/a.blood", "not committed yet")
+        self.commit("fix(scoot): mend it", "src/scoot/a.blood")
+        self.put("src/scoot/a.blood", "not committed yet")
         self.assertIn("the work tree has changes", self.tool("propose", code=1))
-        self.assertEqual((self.repo / "blood/scoot/a.blood").read_text(), "not committed yet")
+        self.assertEqual((self.repo / "src/scoot/a.blood").read_text(), "not committed yet")
         self.assertEqual(self.calls(), [])
 
     def test_the_notes_of_the_release_are_that_section(self):
-        self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
+        self.commit("fix(scoot): mend it", "src/scoot/a.blood")
         self.tool("propose", "--dry-run")
         notes = subprocess.run([str(ROOT / "scripts/release-notes"), "0.9.1", "--changelog", str(self.repo / "CHANGELOG.md")],
                                capture_output=True, text=True, check=True).stdout
@@ -341,13 +344,13 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_a_changelog_without_its_heading_is_refused(self):
         self.put("CHANGELOG.md", "# Changelog\n")
-        self.commit("fix(scoot): x", "blood/scoot/a.blood")
+        self.commit("fix(scoot): x", "src/scoot/a.blood")
         self.assertIn("CHANGELOG.md has", self.tool("propose", "--dry-run", code=1))
 
     # -- the PR ----------------------------------------------------------------------
 
     def test_a_pr_is_opened_with_one_commit_on_main(self):
-        head = self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
+        head = self.commit("fix(scoot): mend it", "src/scoot/a.blood")
         self.tool("propose")
         self.assertEqual(self.git("log", "-1", "--format=%s %ae", "release-next", cwd=self.remote).strip(),
                          "chore: release v0.9.1 41898282+github-actions[bot]@users.noreply.github.com")
@@ -361,10 +364,10 @@ class ReleasePrTest(unittest.TestCase):
         self.assertIn("release", create)
 
     def test_an_open_pr_is_brought_up_to_date(self):
-        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): one", "src/scoot/a.blood")
         self.tool("propose")
         self.answers({"pr list": [{"number": 5, "isCrossRepository": True}, {"number": 7, "isCrossRepository": False}]})
-        head = self.commit("feat(scoot)!: two", "blood/scoot/b.blood")
+        head = self.commit("feat(scoot)!: two", "src/scoot/b.blood")
         self.tool("propose")
         self.assertEqual(self.git("rev-parse", "release-next^", cwd=self.remote).strip(), head)
         self.assertEqual(self.git("show", "release-next:VERSION", cwd=self.remote), "0.10.0\n")
@@ -373,14 +376,14 @@ class ReleasePrTest(unittest.TestCase):
         self.assertIn("title=chore: release v0.10.0", last)
 
     def test_a_branch_changed_by_hand_is_left_alone_while_its_pr_is_open(self):
-        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): one", "src/scoot/a.blood")
         self.tool("propose")
         hand = self.tmp / "hand"
         self.git("clone", "-q", "-b", "release-next", str(self.remote), str(hand), cwd=self.tmp)
         self.git("commit", "-q", "--allow-empty", "-m", "another version", cwd=hand)
         self.git("push", "-q", "origin", "release-next", cwd=hand)
         tip = self.git("rev-parse", "release-next", cwd=self.remote)
-        self.commit("fix(scoot): two", "blood/scoot/b.blood")
+        self.commit("fix(scoot): two", "src/scoot/b.blood")
         self.answers({"pr list": [{"number": 7, "isCrossRepository": False}]})
         self.assertIn("::warning title=Release PR::#7 has commits made by hand", self.tool("propose"))
         self.assertEqual(self.git("rev-parse", "release-next", cwd=self.remote), tip)
@@ -389,7 +392,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertNotEqual(self.git("rev-parse", "release-next", cwd=self.remote), tip)
 
     def test_an_open_pr_with_nothing_left_is_closed_with_the_reason(self):
-        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): one", "src/scoot/a.blood")
         self.tool("propose")
         self.revert()
         self.answers({"pr list": [{"number": 5, "isCrossRepository": True}, {"number": 7, "isCrossRepository": False}]})
@@ -408,7 +411,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_one_changed_by_hand_stays_open_with_nothing_left(self):
-        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): one", "src/scoot/a.blood")
         self.tool("propose")
         hand = self.tmp / "hand"
         self.git("clone", "-q", "-b", "release-next", str(self.remote), str(hand), cwd=self.tmp)
@@ -420,7 +423,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.calls()[-1][:2], ["pr", "list"])
 
     def test_gh_that_fails_is_red(self):
-        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.commit("fix(scoot): one", "src/scoot/a.blood")
         self.answers({"pr list": [], "pr create": None})
         self.assertIn("gh: refused", self.tool("propose", code=1))
 
@@ -434,7 +437,7 @@ class ReleasePrTest(unittest.TestCase):
         before = self.git("rev-parse", "HEAD").strip()
         self.version("0.9.1")
         commit = self.commit("chore: release v0.9.1 (#7)")
-        self.commit("fix(scoot): merged in the same push", "blood/scoot/z.blood")
+        self.commit("fix(scoot): merged in the same push", "src/scoot/z.blood")
         self.git("push", "-q", str(self.remote), "main")
         return before, commit, self.git("rev-parse", "HEAD").strip()
 
@@ -448,7 +451,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_a_push_that_moves_no_version_asks_nothing(self):
         before = self.git("rev-parse", "HEAD").strip()
-        self.tool("tag", before, self.commit("fix(scoot): x", "blood/scoot/a.blood"))
+        self.tool("tag", before, self.commit("fix(scoot): x", "src/scoot/a.blood"))
         self.assertEqual(self.calls(), [])
 
     def test_a_version_from_elsewhere_is_not_tagged(self):

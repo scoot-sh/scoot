@@ -234,4 +234,4 @@ added; none changes meaning within protocol 1.
 
 The control protocol itself (one JSON object per line, for scripts that
 skip the CLI) is in
-[`request.blood`](https://github.com/scoot-sh/scoot/blob/main/blood/scootbg/request.blood).
+[`request.blood`](https://github.com/scoot-sh/scoot/blob/main/src/scootbg/request.blood).

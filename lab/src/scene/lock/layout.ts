@@ -476,7 +476,7 @@ export function grounds(scrim: string, stops: { at: number; a: number }[], sampl
 /**
  * The weakest plate of `paper` (0..1), from `least` on in SCRIM_STEP steps, on
  * which `ink` reads 4.5:1 over all of `under`; 1 if none does (scootgreet's
- * `weakest`, blood/scootui/draw/control.blood).
+ * `weakest`, src/scootui/draw/control.blood).
  */
 export function weakest(ink: string, paper: string, under: [number, number, number][], least: number): number {
   const fill = hexRgb(paper)
@@ -490,7 +490,7 @@ export function weakest(ink: string, paper: string, under: [number, number, numb
 }
 
 /**
- * The scrim solver (scootlock's bake, blood/scootui/draw/bake.blood): raise
+ * The scrim solver (scootlock's bake, src/scootui/draw/bake.blood): raise
  * the text side's alpha from `pair`'s by the auth kit's steps
  * ({@link stronger}) until every ink reaches its ratio over every sample,
  * each at the profile's own alpha at that sample's x (an output narrower
