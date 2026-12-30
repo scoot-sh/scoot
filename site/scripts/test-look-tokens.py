@@ -365,12 +365,12 @@ u { background: color-mix(in srgb, var(--site-color-white) 22%, transparent); }
         base = (REPO / "site/templates/base.html").read_text()
         self.assertEqual(re.findall(r'rel="stylesheet" href="([^"]+)"', base), ["/style.css", "/look-tokens.css", "/site.css"])
 
-    def test_the_site_follows_the_visitors_theme_with_a_picker(self):
+    def test_the_site_follows_the_visitors_theme_with_a_switch(self):
         vars_ = blocks((REPO / TOKENS).read_text())
         auto = next(v for s, v in vars_.items() if s.endswith(":root:not([data-theme='dark'])"))
         self.assertEqual(auto, vars_[":root[data-theme='light']"])
         header = (REPO / "site/templates/partials/header.html").read_text()
-        self.assertEqual(re.findall(r'<option value="(\w+)">', header), ["auto", "dark", "light"])
+        self.assertIn('id="theme"', header)
 
     def test_every_code_hue_is_a_token(self):
         text = (REPO / "site/static/site.css").read_text()

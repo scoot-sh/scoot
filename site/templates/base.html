@@ -34,6 +34,7 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   {% include "partials/header.html" %}
+  {% block menu %}{% include "partials/docs-sidebar.html" %}{% endblock %}
   <main id="main" class="{% block main_class %}container{% endblock %}">
 {% block content %}{% endblock %}
   </main>

@@ -26,10 +26,12 @@ site/scripts/build.sh --check     # writes site/dist/, then runs the gates
 ```
 
 The preview has the pages as redpen writes them, without what
-`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, lazy loading of
-the pictures, the phone layout of the wide tables, the typo search, and the
-Nix colors, heading links and quotes. The pictures have no sizes there either,
-as redpen writes those in a build only. There is no design lab, so `/lab/` is a dead link there: the Nix build has both.
+`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, the menu on
+the home, search and 404 pages, lazy loading of the pictures, the phone
+layout of the wide tables, the typo search, and the Nix colors, heading
+links and quotes. The pictures have no sizes there either, as redpen writes
+those in a build only. There is no design lab, so `/lab/` is a dead link
+there: the Nix build has both.
 
 redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
 condenses every page into `/llms-small.txt` and keeps the sets at
@@ -51,9 +53,11 @@ links and prose its typographic quotes (`scripts/polish.mjs`).
    order: 2
    ```
 
-   The sidebar is built from it: a folder is a group and `order` the place
+   The sidebar, which is also the menu on phones and the home page, is built
+   from it: a folder is a group and `order` the place
    in it. A folder's `index.md` also names the group (`section_title`) and
-   places it (`section_order`). The Markdown twin serves the text, so small
+   places it (`section_order`). A new group also needs an icon and a hint in
+   `templates/partials/docs-sidebar.html`. The Markdown twin serves the text, so small
    raw-HTML accents are allowed only where Markdown can't do the job, with
    real links and alt text; of the shortcodes use only `steps`, `details`,
    `callout`, `link-card` and `tabs`, which become plain Markdown for agents.

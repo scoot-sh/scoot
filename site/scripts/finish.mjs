@@ -8,6 +8,7 @@
 //   - `/llms-small.txt`: every page, condensed (redpen's own holds only their
 //     titles and descriptions);
 //   - a search that forgives typos (scripts/search-typos.js);
+//   - the menu's list of pages on the pages that are no docs;
 //   - lazy loading of the pictures in the text;
 //   - color in Nix and INI code, a link on each heading, typographic quotes
 //     (scripts/polish.mjs);
@@ -104,7 +105,7 @@ for (const file of ['llms.txt', 'llms-full.txt']) {
   );
 }
 
-const counts = { images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
+const counts = { menus: 0, images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
 // Pictures below the header load as they come near, unless they say otherwise. redpen writes their
 // sizes, but for some files (a PNG with an eXIf chunk, an SVG without one) and some tags (a class).
 const lazyImages = (html) => {
@@ -119,6 +120,22 @@ const lazyImages = (html) => {
   return { html: html.slice(0, text) + out, count };
 };
 
+// The menu as it is on the list of all pages, which is in none of its groups. The home page is
+// "What is scoot", in the first one.
+const MENU = /<nav class="docs-nav"[^>]*>([\s\S]*?)<\/nav>/;
+const menu = readFileSync(join(dist, 'docs/index.html'), 'utf8').match(MENU)[0];
+const homeMenu = menu.replace('<details class="docs-nav-section">', '<details class="docs-nav-section" open>').replace('href="/">', 'href="/" aria-current="page">');
+if (!homeMenu.includes('open>') || !homeMenu.includes('aria-current')) throw new Error('finish: the home page is not found in its menu');
+const fillMenu = (html, file) => {
+  let count = 0;
+  const out = html.replace(MENU, (nav, list) => {
+    if (list.trim()) return nav;
+    count++;
+    return file === join(dist, 'index.html') ? homeMenu : menu;
+  });
+  return { html: out, count };
+};
+
 edit(join(dist, 'search/index.html'), addTypos);
 // It keeps redpen's name for it, which `redpen audit` holds every page to.
 // GitHub Pages lets a browser keep a file for minutes, so none goes stale.
@@ -131,7 +148,8 @@ const step = (name, { html, count }) => {
 };
 for (const file of walk(dist).filter((path) => path.endsWith('.html'))) {
   edit(file, (page) => {
-    let html = step('images', lazyImages(page));
+    let html = step('menus', fillMenu(page, file));
+    html = step('images', lazyImages(html));
     html = step('code', highlight(html));
     html = step('headings', linkHeadings(html));
     html = step('spans', insertWbr(typeset(html)));

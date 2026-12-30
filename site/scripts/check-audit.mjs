@@ -13,7 +13,7 @@ const dist = join(root, 'dist');
 const ours = {
   // The tag of a script of ours, whole, as `defer` would let the page show first: the pages that need it.
   '<script src="/js/page.js" data-run="theme"></script>': () => true,
-  '<script src="/js/page.js" data-run="sidebar"></script>': (html) => html.includes('class="docs-sidebar"'),
+  '<script src="/js/page.js" data-run="menu"></script>': () => true,
   '<script src="/js/page.js" data-run="tabs"></script>': (html) => html.includes('class="tabs"'),
   '<script src="/js/tour.js" defer></script>': (html) => html.includes('class="home-tour"'),
 };
@@ -30,6 +30,11 @@ try {
       used.add(tag);
       if (!html.includes(tag)) missing.push(`${file}: lacks ${tag}`);
     }
+    for (const [, id] of html.matchAll(/ popovertarget="([^"]*)"/g)) {
+      if (!new RegExp(`<[^>]* id="${id}"[^>]* popover[ >]`).test(html)) missing.push(`${file}: a button opens #${id}, which is no popover here`);
+    }
+    if (html.split('class="docs-nav-link"').length < 50) missing.push(`${file}: its menu lacks pages`);
+    if (html.includes("<small></small>")) missing.push(`${file}: an app in the menu has no hint and icon (partials/docs-sidebar.html)`);
   }
   const search = readdirSync(join(scratch, '_assets')).find((name) => /^search\.\w+\.js$/.test(name));
   for (const file of [join('_assets', search), 'search/index.html']) {

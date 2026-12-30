@@ -3,13 +3,57 @@
 // between a part of the page and its script. `data-run` says which part runs.
 // `var`, as a second `const` of one name in a page is an error.
 var run = {
-  // The theme picker. In the head, so no page shows in the other theme first.
+  // The theme switch. In the head, so no page shows in the other theme first. A pick that is also
+  // the system's is not kept, so the page goes on following the system.
   theme() {
-    (()=>{const r=document.documentElement,k="starlight-theme";let t="";try{t=localStorage.getItem(k)||""}catch{}const f=()=>{if(t=="dark"||t=="light")r.dataset.theme=t;else delete r.dataset.theme};f();addEventListener("DOMContentLoaded",()=>{const s=document.getElementById("theme");s.value=r.dataset.theme||"auto";s.parentNode.hidden=!1;s.addEventListener("change",()=>{t=s.value;f();try{localStorage.setItem(k,t=="auto"?"":t)}catch{}})})})()
+    const root = document.documentElement, key = "starlight-theme", dark = matchMedia("(prefers-color-scheme: dark)");
+    let pick = "";
+    try { pick = localStorage.getItem(key) || "" } catch {}
+    if (pick != "dark" && pick != "light") pick = "";
+    const system = () => dark.matches ? "dark" : "light";
+    const show = () => {
+      if (pick) root.dataset.theme = pick; else delete root.dataset.theme;
+      const button = document.getElementById("theme");
+      if (!button) return;
+      const next = (pick || system()) == "dark" ? "light" : "dark";
+      button.dataset.next = next;
+      button.title = button.ariaLabel = `Switch to the ${next} theme`;
+      button.parentNode.hidden = false;
+    };
+    show();
+    dark.addEventListener("change", show);
+    addEventListener("DOMContentLoaded", () => {
+      show();
+      document.getElementById("theme").addEventListener("click", (event) => {
+        const next = event.currentTarget.dataset.next;
+        pick = next == system() ? "" : next;
+        try { localStorage.setItem(key, pick) } catch {}
+        show();
+      });
+    });
   },
-  // Brings the current page into view in the sidebar, which scrolls on its own on a wide screen.
-  sidebar() {
-    {const s=document.querySelector(".docs-sidebar"),a=s.querySelector("[aria-current]");if(a&&s.scrollHeight>s.clientHeight)s.scrollTop=a.getBoundingClientRect().top-s.getBoundingClientRect().top-s.clientHeight/3}
+  // Brings the current page into view in the menu: beside the text, and each time the panel opens.
+  menu() {
+    const menu = document.getElementById("menu"), list = menu.querySelector("nav"), here = list.querySelector("[aria-current]");
+    const below = (part) => part.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const reach = () => { if (here) list.scrollTop += below(here) - list.clientHeight / 3 };
+    reach();
+    if (!menu.hidePopover) return;
+    const open = () => menu.matches(":popover-open"), close = () => { if (open()) menu.hidePopover() };
+    menu.addEventListener("toggle", (event) => {
+      if (event.target != menu || !open() || !here) return;
+      const seen = below(here);
+      if (seen > 0 && seen < list.clientHeight * 0.8) return;
+      // The panel starts at the name of the app, if the page is in view then.
+      const app = here.closest("details");
+      if (below(here) - below(app) < list.clientHeight * 0.8) list.scrollTop += below(app); else reach();
+    });
+    // Whoever tabs out of the panel is back on the page, and must see it.
+    document.addEventListener("focusin", (event) => { if (!event.target.closest("[popover]")) close() });
+    // Where the list comes to stand beside the text, no panel stays over it.
+    matchMedia("(min-width: 56rem)").addEventListener("change", close);
+    // Coming back to this page finds the panel closed.
+    addEventListener("pagehide", close);
   },
   // Makes tabs of each `.tabs` group (templates/components/tabs.html). Without a script they stay
   // rows that open. The key is the one that readers' browsers already hold.

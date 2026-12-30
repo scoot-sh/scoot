@@ -39,7 +39,8 @@ intros, the 404) and stays calm on reference pages.
 
 - **Two themes, from the looks.** Dark is afterglow, the default look, and
   light is linen. The site follows the visitor's OS preference until they
-  pick Auto, Light or Dark in the header. Mobile browser chrome
+  switch to the other theme in the header, and again once they switch
+  back. Mobile browser chrome
   (`theme-color`) follows the OS preference: afterglow's ground on dark,
   linen's on light. This replaces the dark-only
   black-and-ginger theme of 2026-10-06; the logo keeps its own black, as a
