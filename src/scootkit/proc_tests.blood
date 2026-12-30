@@ -309,7 +309,8 @@ test "when every place is taken, it is said by what" {
         assert said == "not running `last`: 8 launched commands are still running (stop one by hand to free a slot):${by}"
         // Once they are gone there is room.
         let runs = false
-        for _ in 0..60_000 {
+        let from = std.sys.Clock.now()
+        while std.sys.Clock.now() - from < 60_000_000_000 {
             runs = l.launch(["sleep", "20"], [], 0) == ""
             if runs { break }
             std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })

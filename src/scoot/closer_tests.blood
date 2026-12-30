@@ -19,6 +19,8 @@ fn lingering() -> Lingering needs { Sys, scootkit.proc.Grab, std.os.Libc, std.sy
 
 /// What does not wait takes less than this, at least once in a few times on a busy machine.
 const SOON: u64 = 1_000_000_000
+/// The longest wait of a test.
+const LONGEST: u64 = 60_000_000_000
 
 fn pipe() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
     let ends: [u8; 8] = [0; 8]
@@ -83,11 +85,12 @@ test "what takes long to close is closed by few others, and what does not at onc
             c.take(x.fd)
             quickest = std.num.min(quickest, std.perf.now_ns() - since)
             // The one before may just have been leaving.
-            for _ in 0..60_000 { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
+            let before = std.perf.now_ns()
+            while std.perf.now_ns() - before < LONGEST { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
             assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4)
             all.push(x)
         }
-        assert quickest < SOON && std.perf.now_ns() - from < 60_000_000_000
+        assert quickest < SOON && std.perf.now_ns() - from < LONGEST
         // Their readers go, and so does everything.
         for x in all { close(x.reader) }
         assert c.ends()
@@ -123,8 +126,9 @@ test "at the end nobody waits for what does not close" {
             quickest = std.num.min(quickest, std.perf.now_ns() - from)
             assert quickest < 20 * SOON && c.hands.len() == 1
             // Its helper goes too, though the reader never reads.
-            let gone = false
-            for _ in 0..60_000 { if ended(c.hands[0], 1) != 0 { gone = true; break }; nap() }
+            // By the clock: so many naps last longer than the connection on a busy machine.
+            let (since, gone) = (std.perf.now_ns(), false)
+            while !gone && std.perf.now_ns() - since < LONGEST { nap(); gone = ended(c.hands[0], 1) != 0 }
             assert gone
             close(x.reader)
             if quickest < SOON { break }

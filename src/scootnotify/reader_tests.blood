@@ -106,7 +106,8 @@ test "a helper that cannot end is left behind, so that the next picture is read"
         assert r.stuck.len() == 1 && r.child.pid == 0 && !r.finder.ends() && r.finder.due() is .None
         // Once it is gone it is let go of.
         lives.end()
-        for _ in 0..60_000 {
+        let from = std.sys.Clock.now()
+        while std.sys.Clock.now() - from < 60_000_000_000 {
             let _ = r.pump("", 1_000_000_007, mut lost)
             if r.stuck.len() == 0 { break }
             std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
