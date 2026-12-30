@@ -25,8 +25,11 @@ struct Rig {
     bus: Vec<dbus.Pretend> = []
     /// What the reader is to have heard of the row under the field.
     row: str = ""
-    /// Passwords that were asked about.
-    secrets: Vec<str> = []
+    /// All that the reader was told, bit by bit.
+    listened: Vec<str> = []
+    /// Every second letter is another, typed at the same time; and how many were typed.
+    swaps: bool = false
+    typed: u64 = 0
     /// Caps Lock, as far as it was told: a keyboard that is elsewhere says nothing.
     caps: bool = false
 }
