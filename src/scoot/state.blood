@@ -120,7 +120,8 @@ pub struct Surface {
     /// What to reach when `buffer` is let go of.
     pub release: Option<Point> = .None
     pub xdg: u32 = 0
-    /// Its window, popup or layer surface, while that object is there.
+    /// Its window, popup, layer or lock surface, while that object is there. What is
+    /// committed belongs to the one that it had then.
     pub shell: u64 = 0
     // The X server's: its object, the number the surface says it has, and the
     // X window it shows.

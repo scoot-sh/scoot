@@ -80,13 +80,12 @@ pub fn World.window_of(w: World, c: u32, s: u32) -> Option<u64> {
 
 pub fn World.get_xdg_surface(mut w: World, c: u32, shell: u32, id: u32, s: u32) {
     if w.clients[c].surfaces[s].xdg != 0 || !(w.clients[c].surfaces[s].role is .Bare | .Toplevel | .Popup) { w.fail(c, shell, scoot.xdg_wm_base.ERROR_ROLE, "the surface has a role"); return }
-    if has_content(w.clients[c].surfaces[s]) { w.fail(c, shell, scoot.xdg_wm_base.ERROR_INVALID_SURFACE_STATE, "the surface has a buffer"); return }
+    if w.has_content(c, s) { w.fail(c, shell, scoot.xdg_wm_base.ERROR_INVALID_SURFACE_STATE, "the surface has a buffer"); return }
+    w.vacate(c, s)
     let version = w.version(c, shell)
     w.claim(c, id, .XdgSurface, version, s)
     w.clients[c].surfaces[s].xdg = id
 }
-
-priv fn has_content(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() != NONE }
 
 pub fn World.xdg_surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_surface.Request) {
     let has_role = w.clients[c].surfaces[s].shell != 0

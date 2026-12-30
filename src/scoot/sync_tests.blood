@@ -488,3 +488,206 @@ test "a region that waits with its commit for a picture is not given to others" 
     let held = b.e.w.clients[b.e.g.c].line[0].change.input
     assert held.has(b.e.w.clients[b.e.g.c].cuts, 50.5, 50.5) && !held.has(b.e.w.clients[b.e.g.c].cuts, 0.5, 0.5)
 }
+
+test "a surface is refused a role for its picture, whether that is drawn already or not" {
+    for drawn in [false, true] {
+        for way in 0..3 {
+            let b = bench()
+            let s = b.e.surface()
+            let lock = b.e.g.fresh()
+            if way == 2 { scoot.ask.ext_session_lock_manager_v1_lock(mut b.e.g.out, LOCKS, lock) }
+            b.e.w.watches_images = true
+            scoot.ask.wl_surface_attach(mut b.e.g.out, s, b.two, 0, 0)
+            scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+            b.says()
+            assert b.e.w.clients[0].line.len() == 1 && !b.e.w.clients[0].failed
+            if drawn { b.e.w.arrived(b.e.w.asks[0].key) }
+            let new = b.e.g.fresh()
+            let right: (u32, u32) = match way {
+                0 => { scoot.ask.xdg_wm_base_get_xdg_surface(mut b.e.g.out, SHELL, new, s); (SHELL, scoot.xdg_wm_base.ERROR_INVALID_SURFACE_STATE) }
+                1 => { scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut b.e.g.out, LAYERS, new, s, 0, 2, b"bar"); (LAYERS, scoot.zwlr_layer_shell_v1.ERROR_ALREADY_CONSTRUCTED) }
+                _ => { scoot.ask.ext_session_lock_v1_get_lock_surface(mut b.e.g.out, lock, new, s, SCREEN); (lock, scoot.ext_session_lock_v1.ERROR_ALREADY_CONSTRUCTED) }
+            }
+            assert b.e.verdict() == right
+        }
+    }
+}
+
+/// The ways to give a surface a role: a window's, a bar's and a lock surface's.
+priv const WAYS: u32 = 3
+
+/// Asks for the role on `s`, and gives its object. `lock` is the lock, for the last way.
+priv fn Bench.gives(mut b: Bench, way: u32, s: u32, lock: u32) -> u32 {
+    let new = b.e.g.fresh()
+    match way {
+        0 => {
+            scoot.ask.xdg_wm_base_get_xdg_surface(mut b.e.g.out, SHELL, new, s)
+            b.says()
+            scoot.ask.xdg_surface_get_toplevel(mut b.e.g.out, new, b.e.g.fresh())
+        }
+        1 => {
+            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut b.e.g.out, LAYERS, new, s, 0, 2, b"bar")
+            scoot.ask.zwlr_layer_surface_v1_set_size(mut b.e.g.out, new, 50, 40)
+        }
+        _ => scoot.ask.ext_session_lock_v1_get_lock_surface(mut b.e.g.out, lock, new, s, SCREEN)
+    }
+    b.says()
+    new
+}
+
+/// Answers the first configure of `role`, what `gives` gave, with a picture. A lock surface is
+/// told its size if `sized`; else that was said before.
+priv fn Bench.answers(mut b: Bench, way: u32, s: u32, role: u32, buffer: u32, sized: bool) {
+    if way != 2 { scoot.ask.wl_surface_commit(mut b.e.g.out, s); b.says(); b.e.w.settle() }
+    let serial = last_asked(b.e.w, b.e.g, s)
+    match way {
+        0 => scoot.ask.xdg_surface_ack_configure(mut b.e.g.out, role, serial)
+        1 => scoot.ask.zwlr_layer_surface_v1_ack_configure(mut b.e.g.out, role, serial)
+        _ => scoot.ask.ext_session_lock_surface_v1_ack_configure(mut b.e.g.out, role, serial)
+    }
+    if way == 2 && sized { b.sizes(s) }
+    scoot.ask.wl_surface_attach(mut b.e.g.out, s, buffer, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+    b.says()
+}
+
+/// Makes `s` as large as the screen, whatever it shows, from its next commit on.
+priv fn Bench.sizes(mut b: Bench, s: u32) {
+    let v = b.e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut b.e.g.out, VIEWPORTS, v, s)
+    scoot.ask.wp_viewport_set_destination(mut b.e.g.out, v, 400, 300)
+}
+
+priv fn Bench.locks(mut b: Bench) -> u32 {
+    let lock = b.e.g.fresh()
+    scoot.ask.ext_session_lock_manager_v1_lock(mut b.e.g.out, LOCKS, lock)
+    b.says()
+    lock
+}
+
+/// What the one there is of `way`, beside the window of the bench, does.
+priv fn Bench.phase(b: Bench, way: u32) -> Phase { match way { 0 => b.e.w.windows[1].phase, 1 => b.e.w.layers[0].phase, _ => b.e.w.panes[0].phase } }
+
+test "a picture that was taken back before its surface got a role is not shown in that" {
+    for way in 0..WAYS {
+        // Whether the picture is drawn before the role comes, and whether all is.
+        for drawn in 0..3 {
+            let b = bench()
+            let s = b.e.surface()
+            let lock = if way == 2 { b.locks() } else { 0 }
+            let (part, _) = b.part(s, false)
+            b.e.w.watches_images = true
+            // Shown, then nothing; a picture of its part comes between, and holds up the second.
+            for (on, buffer) in [(s, b.two), (part, b.one), (s, 0)] {
+                scoot.ask.wl_surface_attach(mut b.e.g.out, on, buffer, 0, 0)
+                scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+            }
+            b.says()
+            let keys = [b.e.w.asks[0].key, b.e.w.asks[1].key]
+            for i in 0..drawn { b.e.w.arrived(keys[i]) }
+            let role = b.gives(way, s, lock)
+            assert !b.e.w.clients[0].failed && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, s)].buffer == NONE
+            for i in drawn..2 {
+                b.e.w.arrived(keys[i])
+                assert fault(b.e.w) == "" && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, s)].buffer == NONE
+            }
+            assert b.e.w.clients[0].line.is_empty() && !(b.phase(way) is .Shown)
+            b.answers(way, s, role, SMALL, true)
+            b.e.w.settle()
+            assert fault(b.e.w) == "" && !b.e.w.clients[0].failed && b.phase(way) is .Shown
+        }
+    }
+}
+
+test "a picture that is drawn when its surface is almost a window is not shown in it" {
+    let b = bench()
+    let s = b.e.surface()
+    let (part, _) = b.part(s, false)
+    b.e.w.watches_images = true
+    // Shown, then nothing; a picture of its part comes between, and holds up the second.
+    for (on, buffer) in [(s, b.two), (part, b.one), (s, 0)] {
+        scoot.ask.wl_surface_attach(mut b.e.g.out, on, buffer, 0, 0)
+        scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    }
+    b.says()
+    let x = b.e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut b.e.g.out, SHELL, x, s)
+    b.says()
+    assert b.e.w.clients[0].line.len() == 3 && b.e.w.asks.len() == 2 && !b.e.w.clients[0].failed
+    let part_is_drawn = b.e.w.asks[1].key
+    b.e.w.arrived(b.e.w.asks[0].key)
+    scoot.ask.xdg_surface_get_toplevel(mut b.e.g.out, x, b.e.g.fresh())
+    b.says()
+    assert fault(b.e.w) == "" && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, s)].buffer == NONE
+    b.e.w.arrived(part_is_drawn)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+    b.says()
+    b.e.w.settle()
+    b.e.g.show(mut b.e.w, s, x, SMALL)
+    assert fault(b.e.w) == "" && !b.e.w.clients[0].failed && b.e.w.windows[1].phase is .Shown
+}
+
+test "a locker makes its surface anew, whether its last picture is drawn already or not" {
+    for drawn in 0..3 {
+        let b = bench()
+        let (s, lock) = (b.e.surface(), b.locks())
+        b.e.w.watches_images = true
+        let first = b.gives(2, s, lock)
+        let call = b.e.g.fresh()
+        scoot.ask.wl_surface_frame(mut b.e.g.out, s, call)
+        b.says()
+        b.answers(2, s, first, b.two, true)
+        assert b.e.w.clients[0].line.len() == 1 && !b.e.w.clients[0].failed
+        let key = b.e.w.asks[0].key
+        b.e.w.asks.clear()
+        if drawn == 0 { b.e.w.arrived(key) }
+        scoot.ask.ext_session_lock_surface_v1_destroy(mut b.e.g.out, first)
+        let second = b.gives(2, s, lock)
+        assert !b.e.w.clients[0].failed && b.e.w.panes.len() == 1
+        // The old picture is not for it, and says nothing of what the locker was asked now.
+        if drawn == 1 { b.e.w.arrived(key) }
+        assert fault(b.e.w) == "" && b.phase(2) is .Asked
+        // How large the surface is was said with the old picture, and is not said again.
+        b.answers(2, s, second, b.one, false)
+        assert !b.e.w.clients[0].failed && b.e.w.asks.len() == 1
+        if drawn == 2 { b.e.w.arrived(key) }
+        b.e.w.arrived(b.e.w.asks[0].key)
+        b.e.w.settle()
+        assert fault(b.e.w) == "" && unsettled(b.e.w) == "" && b.phase(2) is .Shown && b.e.w.guard.is_shut()
+        assert b.e.g.hear(mut b.e.w) == "" && b.e.g.released.contains(b.two)
+        // Nor does it wait for ever for the frame that it asked for.
+        b.e.w.presented(1)
+        assert b.e.g.hear(mut b.e.w) == "" && b.e.g.times(call, 0) == 1 && fault(b.e.w) == ""
+        b.e.w.tidings.clear()
+    }
+}
+
+test "a locker says once how large its surface is, and draws again before a GPU is done" {
+    let b = bench()
+    let (s, lock) = (b.e.surface(), b.locks())
+    b.e.w.watches_images = true
+    let role = b.gives(2, s, lock)
+    b.answers(2, s, role, b.two, true)
+    for buffer in [b.one, b.two] {
+        scoot.ask.wl_surface_attach(mut b.e.g.out, s, buffer, 0, 0)
+        scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+    }
+    b.says()
+    assert !b.e.w.clients[0].failed && b.e.w.clients[0].line.len() == 3
+    // One that is another size by then is refused before it is drawn, too.
+    scoot.ask.wl_surface_set_buffer_scale(mut b.e.g.out, s, 2)
+    scoot.ask.wp_viewport_destroy(mut b.e.g.out, b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, s)].viewport)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, s, b.one, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+    assert b.e.verdict() == (role, scoot.ext_session_lock_surface_v1.ERROR_DIMENSIONS_MISMATCH) && b.e.w.guard.is_shut()
+}
+
+test "a locker may destroy its surface before what made that a lock's" {
+    let b = bench()
+    let (s, lock) = (b.e.surface(), b.locks())
+    let role = b.gives(2, s, lock)
+    scoot.ask.wl_surface_destroy(mut b.e.g.out, s)
+    scoot.ask.ext_session_lock_surface_v1_destroy(mut b.e.g.out, role)
+    b.says()
+    assert !b.e.w.clients[0].failed && b.e.w.panes.is_empty() && fault(b.e.w) == "" && b.e.w.guard.is_shut()
+}
