@@ -47,7 +47,9 @@ and key bindings. Those are gone: `programs.scoot.blood.enable = false` is now
 an error. Take the line out, or keep it and pin the flake to `v0.10.0`, and please
 [say why](https://github.com/scoot-sh/scoot/issues). Every module and feature
 is built in, so the `features` lists do nothing and warn, and `.override` on
-a package fails with that reason.
+a package fails with that reason. To patch the source, use `overrideAttrs` with
+`patches`, `prePatch`, `postPatch` or `src`; paths are as in the
+repository's `src/`. Other hooks do not reach the compiler.
 
 A config that names a package itself, such as
 `inputs.scoot.packages.${system}.scoot` or the overlay's `pkgs.scoot`, had the

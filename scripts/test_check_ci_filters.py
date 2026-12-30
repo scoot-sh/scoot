@@ -74,12 +74,14 @@ CASES = {
     "src/scootbar/config.blood": {"blood", "lab"},
     "src/scootui/draw/measure.blood": {"blood", "lab", "docs_site"},
     "src/scoot-look/render_tests.blood": {"blood", "lab"},
-    "package.lock": {"blood", "lab"},
+    "package.lock": {"blood", "blood_tools", "lab"},
+    "scripts/ci-programs": {"nix_flake", "blood_ship", "blood_distro"},
+    ".github/actions/programs/action.yml": {"nix_flake", "blood_ship", "blood_distro"},
     "src/link.sh": {"blood", "blood_ship"},
     "bench/package/package.sh": {"blood", "blood_ship"},
     "src/scoot-cursor/mocu/README.md": {"blood", "greeter_vm", "nix_flake"},
     "docs/ARCHITECTURE.md": set(),
-    "scripts/blood-trim": {"blood", "nix_flake"},
+    "scripts/blood-trim": {"blood", "blood_tools", "nix_flake"},
     # shared roots and infra: fail open
     "flake.nix": EVERYTHING,
     "flake.lock": EVERYTHING,
@@ -166,6 +168,7 @@ CASES = {
     # CI's own checks: the repo-rules job, which runs on every change
     "scripts/test_bloodtest_audit.py": set(),
     "scripts/test_check_ci_filters.py": set(),
+    "scripts/test_ci_programs.py": set(),
     "scripts/check-ci-filters.py": set(),
     "scripts/check-repo-rules": set(),
     "scripts/test_check_repo_rules.py": set(),
@@ -187,13 +190,14 @@ NOT_RUN = {
     # on a pull request the programs answer with their own job (and the lab's
     # where it reads them); the queue runs the rest (ClassifyStepTest)
     "src/scoot/main.blood": EVERYTHING - {"blood"},
-    "package.lock": EVERYTHING - {"blood", "lab"},
+    "package.lock": EVERYTHING - {"blood", "blood_tools", "lab"},
     "scripts/update-blood": EVERYTHING - {"blood"},
+    "scripts/ci-programs": EVERYTHING - {"nix_flake", "blood_ship", "blood_distro"},
     "src/order/scoot.txt": EVERYTHING - {"blood", "blood_ship"},
     "src/licenses/LICENSE": EVERYTHING - {"blood", "blood_ship"},
-    "nix/blood-apps.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
-    "nix/blood.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
-    "nix/blood-itself.c": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
+    "nix/blood-apps.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
+    "nix/blood.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
+    "nix/blood-itself.c": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
     "nix/blood-vm-test.nix": EVERYTHING - {"nix_flake", "blood_ship"},
     # the greeter's VM test: only the scootgreet-vm attribute calls it
     # (GreeterVmTest), and nix-check formats it; no other job, VM or page
@@ -351,7 +355,7 @@ class JobsFromCiYmlTest(unittest.TestCase):
 
     def test_a_job_gated_on_either_of_two_outputs_passes_when_one_is_set(self):
         gate = "${{ !cancelled() && needs.changes.outputs.nix-flake != 'false' }}"
-        self.assertEqual(CI_YML.count(gate), 1)
+        self.assertIn(gate, cf.job_if(jobs()["nix-check"]))
         either = ("${{ !cancelled() && (needs.changes.outputs.promo != 'false' || "
                   "needs.changes.outputs.nix-flake != 'false') }}")
         self.assertEqual(new_errors(CI_YML.replace(gate, either)), [])
@@ -581,7 +585,7 @@ class ClassifyStepTest(unittest.TestCase):
 
     # What the merge queue runs for any change of the programs: their own
     # jobs, their packages, and what runs them as others do.
-    QUEUE = {"blood", "blood_ship", "greeter_vm", "nix_flake"}
+    QUEUE = {"blood", "blood_tools", "blood_ship", "greeter_vm", "nix_flake"}
 
     def test_blood_ships_in_the_merge_queue_and_answers_soon_on_a_pull_request(self):
         program = self.new("src/scoot/main.blood")
@@ -1089,7 +1093,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
                     continue
                 if name == GreeterVmTest.JOB:
                     # its one flake attribute, held to its own gate there
-                    code = code.replace(".#" + GreeterVmTest.ATTR, "")
+                    for attr in GreeterVmTest.ATTRS:
+                        code = code.replace(".#" + attr, "")
                 if name in BloodJobsTest.JOBS:
                     # held to their own gates there
                     code = BloodJobsTest.OWN.sub("", code)
@@ -1114,6 +1119,9 @@ class GreeterVmTest(unittest.TestCase):
     nix-check sets greeter_vm too, and no other narrowed file does."""
     JOB = "scootgreet-nixos"
     ATTR = "legacyPackages.x86_64-linux.scootgreet-vm"
+    # The two programs of it, which the job starts first, and the VMs.
+    ATTRS = ["legacyPackages.x86_64-linux.scoot-alone.scootgreet",
+             "legacyPackages.x86_64-linux.scoot-alone.scootlook", ATTR]
     # What the attribute hands the VM test, as flake.nix says it.
     ENTRY = {
         "./nix/scootgreet-vm-test.nix": "nix/scootgreet-vm-test.nix",
@@ -1175,7 +1183,7 @@ class GreeterVmTest(unittest.TestCase):
         body = jobs()[self.JOB]
         self.assertIn("needs.changes.outputs.greeter-vm != 'false'", cf.job_if(body) or "")
         code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
-        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
+        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), self.ATTRS)
         self.assertIn(".#" + self.ATTR, code)
 
 
@@ -1188,11 +1196,13 @@ class LockVmTest(unittest.TestCase):
 
     def test_the_packages_job_boots_it_and_fails_with_it(self):
         body = jobs()["blood-packages"]
-        self.assertRegex(body, re.escape(self.ATTR) + r" \|\| bad=1\n")
-        self.assertIn("\n          [ $bad = 0 ]\n", body)
-        # On each event.
-        self.assertRegex(body, r"        arch: \$\{\{ fromJSON\(.* && '\[\"x86-64\"\]' \|\| '\[\"arm64\", \"x86-64\"\]'\) \}\}\n")
-        self.assertIn('if [ "$ARCH" = x86-64 ]; then\n            nix build -L --keep-going', body)
+        step = next(s for s in re.split(r"(?m)^      - ", body) if s.startswith("name: A login and a lock on NixOS\n"))
+        # The first line of a script that ends with its first failure.
+        self.assertRegex(step, r"(?m)^        run: \|\n          nix build [^|&;\n]*" + re.escape(self.ATTR) + "$")
+        self.assertIn("\n        if: ${{ matrix.part == 'machines' }}\n", step)
+        self.assertNotIn("continue-on-error", body)
+        # On each event, where there is KVM.
+        self.assertIn("        arch: [x86-64]\n        part: [packages, machines]\n", body)
 
     def test_the_vm_s_files_run_it(self):
         files = ["nix/scootlock-vm-test.nix", "nix/lib/atspi-client.nix", "flake.nix"]
@@ -1206,9 +1216,11 @@ class BloodJobsTest(unittest.TestCase):
     """The jobs of the programs in Blood: each has a gate that only their own
     paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
     only informs), and what they download is all that is kept."""
-    JOBS = {"blood": "blood", "bloodtest-audit": "blood-audit", "blood-packages": "blood-ship", "blood-distro": "blood-distro"}
+    JOBS = {"blood": "blood", "bloodtest-audit": "blood-audit", "blood-packages": "blood-ship", "blood-distro": "blood-distro",
+            "blood-tools": "blood-tools"}
     OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.(scoot-blood|scootlock)-vm|"
-                     r"\$\(uname -m\)-linux\.scoot-blood-distro\.\$DEB))(?![\w-])")
+                     r"(?:\$\(uname -m\)|\$\{\{ matrix\.arch == 'arm64' && 'aarch64' \|\| 'x86_64' \}\})-linux\.scoot-blood-distro\."
+                     r"(?:\$DEB|\$\{\{ matrix\.deb \}\})))(?![\w-])")
 
     def test_each_has_its_gate_and_builds_only_blood(self):
         for name, output in self.JOBS.items():
@@ -1253,47 +1265,49 @@ class BloodJobsTest(unittest.TestCase):
     # read, with the compiler and the shell that they run in.
     TOOLS = ("scripts/blood-test", "scripts/blood-build", "scripts/blood-trim", "scripts/test_blood_test.sh",
              "scripts/test_blood_build.sh", "scripts/test_blood_trim.sh", "nix/blood.nix", "nix/blood-itself.c",
-             "nix/blood-apps.nix", "flake.nix", "flake.lock", "package.lock", ".github/workflows/ci.yml")
+             "nix/blood-apps.nix", "flake.nix", "flake.lock", "package.lock")
 
-    def test_the_tests_of_the_tools_run_on_a_pull_request_that_changes_them_and_always_elsewhere(self):
-        body = jobs()["blood"]
-        script = re.search(r"(?ms)^        id: tools\n        run: \|\n((?:^          [^\n]*\n)+)", body).group(1)
-        script = "\n".join(line[10:] for line in script.splitlines())
-        for what in ("scripts/test_blood_test.sh", "scripts/test_blood_build.sh"):
-            step = next(s for s in re.split(r"(?m)^      - ", body) if re.search(rf"(?m)^        run: {re.escape(what)}$|^          {re.escape(what)}$", s))
-            self.assertRegex(step, r"if: \$\{\{ matrix\.arch == 'arm64' && matrix\.half == [12] && steps\.tools\.outputs\.run != 'false' \}\}")
-        for f in self.TOOLS:
-            self.assertTrue((ROOT / f).is_file(), f)
-        # Every file of this repository that the three name is one of them.
+    def test_the_tests_of_the_tools_run_when_they_change_and_with_blood_off_a_pull_request(self):
+        body = jobs()["blood-tools"]
+        self.assertNotIn("continue-on-error", body)
         for test in (f for f in self.TOOLS if "/test_" in f):
+            self.assertRegex(body, rf"(?m)^          {re.escape(test)}$")
+            # Every file of this repository that it names is one of them.
             named = set(re.findall(r"(?:/|\b)(blood-(?:test|build|trim|fresh))\b", (ROOT / test).read_text()))
-            self.assertLessEqual({f"scripts/{n}" for n in named} - {"scripts/blood-fresh"}, set(self.TOOLS), test)
-
-        def run(rel, event="pull_request", depth=2):
-            with tempfile.TemporaryDirectory() as tmp:
-                git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp, check=True, capture_output=True)
-                git("init", "-q")
-                if depth == 2:
-                    git("commit", "-q", "--allow-empty", "-m", "base")
-                path = Path(tmp, rel)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("new\n")
-                git("add", "-A")
-                git("commit", "-q", "-m", "change")
-                out = Path(tmp, "out")
-                subprocess.run(["bash", "-e", "-c", script], cwd=tmp, check=True, capture_output=True,
-                               env={"PATH": "/usr/bin:/bin", "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(out)})
-                return out.read_text()
-        for f in self.TOOLS:
+            self.assertLessEqual({f"scripts/{n}" for n in named}, set(self.TOOLS) | {"scripts/blood-fresh"}, test)
+        for f, flags in cf.run_classify(CI_YML, [*self.TOOLS, "scripts/blood-fresh"]).items():
             with self.subTest(changed=f):
-                self.assertEqual(run(f), "run=true\n")
-        self.assertEqual(run("src/scoot/main.blood"), "run=false\n")
-        self.assertEqual(run("scripts/smoke-test.sh"), "run=false\n")
-        for event in ("merge_group", "schedule", "workflow_dispatch"):
-            with self.subTest(event=event):
-                self.assertEqual(run("src/scoot/main.blood", event), "run=true\n")
-        # No commit to compare with.
-        self.assertEqual(run("src/scoot/main.blood", depth=1), "run=true\n")
+                self.assertTrue((ROOT / f).is_file(), f)
+                self.assertEqual(flags.get("blood_tools"), "true")
+
+    def test_the_jobs_that_swap_programs_know_each_other(self):
+        """A name that no job has, or an order that differs, and every job compiles all of it."""
+        named = {}
+        for job in ("nix-check", "nix-show", "blood-packages", "blood-distro"):
+            body = jobs()[job]
+            self.assertIn("    permissions:\n      contents: read\n      actions: read\n", body)
+            step = next(s for s in re.split(r"(?m)^      - ", body) if "./.github/actions/programs" in s)
+            me = re.search(r"(?m)^          me: (.*)$", step).group(1)
+            self.assertEqual(me, re.search(r"(?m)^    name: (.*)$", body).group(1))
+            peers = re.search(r"(?m)^          peers: \|\n((?:            .*\n)+)", step).group(1)
+            parts = [("x86-64", "")] if job.startswith("nix-") else [
+                (a, p) for a, ps in ({"x86-64": ("packages", "machines"), "arm64": ("packages", "clients")} if job == "blood-packages"
+                                     else {a: ("upgrade", "systems") for a in ("x86-64", "arm64")}).items() for p in ps]
+            for arch, part in parts:
+                def fill(text):
+                    text = re.sub(r"\$\{\{ matrix\.arch == 'x86-64' && '([^']*)' \|\| '([^']*)' \}\}", lambda m: m.group(1 if arch == "x86-64" else 2), text)
+                    text = text.replace("${{ matrix.arch }}", arch).replace("${{ matrix.part }}", part)
+                    self.assertNotIn("${{", text)
+                    return text
+                named[fill(me)] = [x.strip() for x in fill(peers).splitlines() if x.strip()]
+        self.assertEqual(len(named), 10)
+        for me, peers in named.items():
+            with self.subTest(job=me):
+                plain = [re.sub(r" \+\d+$", "", p) for p in peers]
+                self.assertIn(me, plain)
+                self.assertGreater(len(peers), 1)
+                for p in plain:
+                    self.assertEqual(named.get(p), peers)
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
         files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
@@ -1458,7 +1472,8 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
 
     def test_the_arm64_packages_that_the_schedule_leaves_out_are_in_the_night_of_blood(self):
         here = jobs()["blood-packages"]
-        self.assertIn("""arch: ${{ fromJSON(github.event_name == 'schedule' && '["x86-64"]' || '["arm64", "x86-64"]') }}\n""", here)
+        self.assertIn("""include: ${{ fromJSON(github.event_name == 'schedule' && '[]' || """
+                      """'[{"arch":"arm64","part":"packages"},{"arch":"arm64","part":"clients"}]') }}\n""", here)
         night = cf.jobs((ROOT / ".github/workflows/blood-nightly.yml").read_text())
         self.assertIn("        run: bench/package/package.sh\n", night["walks"])
         for job in ("walks", "machine"):
@@ -1470,12 +1485,12 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
         self.assertIn("far-hostile.py", night["machine"])
         # What else an arm64 runner does there would be lost.
         steps = re.findall(r"(?m)^      - name: (.*)\n(?:        if: (.*)\n)?", here)
-        self.assertEqual([n for n, cond in steps if "x86-64" not in cond],
-                         ["Allow unprivileged user namespaces", "The packages", "Hostile clients, and on x86-64 a login and a lock on NixOS"])
+        self.assertEqual([n for n, cond in steps if "== 'machines'" not in cond],
+                         ["Allow unprivileged user namespaces", "The packages, and hostile clients"])
 
     def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
         got = self.run_event("workflow_dispatch", "", only="blood")
-        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_ship", "blood_distro", "blood_audit"})
+        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_tools", "blood_ship", "blood_distro", "blood_audit"})
         # Whoever asks for everything gets it, and no other event is narrowed.
         for event, only in (("workflow_dispatch", "everything"), ("schedule", "blood")):
             with self.subTest(event=event, only=only):

@@ -360,7 +360,9 @@ let
         return machine.succeed("journalctl -b -t scootgreet -o cat")
 
 
-    def screen_up(machine):
+    def screen_up(machine, meanwhile=None):
+        """The login screen is there and stays. `meanwhile` reads the screen while its age is waited for:
+        OCR takes as long."""
         machine.wait_for_unit("greetd.service")
         machine.wait_until_succeeds(f"pgrep -u greeter -f '{GREET}'", timeout=timedelta(seconds=120))
         screen, supervisor = pids(machine, GREET), pids(machine, SUPERVISOR)
@@ -369,9 +371,16 @@ let
         no_core(machine, supervisor[0])
         # Past the supervisor's 15 s first-frame deadline: both are 20 s old, and
         # still the same two below. What another machine's checks took counts.
-        ages = machine.succeed(f"ps -o etimes= -p {screen[0]},{supervisor[0]}").split()
-        assert len(ages) == 2, f"ages {ages} of screen {screen} and supervisor {supervisor}"
-        machine.sleep(timedelta(seconds=max(0, 20 - min(map(int, ages)))))
+        def aged(seconds):
+            ages = machine.succeed(f"ps -o etimes= -p {screen[0]},{supervisor[0]}").split()
+            assert len(ages) == 2, f"ages {ages} of screen {screen} and supervisor {supervisor}"
+            machine.sleep(timedelta(seconds=max(0, seconds - min(map(int, ages)))))
+
+        if meanwhile:
+            # Drawn by then, or a whole OCR reads an empty screen and another is due.
+            aged(5)
+            meanwhile()
+        aged(20)
         later = (pids(machine, GREET), pids(machine, SUPERVISOR))
         assert later == (screen, supervisor), (
             f"the screen restarted: screen {screen} then {later[0]}, supervisor {supervisor} then {later[1]}"
@@ -396,15 +405,6 @@ let
         """The login screen of a desktop, as it should be; returns what is read
         off it."""
         with subtest(f"{machine.name}: the login screen comes up, stays and wears the look"):
-            screen_up(machine)
-            machine.succeed("test -f /etc/scoot/look/greet.toml && test ! -L /etc/scoot/look/greet.toml")
-            machine.succeed("grep -q '^font = \"Inter\"$' /etc/scoot/look/greet.toml")
-            machine.succeed("grep -q '^font-file = \"/nix/store/[^\"]*/InterVariable.ttf\"$' /etc/scoot/look/greet.toml")
-            image = machine.succeed("sed -n 's/^image = \"\\(.*\\)\"$/\\1/p' /etc/scoot/greet.toml").strip()
-            assert image.endswith(".png"), f"backdrop: {image!r}"
-            machine.succeed(f"test -s '{image}'")
-            font_lines = re.findall(r"scootgreet: (?:no font|font:).*", journal(machine))
-            assert not font_lines, f"font lines: {font_lines}"
             texts = []
 
             def drawn(last_try):
@@ -414,7 +414,15 @@ let
                     machine.log(f"the screen reads {texts}")
                 return any(re.search(r"(?i)user ?name|sign ?in", text) for text in texts)
 
-            retry(drawn, timeout=timedelta(seconds=120))
+            screen_up(machine, lambda: retry(drawn, timeout=timedelta(seconds=120)))
+            machine.succeed("test -f /etc/scoot/look/greet.toml && test ! -L /etc/scoot/look/greet.toml")
+            machine.succeed("grep -q '^font = \"Inter\"$' /etc/scoot/look/greet.toml")
+            machine.succeed("grep -q '^font-file = \"/nix/store/[^\"]*/InterVariable.ttf\"$' /etc/scoot/look/greet.toml")
+            image = machine.succeed("sed -n 's/^image = \"\\(.*\\)\"$/\\1/p' /etc/scoot/greet.toml").strip()
+            assert image.endswith(".png"), f"backdrop: {image!r}"
+            machine.succeed(f"test -s '{image}'")
+            font_lines = re.findall(r"scootgreet: (?:no font|font:).*", journal(machine))
+            assert not font_lines, f"font lines: {font_lines}"
             machine.screenshot(f"{machine.name}-login")
         return texts
   '';
@@ -466,10 +474,12 @@ let
             afterglow.succeed("chmod 0444 /run/broken-look.toml")
             afterglow.succeed("mount --bind /run/broken-look.toml /etc/scoot/look/greet.toml")
             restart_greetd(afterglow)
-            screen_up(afterglow)
+            screen_up(
+                afterglow,
+                lambda: afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120)),
+            )
             later = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
             assert later > notes, "no note for the broken look in the journal"
-            afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
             afterglow.send_chars("alice\n")
             afterglow.send_chars("foobar\n")
             afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))

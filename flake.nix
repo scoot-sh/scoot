@@ -570,6 +570,8 @@
           };
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # What nix-build.yml puts into the public cache for whoever installs the desktop.
+          desktop-packages = pkgs.callPackage ./nix/desktop-packages.nix { };
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and
           # without Stylix, and the rendered file run through the real bar.
           scootbar-modules = pkgs.callPackage ./nix/scootbar-tests.nix {
