@@ -662,6 +662,62 @@ test "a locker makes its surface anew, whether its last picture is drawn already
     }
 }
 
+test "what is left of an old lock does nothing to a surface whose picture waits for a GPU" {
+    // The old lock was refused, or opened; its object goes before the picture is drawn, or after.
+    for how in 0..4 {
+        let (refused, early) = (how % 2 == 0, how < 2)
+        let b = bench()
+        let s = b.e.surface()
+        let locks: Vec<u32> = [b.locks()]
+        if refused { locks.push(b.locks()) } else { b.e.w.shows() }
+        b.e.w.watches_images = true
+        let old = b.gives(2, s, locks[locks.len() - 1])
+        if !refused {
+            scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut b.e.g.out, locks[0])
+            b.says()
+            locks[0] = b.locks()
+        }
+        let new = b.gives(2, s, locks[0])
+        b.answers(2, s, new, b.two, true)
+        assert !b.e.w.clients[0].failed && b.e.w.asks.len() == 1 && b.phase(2) is .Asked
+        if !early { b.e.w.arrived(b.e.w.asks[0].key) }
+        scoot.ask.ext_session_lock_surface_v1_destroy(mut b.e.g.out, old)
+        b.says()
+        if early { b.e.w.arrived(b.e.w.asks[0].key) }
+        b.e.w.settle()
+        assert fault(b.e.w) == "" && !b.e.w.clients[0].failed && b.phase(2) is .Shown && b.e.w.guard.is_shut()
+        b.e.w.tidings.clear()
+    }
+    // Its surface goes with a picture that waits, and a window takes the place.
+    for early in [false, true] {
+        let b = bench()
+        let (s, lock) = (b.e.surface(), b.locks())
+        b.e.w.shows()
+        b.e.w.watches_images = true
+        let old = b.gives(2, s, lock)
+        b.answers(2, s, old, b.two, true)
+        let was = slot_of(b.e.w, b.e.g, s)
+        let key = b.e.w.asks[0].key
+        b.e.w.asks.clear()
+        scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut b.e.g.out, lock)
+        scoot.ask.wl_surface_destroy(mut b.e.g.out, s)
+        b.says()
+        let next = b.e.surface()
+        assert slot_of(b.e.w, b.e.g, next) == was && !b.e.w.clients[0].failed
+        let x = b.gives(0, next, 0)
+        b.answers(0, next, x, b.one, false)
+        if early { scoot.ask.ext_session_lock_surface_v1_destroy(mut b.e.g.out, old); b.says() }
+        b.e.w.arrived(key)
+        b.e.w.settle()
+        assert fault(b.e.w) == "" && !(b.phase(0) is .Shown) && b.e.w.asks.len() == 1
+        b.e.w.arrived(b.e.w.asks[0].key)
+        if !early { scoot.ask.ext_session_lock_surface_v1_destroy(mut b.e.g.out, old); b.says() }
+        b.e.w.settle()
+        assert fault(b.e.w) == "" && !b.e.w.clients[0].failed && b.phase(0) is .Shown && b.e.w.clients[0].surfaces[was].buffer != NONE
+        b.e.w.tidings.clear()
+    }
+}
+
 test "a locker says once how large its surface is, and draws again before a GPU is done" {
     let b = bench()
     let (s, lock) = (b.e.surface(), b.locks())

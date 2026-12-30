@@ -354,3 +354,9 @@ else { w.spend(c, p, false) }
 
 # Nor is `stop_reading` in Painter.redraw: only a GPU whose memory the processor keeps
 # copies of shows that it is gone, and no driver that is pretended does.
+
+<<<< scoot/lock.blood  # what is left of an old lock takes the surface from the lock that has it
+if s != NONE && (on is .None || at is .Some(_))
+====
+if s != NONE
+>>>>
