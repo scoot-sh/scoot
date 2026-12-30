@@ -56,6 +56,18 @@ have += 8; return }
 { b.have >= 0 }
 >>>>
 
+<<<< scootbg/webp/bits.blood  # a lossy WebP that lacks its last byte but one is shown, with what is made up
+{ b.have >= b.past }
+====
+{ b.have + 8 >= b.past }
+>>>>
+
+<<<< scootbg/webp/bits.blood  # a lossy WebP is refused when only what is looked at after its last bits is missing
+{ b.have >= b.past }
+====
+{ b.have >= b.past && (b.past == 0 || b.have >= b.past + 8) }
+>>>>
+
 <<<< scootbg/webp/bits.blood  # the largest numbers of a lossy WebP are one kind lower
 x + 3 + (8i32 << kind.to_i32())
 ====
