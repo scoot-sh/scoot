@@ -329,7 +329,7 @@ async function axePass(page, url) {
     for (const u of run.undecided) {
       if (done.has(u.target)) continue
       done.add(u.target)
-      run.measured.push({ ...(await confirmedContrast(page, u.target)), why: u.why })
+      run.measured.push({ ...(await measureContrast(page, u.target)), why: u.why })
     }
     return run
   }
@@ -356,23 +356,7 @@ async function axePass(page, url) {
     runs: runs.map((r) => ({ at: r.label, violations: r.violations, blocking: r.blocking.length, excluded: r.excluded, measured: r.measured.filter((m) => !m.unmeasured).length })),
     blocking,
     unmeasured,
-    // Low once and not again: told, so that one that comes often is seen.
-    unsteady: runs.flatMap((r) => r.measured.filter((m) => m.ok && m.readings).map((m) => ({ at: r.label, ...m }))),
     measured: REPORT ? runs.flatMap((r) => r.measured.map((m) => ({ at: r.label, ...m }))) : undefined,
-  }
-}
-
-/**
- * One pixel decides, and the page may still paint: a low ratio has to be there each of three times, half a second
- * apart. A color that is too weak is; `readings` keeps what was read when it was not.
- */
-async function confirmedContrast(page, target) {
-  const readings = []
-  for (;;) {
-    const m = await measureContrast(page, target)
-    readings.push(m.ratio)
-    if (m.ok !== false || readings.length === 3) return readings.length > 1 ? { ...m, readings } : m
-    await page.waitForTimeout(500)
   }
 }
 
@@ -415,7 +399,12 @@ async function measureContrast(page, target) {
     const size = px(cs.fontSize)
     const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700)
     el.setAttribute("data-a11y-ink", "")
-    return { clip: { x: l, y: t, width: w, height: h }, ink: [cr, cg, cb], alpha, large }
+    // What holds no text: a switch's thumb lies between two pixels, and its edge is not drawn the same twice.
+    const beside = [...el.querySelectorAll("*")]
+      .filter((c) => !c.textContent.trim())
+      .map((c) => c.getBoundingClientRect())
+      .map((b) => [Math.floor(b.left) - 1 - l, Math.floor(b.top) - 1 - t, Math.ceil(b.right) + 1 - l, Math.ceil(b.bottom) + 1 - t])
+    return { clip: { x: l, y: t, width: w, height: h }, ink: [cr, cg, cb], alpha, large, beside }
   }, target)
   if (!at || at.empty) return { target, unmeasured: at ? "nothing shown" : "gone" }
   const drawn = await shot(page, at.clip)
@@ -423,7 +412,7 @@ async function measureContrast(page, target) {
   const bg = await shot(page, at.clip)
   await style.evaluate((s) => s.remove())
   const ratio = await page.evaluate(
-    async ({ b64, drawn64, ink, alpha }) => {
+    async ({ b64, drawn64, ink, alpha, beside, width }) => {
       document.querySelector("[data-a11y-ink]")?.removeAttribute("data-a11y-ink")
       const pixels = async (b64) => {
         const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
@@ -437,6 +426,8 @@ async function measureContrast(page, target) {
       const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
       let worst = Infinity
       for (let i = 0; i < d.length; i += 4) {
+        const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)]
+        if (beside.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b)) continue
         // A glyph pixel moved from the background toward the ink: some
         // coverage of this element's own text, not noise at a thumb's edge
         // or a child's text in another color (measured on its own).
@@ -454,7 +445,7 @@ async function measureContrast(page, target) {
       }
       return worst === Infinity ? null : worst
     },
-    { b64: bg.toString("base64"), drawn64: drawn.toString("base64"), ink: at.ink, alpha: at.alpha },
+    { b64: bg.toString("base64"), drawn64: drawn.toString("base64"), ink: at.ink, alpha: at.alpha, beside: at.beside, width: at.clip.width },
   )
   // No glyph of its color on screen: text that vanishes into its
   // background fails like a low ratio.

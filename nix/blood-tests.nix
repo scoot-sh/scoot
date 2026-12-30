@@ -170,7 +170,8 @@ assert lib.assertMsg
     && lib.all (change: (changed change).buildPhase != all.buildPhase) [
       { src = pkgs.emptyDirectory; }
       { patches = [ ./blood-tests.nix ]; }
-      { prePatch = "true"; }
+      { patchFlags = [ "-p0" ]; }
+    { prePatch = "true"; }
       { postPatch = "true"; }
     ]
   )

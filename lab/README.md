@@ -439,8 +439,7 @@ things:
    with its reason (mainly the look's own colors over its wallpaper, which
    the Contrast tab and `lab.critique()` measure). Where axe cannot decide
    a contrast, the script measures it from the pixels and fails it below
-   4.5:1, or 3:1 for large text, when three readings in a row are below.
-   One that was low only at first is listed as `unsteady`.
+   4.5:1, or 3:1 for large text.
 3. Tab reaches every control in each editor tab, the header, each
    surface's options, the bar and its popups, the notifications, the
    center, the greeter and the auth kit's live focus chain, and each
