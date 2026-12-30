@@ -524,7 +524,7 @@ When only a part of a group has to run, each package of it runs alone, in a fold
 all that the part uses anew at each edit. An edit of `scootlaunch` took 9 to 10 s that way and 3 s alone.
 
 CI runs the groups in two halves (`--half`): the two of `scoot`, `kept` and `apps`; and `bar`, `ui`, `login`, `panels` and `rest`.
-The second's job also runs `blood check`, the first's the client for macOS and the names and planted bugs.
+The second's job also runs `blood check` and the client for macOS, the first's the names and planted bugs.
 `scripts/blood-test --list` names the packages of each.
 
 A new package needs no change: it is in `rest`. To see where the time of a

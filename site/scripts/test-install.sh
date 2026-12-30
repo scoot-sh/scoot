@@ -972,7 +972,7 @@ ok "the --system command carries --notify"
 #    not root's; without sudo the message is unchanged. The record is one of
 #    our own: this machine's may be of a real install.
 mkdir -p "$work/sys9"
-export SCOOT_INSTALL_SYSTEM_MANIFEST=$work/sys9/install-manifest
+export SCOOT_INSTALL_SYSTEM_MANIFEST="$work/sys9/install-manifest"
 printf '%s\n' "$work/nowhere" >"$SCOOT_INSTALL_SYSTEM_MANIFEST"
 h=$work/h-sudo-user
 export SUDO_USER=scoot-probe-user

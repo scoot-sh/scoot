@@ -96,7 +96,7 @@ if [ -n "$mac" ]; then
 fi
 
 # elsewhere GROUP: it is the other half's. What is not in the first is in the second. The first takes
-# about a fifth longer: the second's job also compiles all that no test reaches (`blood check`).
+# about a fifth longer: the second's job also compiles all that no test reaches, also for macOS.
 elsewhere() { case $1 in scoot-1 | scoot-2 | kept | apps) [ "$half" = 2 ] ;; *) [ "$half" = 1 ] ;; esac; }
 if [ -n "$list" ]; then
     # shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.

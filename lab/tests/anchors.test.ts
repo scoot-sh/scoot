@@ -130,7 +130,7 @@ describe("counterweight (mirror)", () => {
     const r = renderSpec(v.spec!, dark, defaultGeometry())
     expect(r.errors).toEqual([])
     // The birds stand where the sun's mirror image is: as they do when told so in numbers, and not in the middle.
-    const sun = r.subjects.find((s) => Math.abs(s.y - 0.4 * 2160) > -1)!
+    const sun = r.subjects[0]!
     const birds = (x: number) => {
       const at = renderSpec(validateSpec(minimal([{ type: "birds", x, y: 0.3 }, { type: "sun", x: "focus", y: 0.4, r: 80 }])).spec!, dark, defaultGeometry())
       return at.svg

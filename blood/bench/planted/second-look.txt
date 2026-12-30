@@ -41,9 +41,15 @@ last.generation + 1
 >>>>
 
 <<<< scootlock/checks.blood  # a comment that names pam_deny is taken for a rule
-(l.split("#")[0]).contains("pam_deny")
+{ l => l.split("#")[0].trim() }
 ====
-l.contains("pam_deny")
+{ l => l.trim() }
+>>>>
+
+<<<< scootlock/checks.blood  # a file of PAM that has no rule is taken for one that lets somebody in
+return !rules.is_empty() && !rules
+====
+return !rules
 >>>>
 
 <<<< scoot-portal/main.blood  # a program that says nothing keeps its place for ever
