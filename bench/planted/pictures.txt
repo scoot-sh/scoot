@@ -207,6 +207,30 @@ if to >= from { v + std.simd.u8x16.splat(to - from) }
 [a, b, a >> 8 | three[10].to_u32() << 24
 >>>>
 
+<<<< scootbg/webp/guess.blood  # what the first way makes of a block is cut to 16 bits
+let c = crossed(r)
+====
+let c = crossed([r[0] << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(16), r[1] << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(16), r[2] << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(16), r[3] << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(16)])
+>>>>
+
+<<<< scootbg/webp/guess.blood  # what the second way makes of a block is cut to 16 bits before it is made eight times less
+crossed([s[0] >> three, 
+====
+crossed([s[0] << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(19), 
+>>>>
+
+<<<< scootbg/webp/guess.blood  # the first way takes its fourth row for its third
+turned([low_four(x), high_four(x), low_four(y), high_four(y)])
+====
+turned([low_four(x), high_four(x), high_four(y), high_four(y)])
+>>>>
+
+<<<< scootbg/webp/guess.blood  # the second way does not round
+c[0] + half
+====
+c[0]
+>>>>
+
 <<<< scootbg/webp/colors.blood  # the brightest blue turns black
 let part = u << six
 ====

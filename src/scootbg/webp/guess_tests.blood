@@ -1,0 +1,155 @@
+/// How a block differs from its guess, held against the same worked out number by number; and whether
+/// the numbers of a frame are such that every reader of WebP agrees on them.
+namespace scootbg.webp
+
+/// What `bits` bits keep of `x`.
+priv fn kept(x: i64, bits: i64) -> i64 {
+    let half = 1i64 << bits - 1
+    (x + half & half * 2 - 1) - half
+}
+
+/// One way of the transform. `fits` ends where some step of it needs more than 16 bits.
+priv fn turned_slowly(r: [i64; 4], mut fits: bool) -> [i64; 4] {
+    // A product has 32 bits, which the first way never fills.
+    let (much_1, much_3) = (r[1] + (kept(r[1] * 20091, 32) >> 16), r[3] + (kept(r[3] * 20091, 32) >> 16))
+    let (some_1, some_3) = (kept(r[1] * 35468, 32) >> 16, kept(r[3] * 35468, 32) >> 16)
+    let (a, b, c, d) = (r[0] + r[2], r[0] - r[2], some_1 - much_3, much_1 + some_3)
+    let out = [a + d, b + c, b - c, a - d]
+    for x in [r[0], much_1, much_3, some_1, some_3, a, b, c, d] { if kept(x, 16) != x { fits = false } }
+    for x in out { if kept(x, 16) != x { fits = false } }
+    out
+}
+
+/// Eight times by how much each of four by four pixels changes for the sixteen numbers.
+priv fn changes_slowly(from: [i16], mut fits: bool) -> [i64; 16] {
+    let (half, out) = ([0i64; 16], [0i64; 16])
+    for x in 0..4u64 {
+        let r = turned_slowly([from[x].to_i64(), from[4 + x].to_i64(), from[8 + x].to_i64(), from[12 + x].to_i64()], mut fits)
+        for y in 0..4u64 { half[y * 4 + x] = r[y] }
+    }
+    for y in 0..4u64 {
+        let r = turned_slowly([half[y * 4] + 4, half[y * 4 + 1], half[y * 4 + 2], half[y * 4 + 3]], mut fits)
+        for x in 0..4u64 { out[y * 4 + x] = r[x] }
+    }
+    out
+}
+
+/// Whether each step of what a frame's blocks are worked out by stays within 16 bits. Else readers differ:
+/// libwebp takes the nearest number that fits on ARM, the image library drops what does not fit after each
+/// way, and ours has 32 bits up to the last step.
+pub fn fits_in_16(d: [u8]) -> bool {
+    let v = Lossy.new(d) catch { _ => return true }
+    v.fits_to_the_end(d)
+}
+
+priv fn Lossy.fits_to_the_end(mut v: Lossy, d: [u8]) -> bool {
+    let fits = true
+    for row in 0..v.down {
+        let i = (row & v.part_count - 1).to_u64()
+        let (b, f) = (v.parts[i], v.ways)
+        let (ways_left, marks_left) = (0u32, 0u32)
+        for x in 0..v.across {
+            // As `Lossy.blocks` reads it, but nothing is drawn.
+            f.fill(d)
+            let kind: u64 = 0
+            if v.kinds is .Some(p) { kind = if f.get(p[0]) { if f.get(p[2]) { 3 } else { 2 } } else { if f.get(p[1]) { 1 } else { 0 } } }
+            let is_empty = false
+            if v.full is .Some(p) { is_empty = f.get(p) }
+            let in_fours = !f.get(145)
+            f.fill(d)
+            if in_fours {
+                for y in 0..4u64 {
+                    let shift = (y * 8).to_u32()
+                    let left = (ways_left >> shift).to_u8()
+                    for k in 0..4u64 {
+                        left = f.way(d, v.ways_above[x * 4 + k], left)
+                        v.ways_above[x * 4 + k] = left
+                    }
+                    ways_left = ways_left & ~(255u32 << shift) | left.to_u32() << shift
+                }
+            } else {
+                let how: u8 = if f.get(156) { if f.get(128) { 1 } else { 3 } } else { if f.get(163) { 2 } else { 0 } }
+                ways_left = how.to_u32() * 0x0101_0101
+                for k in 0..4u64 { v.ways_above[x * 4 + k] = how }
+            }
+            f.fill(d)
+            if f.get(142) { if f.get(114) { let _ = f.get(183) } }
+            let marks_above = v.marks_above[x].to_u32()
+            if is_empty {
+                let keep: u32 = if in_fours { 256 } else { 0 }
+                marks_above &= keep
+                marks_left &= keep
+            } else {
+                let has = v.unpack(d, mut b, kind, in_fours, mut marks_above, mut marks_left)
+                for k in 0..24u64 {
+                    let from = v.numbers[k * 16..k * 16 + 16].to_vec()
+                    // One that has only its first number is worked out by that.
+                    if has >> k.to_u32() & 1 != 0 { if v.rest >> k.to_u32() & 1 != 0 { let _ = changes_slowly(from, mut fits) } else if from[0] > 32763 { fits = false } }
+                }
+                v.numbers = [0; 384]
+            }
+            v.marks_above[x] = marks_above.to_u16()
+        }
+        v.parts[i] = b
+        v.ways = f
+    }
+    fits
+}
+
+/// Whether the numbers are looked for where drawing finds them: as many bits are gone of each part.
+pub fn reads_alike(d: [u8]) -> bool {
+    let v = Lossy.new(d) catch { _ => return false }
+    let drawn = Lossy.new(d) catch { _ => return false }
+    let _ = v.fits_to_the_end(d)
+    for _ in 0..drawn.down { drawn.next_blocks(d) catch { _ => return false } }
+    for i in 0..8u64 { if (v.parts[i].at, v.parts[i].have, v.parts[i].top) != (drawn.parts[i].at, drawn.parts[i].have, drawn.parts[i].top) { return false } }
+    (v.ways.at, v.ways.have, v.ways.top) == (drawn.ways.at, drawn.ways.have, drawn.ways.top)
+}
+
+/// Four by four pixels of `before` after `from`: by ours, and number by number.
+priv fn added(before: u8, from: [i16]) -> (Vec<u8>, Vec<u8>) {
+    let px = [before; 16]
+    add_block(mut px, 0, 4, from)
+    let fits = true
+    // A change has 16 bits, and so has what it makes of a pixel.
+    (px.to_vec(), [std.num.clamp(kept(before.to_i64() + kept(x >> 3, 16), 16), 0, 255).to_u8() for x in changes_slowly(from, mut fits)])
+}
+
+test "a block that needs more than 16 bits on the way is not one all readers agree on" {
+    // Of the frame that bench/by-night.sh 5 1058 made. The first way makes 39895 of the largest number.
+    let from: [i16; 16] = [0, -155, 155, 0, 0, -30535, 0, 0, 0, 155, 0, 0, 0, 0, 0, 0]
+    let fits = true
+    let _ = changes_slowly(from, mut fits)
+    assert !fits
+    let (ours, slowly) = added(100, from)
+    assert ours == slowly && ours == [
+        0, 0, 255, 255,
+        0, 0, 255, 255,
+        255, 255, 0, 0,
+        255, 255, 0, 0
+    ]
+    // One that just fits, and one that just does not.
+    for (n, right) in [(25076i16, true), (25077, false)] {
+        fits = true
+        let _ = changes_slowly([0, 0, 0, 0, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], mut fits)
+        assert fits == right
+    }
+}
+
+test "a block is what its numbers stand for, however large they are" {
+    assert prove.flaw(verify.check(seed: 53, trials: 4000) { mut t =>
+        let from = [0i16; 16]
+        // Of real pictures, of any, and the largest there are.
+        let kind = t.pick(3)
+        for i in 0..16u64 {
+            if t.pick(4) == 0 { continue }
+            from[i] = (match kind {
+                0 => t.pick(2001).to_i64() - 1000
+                1 => t.pick(65536).to_i64() - 32768
+                _ => if t.bool() { 32767i64 - t.pick(3).to_i64() } else { t.pick(3).to_i64() - 32768 }
+            }).to_i16()
+        }
+        let (ours, slowly) = added(t.pick(256).to_u8(), from)
+        ours == slowly
+    }) == ""
+}
