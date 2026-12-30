@@ -171,7 +171,7 @@ assert lib.assertMsg
       { src = pkgs.emptyDirectory; }
       { patches = [ ./blood-tests.nix ]; }
       { patchFlags = [ "-p0" ]; }
-    { prePatch = "true"; }
+      { prePatch = "true"; }
       { postPatch = "true"; }
     ]
   )
