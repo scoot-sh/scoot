@@ -62,10 +62,17 @@ var run = {
     // Coming back to this page finds the panel closed.
     addEventListener("pagehide", close);
   },
-  // Makes tabs of each `.tabs` group (templates/components/tabs.html). Without a script they stay
-  // rows that open. The key is the one that readers' browsers already hold.
+  // Opens the tab that the reader picked last time, on every page that has one of that name. The key
+  // is the one that readers' browsers already hold.
   tabs() {
-    for(const g of document.querySelectorAll(".tabs")){const k="starlight-synced-tabs__"+g.dataset.sync,p=[...g.children].filter(e=>e.matches("details")),l=document.createElement("div"),b=[];let w="";try{w=localStorage.getItem(k)||""}catch{}l.className="tab-list";l.setAttribute("role","tablist");l.ariaLabel="Choose your system";const show=(i,save)=>{p.forEach((d,j)=>{d.open=i==j;b[j].ariaSelected=String(i==j);b[j].tabIndex=i==j?0:-1});if(save)try{localStorage.setItem(k,b[i].textContent)}catch{}};p.forEach((d,i)=>{const s=d.querySelector("summary"),t=document.createElement("button"),c=document.createElement("div"),n=(g.dataset.sync||"tabs")+"-"+[...document.querySelectorAll(".tabs")].indexOf(g)+"-"+i;t.type="button";t.textContent=s.textContent.trim();t.id="tab-"+n;t.setAttribute("role","tab");t.setAttribute("aria-controls","panel-"+n);c.id="panel-"+n;c.setAttribute("role","tabpanel");c.setAttribute("aria-labelledby",t.id);c.append(...[...d.childNodes].filter(e=>e!=s));d.append(c);s.hidden=!0;t.onclick=()=>show(i,!0);t.onkeydown=e=>{const z=p.length,to={ArrowRight:(i+1)%z,ArrowLeft:(i+z-1)%z,Home:0,End:z-1}[e.key];if(to===undefined)return;e.preventDefault();show(to,!0);b[to].focus()};b.push(t);l.append(t)});g.prepend(l);g.classList.add("is-tabs");show(Math.max(0,b.findIndex(t=>t.textContent==w)))}
+    const key = "starlight-synced-tabs__distro";
+    let pick = "";
+    try { pick = localStorage.getItem(key) || "" } catch {}
+    for (const tab of document.querySelectorAll(".tab > input")) {
+      const name = tab.labels[0].textContent;
+      if (name == pick) tab.checked = true;
+      tab.addEventListener("change", () => { try { localStorage.setItem(key, name) } catch {} });
+    }
   },
 };
 run[document.currentScript.dataset.run]();

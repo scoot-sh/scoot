@@ -6,6 +6,7 @@ sidebar_label: "Pick and apply"
 order: 1
 section_title: "Looks"
 section_order: 3
+section_hint: "Colors, fonts and wallpaper"
 ---
 
 List, inspect and swap the desktop's looks. A look is presentation only

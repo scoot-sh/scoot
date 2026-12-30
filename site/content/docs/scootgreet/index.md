@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootgreet"
 section_order: 10
+section_hint: "Login screen"
 ---
 
 scootgreet is a greeter for [greetd](https://git.sr.ht/~kennylevinsen/greetd),

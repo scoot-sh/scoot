@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootnotify"
 section_order: 9
+section_hint: "Notifications"
 ---
 
 A notification daemon for scoot and any desktop with a session bus.

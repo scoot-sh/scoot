@@ -5,10 +5,8 @@
 # input does not lock redpen and what builds it too. The binary needs only
 # glibc.
 #
-# To move to another release, change `version` and take the `got:` hash
-# from `nix build .#docs-site.redpen`, then run `redpen update-theme site`
-# with the new binary: it brings the files of redpen's own theme that we left
-# as they were (site/static/style.css) up to date (site/README.md).
+# To move to another release, change `version`, take the `got:` hash from
+# `nix build .#docs-site.redpen`, and read "Update redpen" in site/README.md.
 {
   lib,
   stdenv,
@@ -18,11 +16,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "redpen";
-  version = "0.14.0";
+  version = "0.16.0";
 
   src = fetchurl {
     url = "https://github.com/steveyackey/redpen/releases/download/v${finalAttrs.version}/redpen-linux-x86_64.tar.gz";
-    hash = "sha256-j8H79P5cynLU6oMZUdJTl3szYy5AieeTG54oM31APZs=";
+    hash = "sha256-tlEP976aF0IDsbidn6ptSSxOPzhfjOKRefyflbFbLMI=";
   };
   sourceRoot = ".";
 

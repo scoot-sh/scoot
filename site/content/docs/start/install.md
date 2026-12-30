@@ -108,8 +108,8 @@ details and the sizes.
 
 Pick your system. The site remembers your choice.
 
-{{< tabs sync="distro" >}}
-{{< details summary="NixOS" >}}
+{{< tabs label="Choose your system" >}}
+{{< tab title="NixOS" >}}
 
 A flake with home-manager gets you the whole
 scoot desktop from one switch: the bar, wallpaper, lock, notifications
@@ -227,8 +227,8 @@ VMs and containers stay on the default.
 The login screen, every piece and every option: [The scoot
 desktop](../../desktop/).
 
-{{< /details >}}
-{{< details summary="Nix on another Linux" >}}
+{{< /tab >}}
+{{< tab title="Nix on another Linux" >}}
 
 Nix on another distro gets the themed desktop from home-manager on its
 own: the config, the bar, the user services and the look. Your distro
@@ -299,8 +299,8 @@ locker (the profile's Nix-built one cannot check passwords outside
 NixOS; see [Home-manager on another
 distro](../../desktop/idle-lock/#home-manager-on-another-distro)) and backlight access (see [home-manager setup on the desktop page](../../desktop/#home-manager)).
 
-{{< /details >}}
-{{< details summary="Any Linux" >}}
+{{< /tab >}}
+{{< tab title="Any Linux" >}}
 
 One command installs scoot, the wallpaper daemon and the bar from
 GitHub, checks each binary against the release's checksums, and tells
@@ -394,8 +394,8 @@ notifications, launcher and screenshots come from your distro: [Build
 your desktop](../compose/#any-other-linux-the-parts) has the one
 command per distro.
 
-{{< /details >}}
-{{< details summary="From source" >}}
+{{< /tab >}}
+{{< tab title="From source" >}}
 
 Building takes [Nix](https://nixos.org/download/), which brings the compiler
 and every library. One command makes the packages for your distribution, one
@@ -412,7 +412,7 @@ On an ARM machine write `aarch64-linux` and `arm64`. The packages are in
 `result/`; what they depend on is in
 [Package scoot](../../reference/packaging/).
 
-{{< /details >}}
+{{< /tab >}}
 {{< /tabs >}}
 ## The launcher and notifications
 

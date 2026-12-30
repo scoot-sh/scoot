@@ -6,6 +6,8 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scoot"
 section_order: 4
+section_hint: "The compositor"
+section_group: "Apps"
 ---
 
 scoot is the compositor: the process that draws every window, takes

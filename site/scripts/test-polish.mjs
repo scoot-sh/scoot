@@ -2,17 +2,12 @@
 import assert from 'node:assert/strict';
 import { highlight, linkHeadings, typeset } from './polish.mjs';
 
-const plain = (html) => html.replace(/<[^>]*>/g, '');
-const nix = (code) => highlight(`<code class="language-nix">${code}</code>`).html;
+const ini = (code) => highlight(`<code class="language-ini">${code}</code>`).html;
 
-const code = "{ pkgs, ... }: {\n  # it's a comment\n  a.b = &quot;x # y&quot;;\n  c = ''\n    if true\n  '';\n  inherit (pkgs) input-method;\n  d = true;\n}\n";
-assert.equal(plain(nix(code)), code, 'coloring changes no character');
-assert.match(nix(code), /<span class="tok tok-comment"># it's a comment<\/span>/);
-assert.match(nix(code), /<span class="tok tok-property">a\.b<\/span>/);
-assert.match(nix(code), /<span class="tok tok-string">&quot;x # y&quot;<\/span>/);
-assert.match(nix(code), /<span class="tok tok-string">''\n    if true\n  ''<\/span>/);
-assert.match(nix(code), /<span class="tok tok-keyword">inherit<\/span>/);
-assert.match(nix(code), / input-method</, 'a keyword inside a word stays plain');
+const code = '# a = b\n[Unit]\nExecStart=/bin/a --b=c\n';
+assert.equal(ini(code).replace(/<[^>]*>/g, ''), code, 'coloring changes no character');
+assert.match(ini(code), /<span class="tok tok-comment"># a = b<\/span>/);
+assert.match(ini(code), /<span class="tok tok-property">ExecStart<\/span><span class="tok tok-operator">=<\/span>\/bin/);
 
 const heading = linkHeadings('<h2 id="a-b">A <code>b</code></h2>').html;
 assert.equal(heading, '<h2 id="a-b">A <code>b</code><a class="heading-link" href="#a-b" aria-label="Link to A b"></a></h2>');

@@ -84,15 +84,15 @@ Every piece and every option: [The scoot desktop](../../desktop/).
 
 2. Install the parts.
 
-   {{< tabs sync="distro" >}}
-   {{< details summary="Debian / Ubuntu" >}}
+   {{< tabs label="Choose your system" >}}
+   {{< tab title="Debian / Ubuntu" >}}
 
    ```sh
    sudo apt install foot fuzzel mako-notifier swaylock swayidle fonts-dejavu-core
    ```
 
-   {{< /details >}}
-   {{< details summary="Fedora / openSUSE" >}}
+   {{< /tab >}}
+   {{< tab title="Fedora / openSUSE" >}}
 
    ```sh
    sudo dnf install foot fuzzel mako swaylock swayidle dejavu-sans-fonts
@@ -101,15 +101,15 @@ Every piece and every option: [The scoot desktop](../../desktop/).
    On openSUSE, use `zypper install` in place of `dnf install`, and
    `dejavu-fonts` in place of `dejavu-sans-fonts`.
 
-   {{< /details >}}
-   {{< details summary="Arch" >}}
+   {{< /tab >}}
+   {{< tab title="Arch" >}}
 
    ```sh
    sudo pacman -S --needed foot fuzzel mako swaylock swayidle ttf-dejavu
    ```
 
-   {{< /details >}}
-   {{< details summary="Other Linux (Nix)" >}}
+   {{< /tab >}}
+   {{< tab title="Other Linux (Nix)" >}}
 
    ```sh
    nix profile add nixpkgs#foot nixpkgs#fuzzel nixpkgs#mako nixpkgs#dejavu_fonts
@@ -117,7 +117,7 @@ Every piece and every option: [The scoot desktop](../../desktop/).
 
    Install `swaylock` and `swayidle` from your distro, not from Nix. The distro package installs the PAM file that lets your password unlock the screen.
 
-   {{< /details >}}
+   {{< /tab >}}
    {{< /tabs >}}
 3. Make the config directory.
 

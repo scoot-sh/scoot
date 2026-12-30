@@ -639,43 +639,30 @@ html:has(#menu:popover-open) {
   }
 }
 
-/* Tabs (js/page.js). Without a script each choice is a row. */
-.tab-list {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 1.25rem 0 1rem;
-  border-bottom: 1px solid var(--scoot-border);
+/* Steps go on counting after something that stands between them, such as tabs. */
+.steps > ol[start] {
+  counter-reset: none;
 }
-.tab-list button {
-  flex: none;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
+
+/* redpen's tabs, which need no script; js/page.js remembers the pick. */
+.tab-panel > :last-child,
+.tab-panel > .code-box:last-child > pre {
+  margin-bottom: 0;
+}
+.tab > label {
   color: var(--site-color-gray-3);
-  font: inherit;
-  cursor: pointer;
+  font-weight: 400;
 }
-.tab-list button:hover {
+.tab > label:hover {
   color: var(--site-color-white);
 }
-.tab-list button[aria-selected='true'] {
+.tab > input:checked + label {
   border-color: var(--scoot-accent);
   color: var(--site-color-white);
   font-weight: 600;
 }
-.tab-list button:focus-visible {
-  outline-offset: -2px;
-}
-.is-tabs > .details {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.is-tabs > .details:not([open]) {
-  display: none;
+.tab-panel {
+  border-color: var(--scoot-border);
 }
 /* One choice of a set, such as your distribution: closed, it is a row. */
 .details {

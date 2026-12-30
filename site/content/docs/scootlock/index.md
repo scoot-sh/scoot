@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootlock"
 section_order: 11
+section_hint: "Lock screen"
 ---
 
 scootlock locks the session and keeps it locked until you type your
