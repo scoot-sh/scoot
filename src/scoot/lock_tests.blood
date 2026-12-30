@@ -47,7 +47,8 @@ fn World.shows(mut w: World) {
 /// For the model of the whole: locks, draws, unlocks, or goes away.
 fn usual_locking(mut p: Play, mut g: Guest, mut t: std.Tape) {
     let locks = g.ids(.ExtSessionLockV1)
-    match t.pick(6) {
+    match t.pick(8) {
+        6 | 7 => remake_pane(mut p, mut g, mut t)
         0 => if locks.len() < 2 && g.ids(.WlSurface).len() < 8 { let _ = g.locks(mut p.w) }
         1 | 2 | 3 => { let buffers = g.ids(.WlBuffer); if !buffers.is_empty() { for x in g.ids(.ExtSessionLockSurfaceV1) { if t.pick(4) != 0 { g.fills(mut p.w, x, buffers[t.pick(buffers.len())]) } } } }
         _ => for id in locks {
@@ -55,6 +56,59 @@ fn usual_locking(mut p: Play, mut g: Guest, mut t: std.Tape) {
         }
     }
 }
+
+/// A locker that begins again on the surface it has, maybe before a GPU has drawn the last picture
+/// on it, and maybe draws twice at once. All of that is allowed.
+priv fn remake_pane(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    if g.ids(.ExtSessionLockV1).is_empty() && g.ids(.WlSurface).len() < 8 { let _ = g.locks(mut p.w) }
+    if !p.honest && g.images(p.w).is_empty() { usual_drawing(mut p, mut g, mut t); g.say(mut p.w) }
+    let all = g.ids(.ExtSessionLockSurfaceV1)
+    let buffers = g.images(p.w)
+    if buffers.is_empty() { buffers = g.ids(.WlBuffer) }
+    if all.is_empty() || buffers.is_empty() || p.w.clients[g.c].failed || !g.has_all([VIEWPORTS]) { return }
+    let old = all[t.pick(all.len())]
+    let slot = slot_of(p.w, g, old)
+    if slot == NONE { return }
+    let .Some(i) = p.w.pane_of(g.c, slot) else { return }
+    // Only if the locker still has the lock, and what it attached last is committed.
+    let .Some(keeper) = p.w.guard.keeper else { return }
+    let screens = g.ids(.WlOutput)
+    let .Some(at) = screens.find_index({ x => slot_of(p.w, g, x).to_u64() == p.w.panes[i].output }) else { return }
+    if p.w.panes[i].object != old || p.w.panes[i].phase is .Over || g.is_spent(keeper.id) || is_attached(p.w.clients[g.c].surfaces[slot]) { return }
+    let s = p.w.clients[g.c].surfaces[slot].id
+    if t.pick(4) != 0 { g.fills_twice(mut p.w, old, buffers, mut t) }
+    scoot.ask.ext_session_lock_surface_v1_destroy(mut g.out, old)
+    g.say(mut p.w)
+    let new = g.fresh()
+    scoot.ask.ext_session_lock_v1_get_lock_surface(mut g.out, keeper.id, new, s, screens[at])
+    g.say(mut p.w)
+    if t.bool() { g.fills_twice(mut p.w, new, buffers, mut t) }
+    mind_manners(mut p, g, "a locker that began again")
+}
+
+/// As `fills`, and once more without a word of the size, which is said already.
+priv fn Guest.fills_twice(mut g: Guest, mut w: World, p: u32, buffers: Vec<u32>, mut t: std.Tape) {
+    let slot = slot_of(w, g, p)
+    if w.clients[g.c].surfaces[slot].asked.is_empty() { return }
+    g.fills(mut w, p, buffers[t.pick(buffers.len())])
+    let s = w.clients[g.c].surfaces[slot].id
+    scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+}
+
+/// Its buffers that a GPU draws in.
+priv fn Guest.images(g: Guest, w: World) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for id in g.ids(.WlBuffer) { let b = slot_of(w, g, id); if b != NONE && w.clients[g.c].buffers[b].image != NONE { out.push(id) } }
+    out
+}
+
+priv fn is_attached(x: Surface) -> bool { x.pending.buffer is .Some(_) }
+
+/// Notes it when a client was shown out that did nothing wrong but maybe ask for a source that
+/// does not fit, which may count only now.
+fn mind_manners(mut p: Play, g: Guest, who: str) { if p.broken.is_empty() && p.w.clients[g.c].failed && !is_own_source(p.w, g) { p.broken = "${who} was shown out: ${last_word(p.w, g)}" } }
 
 test "a lock hides all, tells its owner once, and only its owner opens it" {
     let e = up()
@@ -308,6 +362,39 @@ test "a surface that a refused lock gave back serves the lock that holds" {
     scoot.ask.ext_session_lock_surface_v1_destroy(mut l.out, refused)
     l.say(mut e.w)
     assert e.w.panes.len() == 1 && fault(e.w) == ""
+}
+
+test "what is left of a lock that is over does nothing to the client's next window" {
+    // The lock was opened, or refused from the start.
+    for refused in [false, true] {
+        let e = up()
+        let l = greet(mut e.w, 60)
+        if refused { let _ = e.g.locks(mut e.w) }
+        let id = l.locks(mut e.w)
+        let p = l.ids(.ExtSessionLockSurfaceV1)[0]
+        let slot = slot_of(e.w, l, p)
+        if refused { scoot.ask.ext_session_lock_v1_destroy(mut l.out, id) } else {
+            l.fills(mut e.w, p, BIG)
+            e.w.shows()
+            scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+        }
+        // Its surface goes before what made that a lock's, and a window takes the place.
+        scoot.ask.wl_surface_destroy(mut l.out, e.w.clients[l.c].surfaces[slot].id)
+        l.say(mut e.w)
+        let (s, x, top) = l.open(mut e.w)
+        assert slot_of(e.w, l, s) == slot && fault(e.w) == ""
+        l.show(mut e.w, s, x, SMALL)
+        let had = e.w.windows.len()
+        scoot.ask.ext_session_lock_surface_v1_destroy(mut l.out, p)
+        scoot.ask.wl_surface_commit(mut l.out, s)
+        l.say(mut e.w)
+        assert last_word(e.w, l) == "" && e.w.clients[l.c].surfaces[slot].buffer != NONE && fault(e.w) == ""
+        scoot.ask.xdg_toplevel_destroy(mut l.out, top)
+        scoot.ask.xdg_surface_destroy(mut l.out, x)
+        scoot.ask.wl_surface_destroy(mut l.out, s)
+        l.say(mut e.w)
+        assert last_word(e.w, l) == "" && e.w.windows.len() == had - 1 && fault(e.w) == ""
+    }
 }
 
 test "a locker that gives up with a button down on its surface loses the pointer" {
