@@ -5,7 +5,7 @@ description: Cut, verify and propagate a scoot release. Merge the release PR (or
 
 # Releasing scoot
 
-The reference is `site/src/content/docs/reference/cut-a-release.md`; this
+The reference is `site/content/docs/reference/cut-a-release.md`; this
 is the order of operations and the checks between steps. Stop at the first
 red and report it: a red is a bug until a log proves otherwise.
 
