@@ -531,8 +531,8 @@ priv fn Rig.agree(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, s
     // Why the machine would not go off has the same row where there is no other.
     let shown = r.c.faces.len() > 0 && r.g.powers.refused == ""
     if r.peer < 0 && r.door >= 0 && shown { return r.person.waits_at(r.g.card, .None) }
-    // Nobody went back or had typed ahead: then other things are said.
-    if r.asked == "post_auth_message_response" && r.rest_of.len() == 0 && shown && r.g.flow.talk.user == r.person.me && !r.person.fresh {
+    // Nobody went back, picked another or had typed ahead: then other things are said.
+    if r.asked == "post_auth_message_response" && r.rest_of.len() == 0 && shown && r.g.flow.talk.user == r.person.me && r.person.before == "" && !r.person.fresh {
         return r.person.waits_at(r.g.card, .Some(now - r.asked_at))
     }
     if r.peer < 0 || r.asked != "" || r.rest_of.len() > 0 || !(q == 'p' || q == 'w' || q == 'c') { return "" }
@@ -922,7 +922,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 40_548, 1_000_000_000])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 40_548, 45_139, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)
