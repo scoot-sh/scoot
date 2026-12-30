@@ -220,7 +220,9 @@ priv fn shell_fault(w: World) -> str {
         let x: view Pane = w.panes[i]
         if !(w.guard.keeper is .Some(k) && k.client == x.client) { return "a lock surface of nobody" }
         if w.clients[x.client].failed { continue }
-        if !w.clients[x.client].surfaces[x.surface].live || !(w.clients[x.client].surfaces[x.surface].role is .Lock) || w.clients[x.client].table.get(x.object).slot != x.surface { return "a lock surface that is gone" }
+        if !w.clients[x.client].surfaces[x.surface].live || !(w.clients[x.client].surfaces[x.surface].role is .Lock) || w.clients[x.client].surfaces[x.surface].shell == 0 || w.clients[x.client].table.get(x.object).slot != x.surface { return "a lock surface that is gone" }
+        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].buffer == NONE { return "a lock surface that is up without content" }
+        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].acked is .None { return "a lock surface up without an answer" }
         for j in 0..i { if w.panes[j].output == x.output && w.panes[j].client == x.client { return "two lock surfaces on an output" } }
     }
     if w.guard.keeper is .Some(k) && !w.clients[k.client].failed && !(w.clients[k.client].table.get(k.id).kind is .ExtSessionLockV1) { return "a lock held by nothing" }

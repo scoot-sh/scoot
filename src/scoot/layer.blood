@@ -49,6 +49,7 @@ pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u
     if !(w.clients[c].surfaces[s].role is .Bare | .Layer) || w.clients[c].surfaces[s].shell != 0 || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ROLE, "the surface has a role"); return }
     if w.has_content(c, s) { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ALREADY_CONSTRUCTED, "the surface has a buffer"); return }
     if w.layers.count({ x => x.client == c }) >= MAX_LAYERS { w.full(c, "layer surfaces"); return }
+    w.vacate(c, s)
     let version = w.version(c, factory)
     w.claim(c, id, .ZwlrLayerSurfaceV1, version, s)
     let layer = w.next_shell()

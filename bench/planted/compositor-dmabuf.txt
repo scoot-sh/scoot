@@ -163,31 +163,119 @@ if !w.clients[c].line[i].ready || w.waits_behind(c, i, w.clients[c].line[i].surf
 if !w.clients[c].line[i].ready {
 >>>>
 
-<<<< scoot/sync.blood
-let stale = w.clients[c].surfaces[s].shell != h.shell ||
+<<<< scoot/sync.blood  # a picture for a window that is gone comes up in the next
+(w.clients[c].surfaces[s].shell != h.shell || h.shell == 0
 ====
-let stale =
+(h.shell == 0
 >>>>
 
-# a picture from before a surface was a window's comes up in the window
-<<<< scoot/sync.blood
- || h.shell == 0 && w.clients[c].surfaces[s].xdg != 0
+<<<< scoot/sync.blood  # a picture from before a surface was a window's comes up in the window
+ || h.shell == 0 && w.clients[c].surfaces[s].xdg != 0)
 ====
+)
+>>>>
+
+<<<< scoot/sync.blood  # an X window loses the picture that waits when X says which window it is of
+!(w.clients[c].surfaces[s].role is .Guest) && (
+====
+(
+>>>>
+
+<<<< scoot/sync.blood  # a surface that shows a picture gets a role
+    let last = w.clients[c].surfaces[s].buffer
+
+====
+    let last = NONE
 
 >>>>
 
-# a surface becomes a window, a bar or a lock with a picture that waits for a GPU
-<<<< scoot/sync.blood
-    last != NONE || w.clients[c].surfaces[s].buffer != NONE ||
+<<<< scoot/sync.blood  # a surface gets a role with a picture that waits for a GPU
+&& h.change.buffer is .Some(b) { last = b } }
 ====
-    w.clients[c].surfaces[s].buffer != NONE ||
+&& h.change.buffer is .Some(b) && b == NONE { last = b } }
 >>>>
 
-# a surface that took back the picture that waits is refused all the same
-<<<< scoot/sync.blood
+<<<< scoot/sync.blood  # a surface that took back the picture that waits is refused all the same
 && h.change.buffer is .Some(b) { last = b } }
 ====
 && h.change.buffer is .Some(b) && b != NONE { last = b } }
+>>>>
+
+<<<< scoot/sync.blood  # a locker that begins again before its picture is drawn is shown out
+if h.surface == s && h.shell == w.clients[c].surfaces[s].shell && h.change.buffer
+====
+if h.surface == s && h.change.buffer
+>>>>
+
+<<<< scoot/sync.blood  # a scale or a size that came with a stale picture is forgotten
+        w.keep_rest(c, s, mut h.change)
+
+====
+        
+
+>>>>
+
+<<<< scoot/window.blood  # a window begins with a picture that was to be taken away
+    w.vacate(c, s)
+
+====
+    
+
+>>>>
+
+<<<< scoot/layer.blood  # a bar begins with a picture that was to be taken away
+    w.vacate(c, s)
+
+====
+    
+
+>>>>
+
+<<<< scoot/lock.blood  # a lock surface begins with a picture that was to be taken away
+    w.vacate(c, s)
+
+====
+    
+
+>>>>
+
+<<<< scoot/lock.blood  # a picture from before a surface was a lock's comes up behind the lock, unasked
+    w.clients[c].surfaces[s].shell = shell
+
+====
+    let _ = shell
+
+>>>>
+
+<<<< scoot/lock.blood  # the surface of a locker that begins again is taken for the old one
+                w.clients[c].surfaces[s].shell = 0
+
+====
+                
+
+>>>>
+
+<<<< scoot/lock.blood  # a locker that says its size once and draws twice is shown out
+    for h in w.clients[c].line { if h.surface == s { k = k.after(h.change) } }
+
+====
+    
+
+>>>>
+
+<<<< scoot/surface.blood  # a client waits for ever for a frame that it asked for with a stale picture
+    wait(mut w, c, s, change.callbacks)
+    change.callbacks.clear()
+
+====
+    
+
+>>>>
+
+<<<< scoot/surface.blood  # a locker that destroys its surface first is shown out
+ && !(w.clients[c].surfaces[s].role is .Lock) && !w.is_x(c)
+====
+ && !w.is_x(c)
 >>>>
 
 <<<< scoot/sync.blood
