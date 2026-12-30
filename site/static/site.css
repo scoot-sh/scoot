@@ -140,12 +140,12 @@
 #theme[data-next='light'] .icon-moon {
   display: none;
 }
-/* Search and the menu are the controls with a face. A browser without popovers gets links. */
+/* Search is the control with a face. A browser without popovers gets links for it and the menu. */
 .site-nav :is(.search-open, .menu-open) {
   display: none;
 }
 @supports selector(:popover-open) {
-  .site-nav :is(.search-open, .menu-open) {
+  .site-nav .search-open {
     display: inline-flex;
     gap: 0.5rem;
     min-height: 2.25rem;
@@ -159,9 +159,12 @@
     cursor: pointer;
   }
   .site-nav .menu-open {
-    margin-inline-end: 0.625rem;
+    display: inline-flex;
     color: var(--site-color-white);
-    font-weight: 600;
+  }
+  .menu-open .icon {
+    width: 1.5rem;
+    height: 1.5rem;
   }
   .menu-open + a {
     display: none;
@@ -190,7 +193,7 @@
   }
 }
 
-/* The smallest phones keep the cat and the word Menu. */
+/* The smallest phones keep the cat without its name. */
 @media (max-width: 24rem) {
   .site-nav .icon-button,
   .site-nav .search-open {
@@ -316,16 +319,15 @@ p.callout-title,
   text-transform: none;
 }
 /* The menu as a panel: a sheet that comes up from the bottom of a phone, where the thumb is, and a
- * card under the Menu button on a wider screen. */
-.menu-head,
-.menu-group {
-  display: none;
-}
+ * card under the Menu button on a wider screen. Its looks do not depend on it being open, as it is
+ * still on screen while it closes. */
 #menu:popover-open {
+  display: flex;
+}
+#menu {
   position: fixed;
   inset: auto 0 0;
   box-sizing: border-box;
-  display: flex;
   flex-direction: column;
   width: 100%;
   max-width: none;
@@ -350,7 +352,7 @@ html:has(#menu:popover-open) {
   scrollbar-gutter: stable;
 }
 @media (min-width: 40rem) {
-  #menu:popover-open {
+  #menu {
     inset: calc(var(--header) + 0.5rem) 0.75rem auto auto;
     width: 25rem;
     max-height: calc(100vh - var(--header) - 1.25rem);
@@ -373,7 +375,7 @@ html:has(#menu:popover-open) {
       }
     }
   }
-  @media (min-width: 40rem) and (max-width: 55.99rem) {
+  @media (min-width: 40rem) {
     #menu:not(:popover-open) {
       opacity: 0;
     }
@@ -395,7 +397,7 @@ html:has(#menu:popover-open) {
     transition: rotate 0.2s;
   }
 }
-#menu:popover-open .menu-head {
+#menu .menu-head {
   display: flex;
   gap: 0.5rem;
   padding: 0.75rem 0.75rem 0.5rem;
@@ -426,14 +428,14 @@ html:has(#menu:popover-open) {
 .menu-head button:hover {
   color: var(--site-color-white);
 }
-#menu:popover-open .docs-nav {
+#menu .docs-nav {
   padding: 0 0.75rem max(1rem, env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-top: 4rem;
   scrollbar-width: thin;
 }
-#menu:popover-open .menu-group {
+#menu .menu-group {
   display: block;
   margin: 1rem 0 0.25rem;
   padding-inline: 0.5rem;
@@ -441,13 +443,13 @@ html:has(#menu:popover-open) {
   font-size: var(--t-xs);
   font-weight: 600;
 }
-#menu:popover-open .menu-group:first-child {
+#menu .menu-group:first-child {
   margin-top: 0.5rem;
 }
-#menu:popover-open .docs-nav-title {
+#menu .docs-nav-title {
   display: none;
 }
-#menu:popover-open .docs-nav-section {
+#menu .docs-nav-section {
   margin: 0;
 }
 .docs-nav-section > summary {
@@ -465,13 +467,13 @@ html:has(#menu:popover-open) {
   display: none;
 }
 /* The name of the app stays while its pages scroll by. */
-#menu:popover-open .docs-nav-section > summary {
+#menu .docs-nav-section > summary {
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--bg);
 }
-#menu:popover-open .docs-nav-section > summary:hover {
+#menu .docs-nav-section > summary:hover {
   background: var(--scoot-surface);
 }
 .menu-tile {
@@ -512,12 +514,12 @@ html:has(#menu:popover-open) {
   rotate: 90deg;
 }
 /* The pages hang from the middle of the app's icon. */
-#menu:popover-open .docs-nav-list {
+#menu .docs-nav-list {
   margin: 0.125rem 0 0.5rem 1.625rem;
   padding-inline-start: 0.875rem;
   border-inline-start: 1px solid var(--scoot-border);
 }
-#menu:popover-open .docs-nav-link {
+#menu .docs-nav-link {
   padding: 0.625rem 0.75rem;
   border-radius: 0.625rem;
   font-size: 0.9375rem;
@@ -538,27 +540,40 @@ html:has(#menu:popover-open) {
   body:has(.docs-layout) .menu-item {
     display: none;
   }
-  .docs-layout > .docs-sidebar:not(:is(:popover-open)) {
+  /* The panel's rules undone, for the list beside the text. */
+  .docs-layout > #menu:not(:is(:popover-open)) {
     position: sticky;
     inset: var(--header) auto auto;
     display: flex;
-    flex-direction: column;
     width: auto;
-    height: auto;
     max-height: calc(100vh - var(--header));
+    border: 0;
+    border-radius: 0;
+    background: none;
+    opacity: 1;
+    transition: none;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) :is(.menu-head, .menu-group) {
+    display: none;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav {
+    padding: 1rem 0;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section {
+    margin-bottom: 1rem;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-title {
+    display: block;
+  }
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-list {
     margin: 0;
     padding: 0;
     border: 0;
-    background: none;
-    color: inherit;
-    overflow: visible;
-    transition: none;
   }
-  .docs-layout > .docs-sidebar .docs-nav {
-    padding-block: 1rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-link {
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--scoot-radius-row);
+    font-size: var(--t-s);
   }
   .docs-main {
     grid-column: 2;
@@ -578,17 +593,17 @@ html:has(#menu:popover-open) {
 /* Beside the text every app is unfolded, where the browser can do that to a closed one. */
 @supports selector(::details-content) {
   @media (min-width: 56rem) {
-    .docs-layout > .docs-sidebar:not(:is(:popover-open)) .docs-nav-section > summary {
+    .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section > summary {
       display: none;
     }
-    .docs-layout > .docs-sidebar:not(:is(:popover-open)) .docs-nav-section::details-content {
+    .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-section::details-content {
       display: block;
       content-visibility: visible;
     }
   }
 }
 @supports not selector(::details-content) {
-  .docs-nav-title {
+  .docs-layout > #menu:not(:is(:popover-open)) .docs-nav-title {
     display: none;
   }
 }

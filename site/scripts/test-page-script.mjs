@@ -9,7 +9,9 @@ const box = (top, more) => ({ getBoundingClientRect: () => ({ top }), ...more })
 const here = box(1250, { closest: () => box(950) });
 const list = box(50, { clientHeight: 600, scrollTop: 0, querySelector: () => here });
 const heard = {};
-const menu = { querySelector: () => list, addEventListener: (name, run) => (heard[name] = run), matches: () => menu.open, hidePopover: () => (menu.open = false), open: false };
+const search = { addEventListener: (_, run) => (heard.search = run) };
+let searched = false;
+const menu = { querySelector: (selector) => (selector === 'nav' ? list : search), addEventListener: (name, run) => (heard[name] = run), matches: () => menu.open, hidePopover: () => (menu.open = false), open: false };
 let click;
 const button = { dataset: {}, parentNode: { hidden: true }, addEventListener: (_, run) => (click = () => run({ currentTarget: button })) };
 const root = { dataset: {} };
@@ -23,6 +25,7 @@ const page = createContext({
     addEventListener: (name, run) => (heard[name] = run),
     documentElement: root,
     currentScript: { dataset: {} },
+    querySelector: (selector) => ({ click: () => (searched = selector === '.search-open' && !menu.open) }),
     getElementById: (id) => (id === 'menu' ? menu : button),
     querySelectorAll: (selector) => (asked.push(selector), []),
   },
@@ -54,7 +57,10 @@ const closes = ['focusin', 'wide', 'pagehide'].filter((name) => {
   heard[name](outside);
   return !menu.open;
 });
+menu.open = true;
+heard.search({ preventDefault() {} });
 const failures = [
+  [searched, 'menu: its search does not close it and open the header\'s'],
   // On a dark system: the saved light, then the system's own (nothing to keep), then light again.
   [String(themes) === 'light,,light', `theme: the page wore ${themes}`],
   [String(picks) === ',light', `theme: saved ${picks}`],

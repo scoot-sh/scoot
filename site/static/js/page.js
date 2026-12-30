@@ -48,6 +48,13 @@ var run = {
       const app = here.closest("details");
       if (below(here) - below(app) < list.clientHeight * 0.8) list.scrollTop += below(app); else reach();
     });
+    // Search opens from the header instead, the one button that redpen loads it for. So the panel is
+    // out of the way of what it finds on this page, and the focus has a place to return to.
+    menu.querySelector(".menu-search")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      close();
+      document.querySelector(".search-open").click();
+    });
     // Whoever tabs out of the panel is back on the page, and must see it.
     document.addEventListener("focusin", (event) => { if (!event.target.closest("[popover]")) close() });
     // Where the list comes to stand beside the text, no panel stays over it.

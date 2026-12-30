@@ -34,7 +34,7 @@ try {
       if (!new RegExp(`<[^>]* id="${id}"[^>]* popover[ >]`).test(html)) missing.push(`${file}: a button opens #${id}, which is no popover here`);
     }
     if (html.split('class="docs-nav-link"').length < 50) missing.push(`${file}: its menu lacks pages`);
-    if (html.includes("<small></small>")) missing.push(`${file}: an app in the menu has no hint and icon (partials/docs-sidebar.html)`);
+    if (/<small><\/small>|aria-hidden="true"><\/svg>/.test(html)) missing.push(`${file}: an app in the menu has no hint and icon (partials/docs-sidebar.html)`);
   }
   const search = readdirSync(join(scratch, '_assets')).find((name) => /^search\.\w+\.js$/.test(name));
   for (const file of [join('_assets', search), 'search/index.html']) {
