@@ -392,17 +392,17 @@ fn Pen.judge(mut p: Pen, shape: Shape, lines: [Vec<(f64, f64)>], across: f32, do
         let (x, y) = (i.to_i64() % more.width - 2, i.to_i64() / more.width - 2)
         if (x < 0 || y < 0 || x >= b.width || y >= b.height) && around[i] * 255.0 > 12.0 { return "${x},${y} is cut off, of ${b.width} by ${b.height}" }
     }
-    // Where the axes put a point over the left edge by such a part of a unit, the line from it is
-    // drawn a little beside itself.
-    if lx * a < b.left.to_f64() { return "" }
+    // A point that is over an edge by such a part of a unit is drawn at the edge, and the line
+    // from it by as little beside itself.
+    let most = by + 255.0 * std.f64.max(std.f64.max(b.left.to_f64() - lx * a, hx * a - (b.left + b.width).to_f64()), 0.0)
     let whole = darkness(lines, b, a, d)
     let out: Vec<u8> = []
     p.fill(b, across, down, mut out)
-    let why = compare(out, whole, b.width, by)
+    let why = compare(out, whole, b.width, most)
     if why != "" { return why }
     out.clear()
     let wide = p.fill_leaning(b, across, down, mut out)
-    why = compare(out, leaning(whole, b, wide), wide.width, by + 1.0)
+    why = compare(out, leaning(whole, b, wide), wide.width, most + 1.0)
     if why == "" { "" } else { "leaning, ${why}" }
 }
 
@@ -415,6 +415,7 @@ test "whatever a glyph is made of, each pixel is as dark as its points make it" 
     provide { std.sys.Host } {
         let few: Vec<u64> = []
         for seed in 1..201u64 { few.push(seed) }
+        few.push(115_830)
         for seed in scootui.pretend.plays(few).seeds {
             let t = std.tape.fresh(seed)
             let axes = t.pick(3)
