@@ -1126,6 +1126,9 @@ let
           gone = slept() - before
           asleep.log(f"slept for {gone} s")
           assert gone > 300, f"slept for {gone} s only"
+          # cage has its screen again, and a moment later the keyboard: a key before that is lost.
+          asleep.wait_until_succeeds("journalctl -b -o cat -t scootgreet | grep 'DRM FD resumed'", timeout=timedelta(seconds=60))
+          asleep.sleep(timedelta(seconds=3))
           wait_field(asleep, "password text", "Password", "")
           asleep.screenshot("asleep-after")
           types(asleep, ALICES)
