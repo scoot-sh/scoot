@@ -583,3 +583,9 @@ scootkit.strict.read(line)
 ====
 std.json.Doc.parse_bytes(line)
 >>>>
+
+<<<< scootnotify/pane.blood  # the center keeps its height when its rows have arrived before a picture says so
+if !s.pane.view.glide.active() { 0 } else if next.height
+====
+if next.height
+>>>>

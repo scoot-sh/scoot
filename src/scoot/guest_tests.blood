@@ -163,9 +163,10 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
         at += if letter == 's' || letter == 'a' { 4 + (word(body, at).to_u64() + 3) / 4 * 4 } else { 4 }
     }
     if !shape.destroys { return }
-    let knew = g.is_spent(object)
+    // Once more: it is about to hear so, but not of what was on the way before.
+    if g.is_spent(object) { return }
     g.drop(object)
-    if object >= scoot.wire.SERVER && !knew {
+    if object >= scoot.wire.SERVER {
         g.made[object - scoot.wire.SERVER] = of
         g.left.push((object, w.clients[g.c].out.bytes.len()))
     }
@@ -270,6 +271,9 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     let all = scoot.wire.Out {}
     std.mem.swap(mut all.bytes, mut w.clients[g.c].out.bytes)
     std.mem.swap(mut all.passed, mut w.clients[g.c].out.passed)
+    // Who empties that otherwise takes away what `left` counts by; not seen if as much was said again since.
+    // One that was shown out reads no further.
+    if !w.clients[g.c].failed && g.left.any({ x => x.1 > all.bytes.len() }) { return "what was said to it was taken away unread" }
     let given: u64 = 0
     g.asked.clear()
     // Sent, it is the server's to close; here the test does it.

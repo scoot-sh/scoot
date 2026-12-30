@@ -982,6 +982,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "bench/package/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
+        # names folders for bloodtest, which picks tests; what is in them is not read
+        "bloodtest.rules": None,
     }
     NAMES = re.compile(r"nix/tests\.nix|nix/modules/|\b[\w-]+-tests\.nix|test-looks\b|test-look-packs|"
                        r"test-look-retired|nixos-fonts-check|scootgreet-vm-test\.nix")

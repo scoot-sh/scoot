@@ -379,7 +379,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
         std.r#test.with_temp_dir("n") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 dawn()
-                let plays = scootui.pretend.plays([4u64, 7, 11, 42, 198, 438, 477, 874, 1_000_000_000])
+                let plays = scootui.pretend.plays([4u64, 7, 11, 42, 198, 438, 477, 874, 31918, 33362, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)
@@ -432,6 +432,35 @@ test "cards and center take up what an output and the settings leave them" {
                     }
                     r.close()
                 }
+            }
+        }?
+    }
+}
+
+test "the center gives up its height when an age changes as its rows come to rest" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let ends = scootkit.sys.pair()?
+                let r = rig("afterglow", scootui.pretend.Compositor.new(ends.1, 120), ends, Config {})?
+                r.post(3)
+                r.h.s.desk.dismiss_all()
+                r.h.s.tell(mut r.h.link.conn, r.now())
+                let _ = r.h.screen[0].open_center(r.ask)
+                assert r.rest()? && r.compare()? == ""
+                let high = r.h.screen[0].pane.view.drawer.panel.height
+                // A group is folded, and before a picture says that all have arrived the ages change.
+                r.h.screen[0].pane.view.drawer.fold("app 1")
+                r.h.screen[0].pane.stale = true
+                r.turn()?
+                assert r.h.screen[0].pane.view.glide.active() && r.h.screen[0].pane.hold == high
+                later(150_000)
+                r.h.touched = true
+                assert r.rest()?
+                assert r.compare()? == ""
+                assert r.h.screen[0].pane.view.drawer.panel.height < high
+                r.close()
             }
         }?
     }
