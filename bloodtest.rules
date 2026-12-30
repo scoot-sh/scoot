@@ -6,6 +6,7 @@ reads  scripts/scootbar-bench/bench.py      -> scripts/scootbar-bench/** scripts
 reads  src/scoot/name_tests.blood           -> nothing
 reads  src/scootctl/looks/said_tests.blood  -> src/scootctl/looks/said/**
 # These only say or write the names of files: they open none here.
+reads  src/scoot/dress_tests.blood          -> nothing
 reads  src/scoot-look/words.blood           -> nothing
 reads  src/scoot-look/words_tests.blood     -> nothing
 reads  src/scoot-look/files.blood           -> nothing
