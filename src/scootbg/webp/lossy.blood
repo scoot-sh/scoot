@@ -193,7 +193,7 @@ priv fn Lossy.keep_last(mut v: Lossy) {
 }
 
 /// Reads the next row of blocks.
-priv fn Lossy.next_blocks(mut v: Lossy, d: [u8]) fails { scootbg.rows.Broken } {
+fn Lossy.next_blocks(mut v: Lossy, d: [u8]) fails { scootbg.rows.Broken } {
     v.swap_above()
     // What is left of the first ones, and at the corner.
     let corner: u8 = if v.row == 0 { 127 } else { 129 }
@@ -291,7 +291,7 @@ priv fn Lossy.blocks(mut v: Lossy, d: [u8]) {
 @inline(never)
 @overflow(wrap)
 @budget(max_heap_allocs: 0)
-priv fn Lossy.unpack(mut v: Lossy, d: [u8], mut b: Bools, kind: u64, in_fours: bool, mut above: u32, mut left: u32) -> u32 {
+fn Lossy.unpack(mut v: Lossy, d: [u8], mut b: Bools, kind: u64, in_fours: bool, mut above: u32, mut left: u32) -> u32 {
     let (has, rest, s) = (0u32, 0u32, v.steps[kind])
     let first: u64 = if in_fours { 0 } else { 1 }
     if !in_fours {
@@ -392,7 +392,7 @@ priv fn Lossy.move_up(mut v: Lossy) {
 /// How four by four are guessed, after how those above and to the left were.
 @inline(never)
 @overflow(wrap)
-priv fn Bools.way(mut b: Bools, d: [u8], above: u8, left: u8) -> u8 {
+fn Bools.way(mut b: Bools, d: [u8], above: u8, left: u8) -> u8 {
     let p = (above.to_u64() * 10 + left.to_u64()) * 9
     b.fill(d)
     if !b.get(LIKELY_WAYS[p]) { return 0 }

@@ -150,11 +150,24 @@ test "a lossy WebP whose parts each begin with a byte of 255 is drawn, and each 
     }) == ""
 } }
 
+test "what is worked out of a frame's numbers is read as far as drawing it reads" {
+    assert prove.flaw(verify.check(seed: 38, trials: 200) { mut t =>
+        let (w, h) = (t.pick(70) + 1, t.pick(70) + 1)
+        webp.reads_alike(any_frame(mut t, w, h))
+    }) == ""
+}
+
 test "a lossy WebP is read as the library reads it" { provide { scootkit.sys.Sys } {
     let shown: u64 = 0
     assert prove.flaw(verify.check(seed: 31, trials: 300) { mut t =>
         let (w, h) = (t.pick(70) + 1, t.pick(70) + 1)
-        let file = riff(chunk(b"VP8 ", any_frame(mut t, w, h)))
+        let frame = any_frame(mut t, w, h)
+        let file = riff(chunk(b"VP8 ", frame))
+        // Past that readers differ, and what ours does is held to its own rule in webp/guess_tests.blood.
+        if !webp.fits_in_16(frame) {
+            let _ = read_bitmap(file, UNDER) catch { _ => return false }
+            return true
+        }
         let ours: Option<Bitmap> = try { .Some(read_bitmap(file, UNDER)?) } catch { Undrawn { .. } => .None }
         let theirs: Option<image.Image> = try { .Some(image.decode_source(file, image.image_source(file, image.Caps {})?, image.Caps {}, .Fancy)?) } catch { _ => .None }
         match (ours, theirs) {
@@ -191,9 +204,13 @@ test "a see-through lossy WebP, and the first picture of a film, are read as the
     assert prove.flaw(verify.check(seed: 32, trials: 300) { mut t =>
         let (w, h, clear, film) = (t.pick(50) + 1, t.pick(50) + 1, t.pick(3) != 0, t.pick(2) == 0)
         let (wide, high) = (if film { w + t.pick(9) } else { w }, if film { h + t.pick(9) } else { h })
-        let picture: Vec<u8> = []
+        let (picture, fits) = (Vec<u8>.new(), true)
         if clear && (t.pick(4) != 0 || !film) { picture.push_bytes(any_opaque(mut t, w, h)) }
-        picture.push_bytes(if picture.len() == 0 && film && t.pick(2) == 0 { chunk(b"VP8L", any_exact(mut t, w, h, clear, true)) } else { chunk(b"VP8 ", any_frame(mut t, w, h)) })
+        picture.push_bytes(if picture.len() == 0 && film && t.pick(2) == 0 { chunk(b"VP8L", any_exact(mut t, w, h, clear, true)) } else {
+            let frame = any_frame(mut t, w, h)
+            fits = webp.fits_in_16(frame)
+            chunk(b"VP8 ", frame)
+        })
         let parts = canvas(wide, high, clear, film)
         if film {
             parts.push_bytes(chunk(b"ANIM", [0; 6]))
@@ -207,8 +224,9 @@ test "a see-through lossy WebP, and the first picture of a film, are read as the
         let file = riff(parts)
         let theirs = webp_by_library(file, clear)
         if theirs.len() == 0 { return true }
-        shown += 1
         let ours = read_bitmap(file, UNDER) catch { _ => return false }
+        if !fits { return true }
+        shown += 1
         ours.px == theirs
     }) == ""
     assert shown > 280
