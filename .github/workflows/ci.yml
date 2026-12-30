@@ -1702,8 +1702,11 @@ jobs:
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          # Never skipped, but by a run that is cancelled just then.
+          RULES: ${{ needs.repo-rules.result }}
         run: |
           echo "results: $RESULTS"
+          [ "$RULES" = success ] || { echo "::error title=ci-ok::repo-rules ended $RULES"; exit 1; }
           for r in $RESULTS; do
             case "$r" in
               success|skipped) ;;

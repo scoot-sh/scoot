@@ -1387,12 +1387,16 @@ class EventsTest(unittest.TestCase):
 class CiOkTest(unittest.TestCase):
     def test_only_jobs_that_passed_or_were_skipped_let_it_pass(self):
         self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}\n", jobs()["ci-ok"])
+        self.assertIn("          RULES: ${{ needs.repo-rules.result }}\n", jobs()["ci-ok"])
         script = jobs()["ci-ok"].split("        run: |\n")[1]
+        passes = lambda results, rules: subprocess.run(
+            ["bash", "-e", "-c", script], capture_output=True,
+            env={"PATH": "/usr/bin:/bin", "RESULTS": results, "RULES": rules}).returncode == 0
         for end in ("success", "skipped", "failure", "cancelled", "a word that is new"):
             with self.subTest(end):
-                ran = subprocess.run(["bash", "-e", "-c", script], capture_output=True,
-                                     env={"PATH": "/usr/bin:/bin", "RESULTS": f"success skipped {end} success"})
-                self.assertEqual(ran.returncode == 0, end in ("success", "skipped"))
+                self.assertEqual(passes(f"success skipped {end} success", "success"), end in ("success", "skipped"))
+                # The rules are asked of every change, so none may skip them.
+                self.assertEqual(passes("success success", end), end == "success")
 
 
 class BloodNightTest(unittest.TestCase):
