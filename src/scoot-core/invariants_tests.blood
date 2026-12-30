@@ -19,7 +19,11 @@ priv fn fits(n: i32) -> bool { n >= -1_000_000 && n <= 1_000_000 }
 /// Whether every number is one a platform or an app could mean.
 priv fn real(w: World) -> bool {
     for o in w.outputs { if !fits(o.area.x) || !fits(o.area.y) || o.area.w < 1 || o.area.h < 1 || !fits(o.area.w) || !fits(o.area.h) { return false } }
-    for id in w.windows() { if w.windows.get_view(id) is .Some(win) && (!fits(win.info.min.w) || !fits(win.info.min.h)) { return false } }
+    for id in w.windows() {
+        let .Some(win) = w.windows.get_view(id) else { continue }
+        // What it was seen to refuse counts as what it declares: on a screen too wide to be one, that is as wide.
+        for least in [win.info.min, win.learned] { if !fits(least.w) || !fits(least.h) { return false } }
+    }
     w.config.column_widths.all({ share => share < 1000.0 })
 }
 
@@ -193,6 +197,21 @@ priv fn contents(w: World, id: OutputId) -> str {
     b.to_str() ?? "?"
 }
 
+/// The same, each workspace as it is once it is shown. A dialog that was made to cover its window while
+/// their workspace was hidden comes to the top only then: when the user goes there, and just so when
+/// a monitor goes and its windows come up on another.
+priv fn contents_shown(w: World, id: OutputId) -> str {
+    let all = w.clone()
+    let .Some(o) = output_index(all, id) else { return "" }
+    let was = all.outputs[o].active
+    for i in 0..all.outputs[o].workspaces.len() {
+        all.outputs[o].active = i
+        settle_dialogs(mut all)
+    }
+    all.outputs[o].active = was
+    contents(all, id)
+}
+
 priv fn random_world(mut t: std.Tape, m: Mood, steps: u64) -> Session {
     let e = new_session()
     let _ = take_step(mut e, draw_start(mut t, m))
@@ -208,7 +227,7 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
         let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
         if e.world.outputs.is_empty() { return true }
         let gone = e.world.outputs[t.pick(e.world.outputs.len())]
-        let (id, area, before, focus) = (gone.id, gone.area, contents(e.world, gone.id), e.world.focused_window())
+        let (id, area, before, focus) = (gone.id, gone.area, contents_shown(e.world, gone.id), e.world.focused_window())
         let alone = e.world.outputs.len() == 1
         let .Some(record) = e.world.evict_output(id) else { return false }
         let back = OutputId { n: 77777 }
@@ -217,8 +236,43 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
         if alone { return e.world.windows().len() == 0 || contents(e.world, back) != "" }
         let _ = e.world.restore_output(back, record)
         // With the focus on an empty workspace there is none to bring back.
-        contents(e.world, back) == before && (focus is .None || e.world.focused_window() == focus)
+        contents_shown(e.world, back) == before && (focus is .None || e.world.focused_window() == focus)
     }) == ""
+}
+
+/// A window with its dialog, 13, under another floating window, 14. The user goes to the empty
+/// workspace after theirs, and there the dialog becomes fullscreen.
+priv fn covered_unseen() -> Session {
+    let steps: Vec<Vec<u64>> = [
+        [1u64, 16, 0, 0, 1600, 900]
+        [5u64, 2, 0, 0, 1, 1]
+        [5u64, 13, 0, 0, 1, 4, 0, 0, 0, 0, 1, 2]
+        [12u64, 13, 1]
+        [5u64, 14, 0, 0, 1, 2]
+        [12u64, 14, 1]
+        [23u64, 2]
+        [1u64, 17, 1600, 0, 800, 600]
+        [31u64, 16, 1]
+        [10u64, 13, 1]
+    ]
+    let e = new_session()
+    for s in steps { let _ = take_step(mut e, s); assert broken(e.world) is .None }
+    e
+}
+
+test "a dialog that covers since its workspace was hidden is in front once that shows, also by way of another monitor" {
+    let (there, dialog) = (OutputId { n: 16 }, Option<WindowId>.Some(WindowId { n: 13 }))
+    let by_hand = covered_unseen()
+    assert contents(by_hand.world, there) == " [ 0 1 : 2 ] | 13 14\n"
+    let _ = take_step(mut by_hand, [30u64, 0])
+    assert contents(by_hand.world, there) == " [ 0 1 : 2 ] | 14 13\n" && by_hand.world.focused_window() == dialog
+    // Its monitor goes, and the user with it to the other; then it is back.
+    let e = covered_unseen()
+    let _ = take_step(mut e, [13u64, 16])
+    assert contents(e.world, OutputId { n: 17 }) == " [ 0 1 : 2 ] | 14 13\n" && e.world.focused_window() == dialog
+    let _ = take_step(mut e, [1u64, 18, 0, 0, 1600, 900])
+    let _ = take_step(mut e, [14u64, 0, 18])
+    assert broken(e.world) is .None && contents(e.world, OutputId { n: 18 }) == " [ 0 1 : 2 ] | 14 13\n" && e.world.focused_window() == dialog
 }
 
 /// Two windows in one column on output 1, which goes; the one behind, 9, becomes fullscreen on output 13.
@@ -333,7 +387,7 @@ test "monitors that go one after another each have all they had, in whatever ord
         }
         let focus = e.world.focused_window()
         let had: Vec<(OutputId, str)> = []
-        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        for o in e.world.outputs { had.push((o.id, contents_shown(e.world, o.id))) }
         let gone: Vec<(EvictedOutput, Rect, u64)> = []
         for _ in 0..1 + t.pick(e.world.outputs.len() - 1) {
             let (id, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
@@ -355,9 +409,9 @@ test "monitors that go one after another each have all they had, in whatever ord
             let _ = e.world.handle_event(.OutputAdded { id: had[one.2].0, area: one.1 })
             if e.world.restore_output(had[one.2].0, one.0) > 0 && !has { return false }
             // At once, before what it had taken in of others that are not back yet.
-            if !contents(e.world, had[one.2].0).starts_with(had[one.2].1) || broken(e.world) is .Some(_) { return false }
+            if !contents_shown(e.world, had[one.2].0).starts_with(had[one.2].1) || broken(e.world) is .Some(_) { return false }
         }
-        had.all({ x => contents(e.world, x.0) == x.1 }) && (focus is .None || e.world.focused_window() == focus)
+        had.all({ x => contents_shown(e.world, x.0) == x.1 }) && (focus is .None || e.world.focused_window() == focus)
     }) == ""
 }
 
@@ -366,20 +420,20 @@ test "a monitor in the place of the last that went gives that one's windows back
         let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
         if e.world.outputs.len() < 2 { return true }
         let (gone, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
-        let (hers, focus) = (contents(e.world, gone), e.world.focused_window())
+        let (hers, focus) = (contents_shown(e.world, gone), e.world.focused_window())
         let had: Vec<(OutputId, str)> = []
-        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        for o in e.world.outputs { had.push((o.id, contents_shown(e.world, o.id))) }
         let .Some(record) = e.world.evict_output(gone) else { return false }
         let .Some(stays) = record.removal.adopted_by else { return false }
         let .Some(at) = had.find_index({ x => x.0 == stays }) else { return false }
         let mine = had[at].1.clone()
         let part = e.world.part_output(stays, record)
-        if hers == "" || mine == "" { return part is .None && contents(e.world, stays) == "$hers$mine" }
+        if hers == "" || mine == "" { return part is .None && contents_shown(e.world, stays) == "$hers$mine" }
         let .Some(own) = part else { return false }
         let back = OutputId { n: 77_777 }
         let _ = e.world.handle_event(.OutputAdded { id: back, area })
         let _ = e.world.restore_output(back, own)
-        broken(e.world) is .None && contents(e.world, back) == mine && contents(e.world, stays) == hers && (focus is .None || shown(e.world, stays) != " |" && e.world.focused_window() == focus)
+        broken(e.world) is .None && contents_shown(e.world, back) == mine && contents_shown(e.world, stays) == hers && (focus is .None || shown(e.world, stays) != " |" && e.world.focused_window() == focus)
     }) == ""
 }
 

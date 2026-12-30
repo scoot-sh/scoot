@@ -244,6 +244,19 @@ if !w.forgets && focused is
 if came && !w.forgets && focused is
 >>>>
 
+<<<< scoot-core/reconnect.blood  # floating windows come home in another order
+            ws.floating.push(id)
+====
+            put(mut ws.floating, 0, id)
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a dialog that covers its window is not in front when another monitor takes them in
+    let removal = remove_output(mut w, id)
+    settle_dialogs(mut w)
+====
+    let removal = remove_output(mut w, id)
+>>>>
+
 <<<< scoot-core/reconnect.blood  # a floating window with the focus loses it on the way home to the one that was on top
     if !w.forgets && came is .Some(id) && index_of(ws.floating, id) is .Some(i) { focus_floating(mut ws, i) }
 ====
