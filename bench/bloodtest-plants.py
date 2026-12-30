@@ -15,7 +15,7 @@ logs of `plants`, such as those of the night. Needs bloodtest, blood and git on 
   --blind      a test of this script: what bloodtest says is of the sources without the bug
 
 Each that was passed over is said, then how many were tried, how many of those only another
-package's test sees, and how much was picked. Exit 1 if one was passed over."""
+package's test sees, how much was picked, and how many no test could catch. Exit 1 if one was passed over."""
 import sys; sys.path.pop(0)
 import argparse, collections, concurrent.futures, glob, importlib.machinery, importlib.util, json, os, queue, random, re, shutil, statistics, subprocess, tempfile, threading, time
 
@@ -39,6 +39,11 @@ def folders():
         for g in glob.glob(d + "/**/*.blood", recursive=True):
             for word in re.findall(r"^namespace (\w+)", open(g).read(), re.M): at[word] = short(d)
     return at
+
+
+def tested():
+    """The packages that have tests. Some, such as scootpam, are tested by another's alone."""
+    return {short(d) for d in every() if any(re.search('^(@.* )?test "', open(f).read(), re.M) for f in glob.glob(d + "/**/*.blood", recursive=True))}
 
 
 def reaching(tested):
@@ -92,13 +97,13 @@ def main():
     a = argparse.ArgumentParser(usage=__doc__); a.add_argument("lists", nargs="*"); a.add_argument("--said", action="append", default=[]); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl"))
     a.add_argument("--jobs", type=int, default=4); a.add_argument("--some", type=int, default=0); a.add_argument("--seed", type=int, default=1); a.add_argument("--part", default="1/1"); a.add_argument("--picks", default=os.devnull); a.add_argument("--blind", action="store_true"); a = a.parse_args()
     files = [f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
-    found = [p for f in files for p in plants.read(f) if not plants.misfit(p)]; by = known(found, a); at = folders(); users = reaching(set().union(*plants.packages().values()))
+    found = [p for f in files for p in plants.read(f) if not plants.misfit(p)]; by = known(found, a); at = folders(); tests = tested(); users = reaching(tests)
     k, n = map(int, a.part.split("/")); asked = found[k - 1::n] if 1 <= k <= n else []
     if not asked: sys.exit(f"--part {a.part} of {len(found)} bugs that fit: nothing was tried")
     print(f"{len(found)} bugs, of {len(by)} the test that catches them is known", flush=True)
     if a.some and len(asked) > a.some: asked = random.Random(a.seed).sample(asked, a.some)
     top = tempfile.mkdtemp(prefix="bloodtest-plants-", dir=os.environ.get("ROOM")); copies = queue.Queue(); lock = threading.Lock(); began = time.time()
-    picks = open(a.picks, "a"); share = []; far = []; missed = []; told = []
+    picks = open(a.picks, "a"); share = []; far = []; missed = []; told = []; alone = []
     try:
         for _ in range(a.jobs): copies.put(Copy(top))
         first = copies.get()
@@ -113,16 +118,17 @@ def main():
                 finally: open(file, "w").write(was)
             finally: copies.put(c)
             test = by.get((p.list, p.line), ""); own = p.path.split("/")[0]; names = {n for n, _ in got}
-            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [own, *users(own)]; lost = [w for w in whose if w not in names]
+            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [w for w in (own, *users(own)) if w in tests]; lost = [w for w in whose if w not in names]
             with lock:
                 share.append(len(names)); picks.write(f"{p.list}:{p.line}\t{p.path}\t{' '.join(sorted(names))}\n")
                 if test: told.append(p)
+                if not whose: alone.append(p)
                 if test and whose != [own]: far.append(p)
                 if lost:
                     missed.append(p); print(f"PASSED OVER {p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {' '.join(lost)} is not picked, {f'caught by {test}' if test else 'though it uses it'}; picked: {' '.join(sorted(names)) or 'nothing'}", flush=True)
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, asked))
     finally: shutil.rmtree(top, ignore_errors=True)
-    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); passed over: {len(missed)}")
+    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); that no test could catch, so not judged: {len(alone)}; passed over: {len(missed)}")
     return 1 if missed else 0
 
 

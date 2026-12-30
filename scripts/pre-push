@@ -107,6 +107,7 @@ SELF_TESTS = {
     "scripts/check-repo-rules": "scripts/test_check_repo_rules.py",
     "scripts/check-pr-title": "scripts/test_check_pr_title.py",
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
+    "scripts/ci-programs": "scripts/test_ci_programs.py",
     "scripts/bloodtest-audit": "scripts/test_bloodtest_audit.py",
     "scripts/night-jobs": "scripts/test_night_jobs.py",
     "scripts/pre-push": "scripts/test_pre_push.py",

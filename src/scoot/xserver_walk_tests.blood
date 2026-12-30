@@ -11,6 +11,8 @@ const LONG: u64 = 32
 const REST: u64 = 33
 /// What is copied in X is pasted into a file of which nobody knows whether it can be written.
 const FAR: u64 = 34
+/// A minute goes by in which nobody says anything, and the server looks once.
+const IDLE: u64 = 35
 const X_TEXT: str = "text/plain;charset=utf-8"
 
 /// What an X server can do wrong.
@@ -525,6 +527,10 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             s.silent = false
             if s.pastes.any({ p => !p.ended }) { s.wrong("one waits for ever for an X client that says nothing") }
         }
+        IDLE => {
+            std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 60_000_000_000 })
+            s.turn()
+        }
         FAR => {
             let p = s.h.server.world.picks[0]
             if !s.up || !s.h.server.world.is_x_source(p) { return s.wrong("nothing was copied in X") }
@@ -663,6 +669,29 @@ test "who reads a copy from X slowly holds nobody up" {
     } }
 }
 
+/// A second goes by at each look.
+priv layer std.sys.Clock.Hurries(at: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Clock {
+    fn now() -> u64 { std.sync.Shared.with_mutex<u64, u64>(at, { mut n => n += 1_000_000_000; n }) }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+test "what comes at the end of a long wait is seen to at that time on the X server's side" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let clock = std.sync.Shared.new_mutex<u64>(0)
+        defer std.sync.Shared.release_mutex(move clock)
+        provide { std.sys.Clock.Hurries(clock) } {
+            let h = house()?
+            let before = std.sys.Clock.now()
+            let _ = h.server.turn(mut h.turn, h.ready)
+            // The first look is at the start of the turn, before it waits.
+            assert h.server.world.x.wm.now > before + 1_000_000_000
+            h.close()
+        }
+    } }
+}
+
 test "what X copied is written to no file that may hold the writer up, and the next copy arrives" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
         std.sys.Process.ignore_sigpipe()
@@ -671,6 +700,19 @@ test "what X copied is written to no file that may hold the writer up, and the n
             let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, FAR, REST, 10, REST], 0, mut [0u64; 2])?
             if wrong.is_empty() { wrong = surplus(before) }
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
+        }
+    } }
+}
+
+test "what was copied in X is pasted whole after a minute in which X said nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
+        std.sys.Process.ignore_sigpipe()
+        for seed in 0u64..2 {
+            let whole: [u64; 2] = [0; 2]
+            // The first minute ends the X server's time on trial, for which it is looked after once more.
+            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, IDLE, IDLE, 10, REST], 0, mut whole)?
+            if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
+            assert whole[0] > 0
         }
     } }
 }

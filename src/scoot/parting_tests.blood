@@ -1,0 +1,150 @@
+/// What the stand-in client makes of news of the objects that scoot made: what was on the way when it
+/// destroyed one is passed over, and what comes after scoot read so is a mistake.
+namespace scoot.world
+
+/// A stage with a window, the client's own output, and all handles in hand.
+priv fn in_hand() -> (Stage, u32) {
+    let e = up()
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[0].1, b"wl_output", 4, screen)
+    assert e.go() == "" && e.g.tops.len() == 2 && e.g.spaces.len() == 2 && e.g.groups.len() == 1
+    (e, screen)
+}
+
+priv fn top_of(g: Guest, plain: bool) -> u32 {
+    for x in g.tops { if x.plain == plain { return x.id } }
+    0
+}
+
+priv fn count_of(g: Guest, id: u32) -> u64 { g.heard.count { x => x.0 == id } }
+
+test "a bar may yet hear of a window whose handle it has just let go of" {
+    let (e, _) = in_hand()
+    let (dock, plain) = (top_of(e.g, false), top_of(e.g, true))
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, b"one")
+    e.g.say(mut e.w)
+    e.w.settle()
+    // The title is on the way.
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock)
+    scoot.ask.ext_foreign_toplevel_handle_v1_destroy(mut e.g.out, plain)
+    assert e.go() == "" && count_of(e.g, dock) > 0 && count_of(e.g, plain) > 0 && e.g.tops.is_empty()
+    // From then on scoot has nothing to say of them.
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, b"two")
+    assert e.go() == "" && count_of(e.g, dock) == 0 && count_of(e.g, plain) == 0
+}
+
+test "a bar may yet hear of a workspace and of a group that it has just let go of" {
+    let (e, _) = in_hand()
+    let (first, group) = (e.g.spaces[0].id, e.g.groups[0].id)
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    e.w.settle()
+    scoot.ask.ext_workspace_handle_v1_destroy(mut e.g.out, first)
+    assert e.go() == "" && count_of(e.g, first) > 0 && e.g.spaces.all({ x => x.id != first })
+    // An output that goes takes its group along.
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == "" && e.g.groups.len() == 2
+    let last = e.g.groups[1].id
+    assert last != group
+    assert e.w.remove_output(two)
+    e.w.settle()
+    scoot.ask.ext_workspace_group_handle_v1_destroy(mut e.g.out, last)
+    assert e.go() == "" && count_of(e.g, last) > 0 && e.g.groups.len() == 1
+}
+
+test "a group may yet say that a workspace left it which the bar has just let go of" {
+    let (e, _) = in_hand()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == "" && e.g.groups.len() == 2 && !e.g.groups[1].spaces.is_empty()
+    let (group, space) = (e.g.groups[1].id, e.g.groups[1].spaces[0])
+    assert e.w.remove_output(two)
+    e.w.settle()
+    scoot.ask.ext_workspace_handle_v1_destroy(mut e.g.out, space)
+    assert e.go() == "" && e.g.heard.contains((group, 4, space))
+}
+
+test "a window may yet be said to leave an output that the client has just let go of" {
+    let (e, screen) = in_hand()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    let dock = top_of(e.g, false)
+    assert e.go() == "" && e.g.shown.contains((e.s, screen))
+    let _ = e.w.act(.MoveFocusedWindowToOutput(core_id(two)))
+    e.w.settle()
+    scoot.ask.wl_output_release(mut e.g.out, screen)
+    assert e.go() == "" && e.g.heard.contains((dock, 3, screen)) && e.g.heard.contains((e.s, 1, screen))
+}
+
+/// What a client says to a title of the window handle `id`.
+priv fn titled(mut e: Stage, id: u32) -> str {
+    scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut e.w.clients[0].out, scoot.wire.To { id, version: 3 }, b"x")
+    e.g.hear(mut e.w)
+}
+
+test "news of a handle after scoot read that it is gone is a mistake" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock)
+    e.g.say(mut e.w)
+    assert titled(mut e, dock).starts_with("an event to nothing")
+    // And so it is once the client has heard all there was.
+    let (f, _) = in_hand()
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut f.g.out, dock)
+    assert f.go() == "" && titled(mut f, dock).starts_with("an event to nothing")
+}
+
+test "news on the way does not excuse what comes after it" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut e.w.clients[0].out, scoot.wire.To { id: dock, version: 3 }, b"x")
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock)
+    e.g.say(mut e.w)
+    assert titled(mut e, dock).starts_with("an event to nothing") && count_of(e.g, dock) == 2
+}
+
+test "who lets go of a handle twice is shown out, and not by what was on the way" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut e.w.clients[0].out, scoot.wire.To { id: dock, version: 3 }, b"x")
+    for _ in 0..2 { scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock) }
+    e.g.say(mut e.w)
+    assert e.w.clients[0].failed && e.g.hear(mut e.w) == "" && count_of(e.g, dock) == 1
+}
+
+test "a number that was never given, or is another's, is a mistake" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock)
+    // On the way, but of nothing there ever was.
+    let never = scoot.wire.SERVER + e.g.made.len().to_u32() + 3
+    scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut e.w.clients[0].out, scoot.wire.To { id: never, version: 3 }, b"x")
+    e.g.say(mut e.w)
+    assert e.g.hear(mut e.w).starts_with("an event to nothing")
+    // What was let go of is still read as what it was: this names an output there never was.
+    let (f, _) = in_hand()
+    scoot.zwlr_foreign_toplevel_handle_v1.send_output_leave(mut f.w.clients[0].out, scoot.wire.To { id: dock, version: 3 }, 900)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut f.g.out, dock)
+    f.g.say(mut f.w)
+    assert f.g.hear(mut f.w).starts_with("an object it has not got")
+}
+
+test "a number that scoot uses again is the new object's, and has to be free" {
+    let (e, _) = in_hand()
+    let dock = top_of(e.g, false)
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, b"one")
+    e.g.say(mut e.w)
+    e.w.settle()
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut e.g.out, dock)
+    e.g.say(mut e.w)
+    // The next window's handles come, the first with that number, and all before the client has read.
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.made[dock - scoot.wire.SERVER].kind != .Nothing && e.g.tops.len() == 3 && e.g.tops.any({ t => t.id == dock })
+    // It is no longer one that was let go of.
+    assert !e.g.is_spent(dock) && e.g.left.is_empty()
+    // The same number for two at once is a mistake, even if the client is about to let go of the first.
+    let (f, _) = in_hand()
+    let held = top_of(f.g, false)
+    scoot.zwlr_foreign_toplevel_manager_v1.send_toplevel(mut f.w.clients[0].out, scoot.wire.To { id: DOCK, version: 3 }, held)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_destroy(mut f.g.out, held)
+    f.g.say(mut f.w)
+    assert f.g.hear(mut f.w).starts_with("an id used twice")
+}

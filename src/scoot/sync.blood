@@ -193,6 +193,18 @@ fn World.waits_behind(w: World, c: u32, n: u64, s: u32) -> bool {
     false
 }
 
+/// Does the surface show a picture, or will it once all counts that its client did
+/// so far? What waits in line is taken as done, or it would be up to the GPU's speed.
+fn World.has_content(w: World, c: u32, s: u32) -> bool {
+    let last = w.clients[c].surfaces[s].buffer
+    for h in w.clients[c].line { if h.surface == s && h.shell == w.clients[c].surfaces[s].shell && h.change.buffer is .Some(b) { last = b } }
+    last != NONE || w.clients[c].surfaces[s].pending.brings() != NONE
+}
+
+/// Makes a surface without content ready for a role. What it shows still, a commit in
+/// line would take away; but that one is not for the role, and will be stale.
+fn World.vacate(mut w: World, c: u32, s: u32) { if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) } }
+
 /// Does a commit in line take away what the surface shows by then? What it was
 /// told and acknowledged goes with that.
 fn World.will_unmap(w: World, c: u32, s: u32) -> bool {
@@ -231,7 +243,14 @@ fn World.move_up(mut w: World, c: u32) {
 priv fn World.take_effect(mut w: World, c: u32, move h: Held) {
     let s = h.surface
     if h.change.acquire is .Some(_) { w.spend(c, h.change.acquire, false); h.change.acquire = .None }
-    if w.clients[c].surfaces[s].shell != h.shell { w.drop_change(c, h.change) } else {
+    // A picture from before it was to be a window, or for another one, is not for this one.
+    // The rest is the surface's own.
+    // An X window's surface is that all its life, also before X says which window it is.
+    let stale = !(w.clients[c].surfaces[s].role is .Guest) && (w.clients[c].surfaces[s].shell != h.shell || h.shell == 0 && w.clients[c].surfaces[s].xdg != 0)
+    if stale {
+        w.keep_rest(c, s, mut h.change)
+        w.drop_change(c, h.change)
+    } else {
         // As it was when it was committed, for what the shell makes of it.
         let (geometry, acked) = (w.clients[c].surfaces[s].next_geometry, w.clients[c].surfaces[s].acked)
         w.clients[c].surfaces[s].next_geometry = h.geometry

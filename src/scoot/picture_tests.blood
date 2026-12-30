@@ -60,11 +60,11 @@ priv fn draws_well(seed: u64, mut compared: u64) -> str needs { scoot.sys.Sys, s
 
 /// What foot and the bar never do: turned, scaled and cropped buffers.
 priv fn tricks(mut p: Play, i: u64, mut t: std.Tape) -> bool {
-    let ids = p.guests[i].ids(.WlSurface)
+    let c = p.guests[i].c
+    let ids = p.guests[i].unlocking(p.w)
     if ids.is_empty() { return false }
     let s = ids[t.pick(ids.len())]
     let slot = slot_of(p.w, p.guests[i], s)
-    let c = p.guests[i].c
     match t.pick(4) {
         0 => scoot.ask.wl_surface_set_buffer_transform(mut p.guests[i].out, s, t.pick(8).to_i32())
         1 => {
@@ -91,12 +91,12 @@ priv fn tricks(mut p: Play, i: u64, mut t: std.Tape) -> bool {
 test "redrawing what changed gives the whole picture" {
     provide { std.os.Libc, scoot.sys.Sys } {
         let (bad, compared): (Vec<str>, u64) = ([], 0)
-        for seed in 0u64..12 {
+        for seed in 0u64..13 {
             let why = draws_well(seed, mut compared)?
             if !why.is_empty() { bad.push(why) }
         }
         // A walk ends early when its client was sent away.
-        assert std.text.join(bad, "; ") == "" && compared == 307
+        assert std.text.join(bad, "; ") == "" && compared == 342
     }
 }
 
@@ -436,7 +436,7 @@ test "a screen's buffers have the pointer where it is, and the frame never does"
     provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
         let compared: u64 = 0
         for seed in 0u64..12 { assert points_well(seed, mut compared)? == "" }
-        assert compared == 308
+        assert compared == 311
     }
 }
 

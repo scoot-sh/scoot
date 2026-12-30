@@ -25,7 +25,7 @@
   # Picks the tests that an edit can reach, for `nix develop` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/031963bff286741d717215f1dba83b43e739757d";
+    url = "github:steveyackey/bloodtest/d6e3e6494e5a809d321913463f112f071adb307a";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -570,6 +570,8 @@
           };
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # What nix-build.yml puts into the public cache for whoever installs the desktop.
+          desktop-packages = pkgs.callPackage ./nix/desktop-packages.nix { };
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and
           # without Stylix, and the rendered file run through the real bar.
           scootbar-modules = pkgs.callPackage ./nix/scootbar-tests.nix {

@@ -158,8 +158,9 @@ test "what is worked out of a frame's numbers is read as far as drawing it reads
 }
 
 test "a lossy WebP is read as the library reads it" { provide { scootkit.sys.Sys } {
-    let shown: u64 = 0
+    let (shown, drawn) = (0u64, 0u64)
     assert prove.flaw(verify.check(seed: 31, trials: 300) { mut t =>
+        drawn += 1
         let (w, h) = (t.pick(70) + 1, t.pick(70) + 1)
         let frame = any_frame(mut t, w, h)
         let file = riff(chunk(b"VP8 ", frame))
@@ -180,7 +181,7 @@ test "a lossy WebP is read as the library reads it" { provide { scootkit.sys.Sys
             _ => false
         }
     }) == ""
-    assert shown > 280
+    assert shown * 15 > drawn * 14
 } }
 
 /// What a file says of its canvas.
@@ -200,8 +201,9 @@ fn any_opaque(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
 }
 
 test "a see-through lossy WebP, and the first picture of a film, are read as the library reads them" { provide { scootkit.sys.Sys } {
-    let shown: u64 = 0
+    let (shown, drawn) = (0u64, 0u64)
     assert prove.flaw(verify.check(seed: 32, trials: 300) { mut t =>
+        drawn += 1
         let (w, h, clear, film) = (t.pick(50) + 1, t.pick(50) + 1, t.pick(3) != 0, t.pick(2) == 0)
         let (wide, high) = (if film { w + t.pick(9) } else { w }, if film { h + t.pick(9) } else { h })
         let (picture, fits) = (Vec<u8>.new(), true)
@@ -229,7 +231,7 @@ test "a see-through lossy WebP, and the first picture of a film, are read as the
         shown += 1
         ours.px == theirs
     }) == ""
-    assert shown > 280
+    assert shown * 15 > drawn * 14
 } }
 
 test "a film in a film is refused, however many there are" { provide { scootkit.sys.Sys } {
@@ -267,7 +269,7 @@ test "a WebP drawn as it is read is the one that is drawn from all of it" { prov
 } }
 
 test "a lossy WebP that is cut short is drawn as if one byte of nothing followed, or refused" { provide { scootkit.sys.Sys } {
-    let (refused, shown) = (0u64, 0u64)
+    let (refused, shown, last, cuts) = (0u64, 0u64, 0u64, 0u64)
     assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
         let (w, h) = (t.pick(60) + 17, t.pick(60) + 17)
         let whole = any_frame(mut t, w, h)
@@ -276,6 +278,7 @@ test "a lossy WebP that is cut short is drawn as if one byte of nothing followed
         let blocks = ((w + 15) / 16) * ((h + 15) / 16)
         let least = 10 + 200 + blocks * 12 + 21
         for n in least..least + 20 {
+            cuts += 1
             let cut = whole.view_range(0, n).to_vec()
             let ours: Option<Bitmap> = try { .Some(read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER)?) } catch { Undrawn { .. } => .None }
             // The library makes nothing up, as libwebp does not. Given that byte it shows and refuses the same.
@@ -286,8 +289,10 @@ test "a lossy WebP that is cut short is drawn as if one byte of nothing followed
                 (.Some(a), .Some(b)) => { shown += 1; if a.px != b.pixels { return false } }
                 (.None, .None) => refused += 1
                 // The library sees that bits are missing only when it wants more after them. Ours sees it when
-                // they are the last, too, and with that byte shows the same.
+                // they are the last, too, and with that byte shows the same. That is about one cut in 25,000: a
+                // reader that made up no byte would refuse here far more often.
                 (.None, .Some(b)) => {
+                    last += 1
                     let more = read_bitmap(file, UNDER) catch { _ => return false }
                     if more.px != b.pixels { return false }
                 }
@@ -297,7 +302,7 @@ test "a lossy WebP that is cut short is drawn as if one byte of nothing followed
         true
     }) == ""
     // Blocks that hold nothing take next to no room.
-    assert refused > 1200 && shown > 0
+    assert refused * 5 > cuts * 3 && shown > 0 && last <= 3 + cuts / 5000
 } }
 
 /// The bytes that lines of digits stand for.

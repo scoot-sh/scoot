@@ -224,7 +224,8 @@ priv fn hang(mut p: Play, mut g: Guest, mut t: std.Tape) {
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(29) {
+    match t.pick(31) {
+        29 | 30 => if surfaces.len() < 11 { begin_late(mut p, mut g, mut t) }
         26 | 27 | 28 => if !p.honest { usual_drawing(mut p, mut g, mut t) }
         24 | 25 => usual_locking(mut p, mut g, mut t)
         23 => {
@@ -312,8 +313,9 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
         }
         8 => {
             // Shows nothing: a window that hides.
-            if !surfaces.is_empty() {
-                let s = surfaces[t.pick(surfaces.len())]
+            let all = g.unlocking(p.w)
+            if !all.is_empty() {
+                let s = all[t.pick(all.len())]
                 scoot.ask.wl_surface_attach(mut g.out, s, 0, 0, 0)
                 scoot.ask.wl_surface_commit(mut g.out, s)
             }
@@ -416,8 +418,56 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     p.guests[i] = g
 }
 
+/// Whether it still has all of these globals: with one that it let go of, the number may be another object's.
+fn Guest.has_all(g: Guest, globals: [u32]) -> bool { !globals.any({ i => g.is_spent(i) || g.kind(i) != global(i - REGISTRY).2 }) }
+
+/// Shows something on a surface and takes it back, with a part's picture between the two that may
+/// hold up the second; then makes a window, a bar or a lock surface of it. All of that is allowed.
+priv fn begin_late(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let buffers = g.ids(.WlBuffer)
+    if buffers.is_empty() || p.w.clients[g.c].failed || !g.has_all([COMPOSITOR, SUBCOMPOSITOR, SHELL, LAYERS]) { return }
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut p.w)
+    let part = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, part)
+    g.say(mut p.w)
+    scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, g.fresh(), part, s)
+    g.say(mut p.w)
+    for on in [s, part, s] {
+        scoot.ask.wl_surface_attach(mut g.out, on, buffers[t.pick(buffers.len())], 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, on)
+    }
+    scoot.ask.wl_surface_attach(mut g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut p.w)
+    let new = g.fresh()
+    match t.pick(3) {
+        0 => {
+            scoot.ask.xdg_wm_base_get_xdg_surface(mut g.out, SHELL, new, s)
+            g.say(mut p.w)
+            scoot.ask.xdg_surface_get_toplevel(mut g.out, new, g.fresh())
+            scoot.ask.wl_surface_commit(mut g.out, s)
+        }
+        1 => {
+            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, new, s, 0, t.pick(4).to_u32(), b"bar")
+            scoot.ask.zwlr_layer_surface_v1_set_size(mut g.out, new, 50, 20)
+            scoot.ask.wl_surface_commit(mut g.out, s)
+        }
+        _ => {
+            let locks = g.ids(.ExtSessionLockV1)
+            // On an output that has none yet.
+            let free: Vec<u32> = []
+            for x in g.ids(.WlOutput) { let o = slot_of(p.w, g, x).to_u64(); if !p.w.panes.any({ k => k.output == o }) { free.push(x) } }
+            if !locks.is_empty() && !free.is_empty() { scoot.ask.ext_session_lock_v1_get_lock_surface(mut g.out, locks[t.pick(locks.len())], new, s, free[t.pick(free.len())]) }
+        }
+    }
+    g.say(mut p.w)
+    mind_manners(mut p, g, "who gave a surface a role once it was empty")
+}
+
 /// Draws with its GPU, and shows that.
-priv fn usual_drawing(mut p: Play, mut g: Guest, mut t: std.Tape) {
+fn usual_drawing(mut p: Play, mut g: Guest, mut t: std.Tape) {
     let x = g.fresh()
     scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, x)
     g.say(mut p.w)

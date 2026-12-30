@@ -109,7 +109,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
             .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
             .ZwlrOutputPowerV1 => k.switches.count({ x => x.id == id }) == 1
-            .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { k.table.get(w.panes[i].object).slot == o.slot } else { true }
+            .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if !k.surfaces[o.slot].live || !(k.surfaces[o.slot].role is .Lock) { false } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { k.table.get(w.panes[i].object).slot == o.slot } else { true }
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
             .ZwpTextInputV3 => k.inputs.count({ x => x.id == id }) == 1
             .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)
@@ -220,7 +220,9 @@ priv fn shell_fault(w: World) -> str {
         let x: view Pane = w.panes[i]
         if !(w.guard.keeper is .Some(k) && k.client == x.client) { return "a lock surface of nobody" }
         if w.clients[x.client].failed { continue }
-        if !w.clients[x.client].surfaces[x.surface].live || !(w.clients[x.client].surfaces[x.surface].role is .Lock) || w.clients[x.client].table.get(x.object).slot != x.surface { return "a lock surface that is gone" }
+        if !w.clients[x.client].surfaces[x.surface].live || !(w.clients[x.client].surfaces[x.surface].role is .Lock) || w.clients[x.client].surfaces[x.surface].shell == 0 || w.clients[x.client].table.get(x.object).slot != x.surface { return "a lock surface that is gone" }
+        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].buffer == NONE { return "a lock surface that is up without content" }
+        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].acked is .None { return "a lock surface up without an answer" }
         for j in 0..i { if w.panes[j].output == x.output && w.panes[j].client == x.client { return "two lock surfaces on an output" } }
     }
     if w.guard.keeper is .Some(k) && !w.clients[k.client].failed && !(w.clients[k.client].table.get(k.id).kind is .ExtSessionLockV1) { return "a lock held by nothing" }

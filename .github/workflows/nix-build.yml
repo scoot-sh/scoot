@@ -237,6 +237,10 @@ jobs:
           fi
           echo "ok: no font in scootbar's closure"
 
+      # After our own, so that one of nixpkgs' that does not build hides none of it.
+      - name: What else the desktop needs that no other cache has
+        run: nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"
+
   # Publish the flake to FlakeHub once both arch builds pushed their
   # binaries to Cachix, so a published flake version always has its
   # binaries cached. Pushes to main only (manual dispatches verify the

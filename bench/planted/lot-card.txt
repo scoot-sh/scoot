@@ -278,8 +278,8 @@ ASTRAY_NS
 ====
 >>>>
 
-<<<< scoot/xserver.blood  # Server.hear_x
-            s.world.x.wm.now = s.world.idle.now
+<<<< scoot/server.blood  # Server.turn, the window manager of X has no clock
+    s.world.x.wm.now = s.world.idle.now
 ====
 >>>>
 

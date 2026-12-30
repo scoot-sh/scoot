@@ -288,3 +288,27 @@ c.page.u32(LISTS + ROOM + k * 8)
 ====
 c.page.u32(LISTS + ROOM + k * 4)
 >>>>
+
+<<<< scoot/lists.blood  # a bar is told of windows whose handles it has let go of
+{ handles.retain { h => h.id != id } }
+====
+{ }
+>>>>
+
+<<<< scoot/lists.blood  # a bar is told of workspaces whose handles it has let go of
+            if r is .Destroy { w.clients[c].boards[b].groups[g].handles[i] = 0 }
+====
+>>>>
+
+<<<< scoot/lists.blood  # a bar is told of the group of an output that it has let go of
+{ w.clients[c].boards[b].groups[g].id = 0 } }
+====
+{ w.clients[c].boards[b].groups[g].id = id } }
+>>>>
+
+<<<< scoot/wire.blood  # a number that is free again is given to two objects
+    t.free.push(id - SERVER)
+====
+    t.free.push(id - SERVER)
+    t.free.push(id - SERVER)
+>>>>

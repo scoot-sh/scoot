@@ -121,6 +121,7 @@ jobs:
       promo: ${{ steps.classify.outputs.promo }}
       nix-flake: ${{ steps.classify.outputs.nix_flake }}
       blood: ${{ steps.classify.outputs.blood }}
+      blood-tools: ${{ steps.classify.outputs.blood_tools }}
       blood-ship: ${{ steps.classify.outputs.blood_ship }}
       blood-distro: ${{ steps.classify.outputs.blood_distro }}
       blood-audit: ${{ steps.classify.outputs.blood_audit }}
@@ -158,6 +159,7 @@ jobs:
           promo=true
           nix_flake=true
           blood=true
+          blood_tools=true
           blood_ship=true
           blood_distro=true
           blood_audit=false
@@ -166,6 +168,7 @@ jobs:
             { [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; }; then
             printf 'Changed:\n%s\n' "$changed"
             blood=false
+            blood_tools=false
             blood_ship=false
             blood_distro=false
             greeter_vm=false
@@ -287,7 +290,7 @@ jobs:
                 nix/scootgreet-vm-test.nix)
                   nix_flake=true
                   greeter_vm=true ;;
-                nix/tests.nix | nix/*-tests.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                nix/tests.nix | nix/*-tests.nix | nix/desktop-packages.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
                   nix_flake=true ;;
                 # Any other example file: the shipped looks' records read the
                 # whole docs/examples tree (nix/lib/look-shipped.nix), which
@@ -322,18 +325,34 @@ jobs:
                 # The packages the lab's tests read numbers from
                 # (lab/tests/native.ts), and those its parity binary,
                 # scoot-look, is built from.
-                src/scootui/draw/*.blood | src/scootbar/*.blood | src/scootlaunch/*.blood | src/scootnotify/*.blood | src/scoot-greet/*.blood | src/scoot-look/* | src/scoot-common/* | src/scootkit/*.blood | src/scoot/settings_table.blood | src/scoot/switcher.blood | package.lock)
+                src/scootui/draw/*.blood | src/scootbar/*.blood | src/scootlaunch/*.blood | src/scootnotify/*.blood | src/scoot-greet/*.blood | src/scoot-look/* | src/scoot-common/* | src/scootkit/*.blood | src/scoot/settings_table.blood | src/scoot/switcher.blood)
                   blood=true
                   lab=true ;;
-                src/* | bench/* | workspace.blood | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
+                # And what the tests of blood-test and blood-build build with.
+                package.lock)
+                  blood=true
+                  blood_tools=true
+                  lab=true ;;
+                src/* | bench/* | workspace.blood | scripts/update-blood | scripts/test_update_blood.py | scripts/bloodtest-audit | bloodtest.rules)
                   blood=true ;;
+                # What runs and builds them, and its own tests.
+                scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)
+                  blood=true
+                  blood_tools=true ;;
                 # The development shell runs it too.
                 scripts/blood-trim)
                   nix_flake=true
-                  blood=true ;;
+                  blood=true
+                  blood_tools=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
-                nix/blood.nix | nix/blood-itself.c | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
+                nix/blood.nix | nix/blood-itself.c | nix/blood-apps.nix)
+                  nix_flake=true
+                  lab=true
+                  blood=true
+                  blood_tools=true
+                  blood_ship=true ;;
+                nix/scootui-nixos-fonts-check.nix)
                   nix_flake=true
                   lab=true
                   blood=true
@@ -422,7 +441,7 @@ jobs:
                 scripts/night-jobs | scripts/test_night_jobs.py) ;;
                 # The smoke test's own tests, with a stand-in for scoot: repo-rules too.
                 scripts/test_smoke_test.py) ;;
-                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/parallel_tests.py | scripts/test_parallel_tests.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_ci_programs.py | scripts/parallel_tests.py | scripts/test_parallel_tests.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules, above),
                 # and no build, test or Nix evaluation does.
@@ -500,6 +519,11 @@ jobs:
                   nix_flake=true
                   blood=true
                   blood_ship=true ;;
+                # How the jobs share the work of compiling the programs: those that do.
+                scripts/ci-programs | .github/actions/programs/*)
+                  nix_flake=true
+                  blood_ship=true
+                  blood_distro=true ;;
                 *)
                   greeter_vm=true
                   docs_site=true
@@ -509,6 +533,7 @@ jobs:
                   promo=true
                   nix_flake=true
                   blood=true
+                  blood_tools=true
                   blood_ship=true
                   blood_distro=true ;;
               esac
@@ -519,8 +544,10 @@ jobs:
           # take longer than an answer to a push may: a pull request runs them
           # only for what they are made of, the merge queue for any
           # change of the programs. Not so the Debian, Fedora and Arch packages.
+          # Nor the tests of blood-test and blood-build themselves.
           if [ "$EVENT" != pull_request ] && [ "$blood" = true ]; then
             blood_ship=true
+            blood_tools=true
           fi
           if [ "$EVENT" = merge_group ] && [ "$blood" = true ]; then
             greeter_vm=true
@@ -534,7 +561,7 @@ jobs:
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_ship | blood_distro | blood_audit)
+              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_tools | blood_ship | blood_distro | blood_audit)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
@@ -555,6 +582,7 @@ jobs:
             echo "promo=$promo"
             echo "nix_flake=$nix_flake"
             echo "blood=$blood"
+            echo "blood_tools=$blood_tools"
             echo "blood_ship=$blood_ship"
             echo "blood_distro=$blood_distro"
             echo "blood_audit=$blood_audit"
@@ -568,8 +596,12 @@ jobs:
   # a push, of its Claude Code hook, and of the benches that are run by hand
   # (no compositor started). One job: a runner for each took longer to start than to
   # work. A step runs when one before it failed, so all that is wrong is said at once.
+  # After the launcher's scripts, when those run: the largest runs have more jobs than we have runners, and then
+  # a short one is to wait, not one of four minutes (dev/ci.md, "Under five minutes").
   repo-rules:
     name: repo rules
+    needs: session-and-promo
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -652,6 +684,7 @@ jobs:
           python3 scripts/test_parallel_tests.py
           python3 scripts/test_check_ci_filters.py
           python3 scripts/check-ci-filters.py
+          python3 scripts/test_ci_programs.py
           python3 scripts/test_bloodtest_audit.py
           python3 scripts/test_night_jobs.py
           python3 scripts/test_smoke_test.py
@@ -784,10 +817,10 @@ jobs:
   # desktops it reads, scootbar's default-bar.toml), on the
   # catch-all, and at night; fail open like the other jobs
   # (only an explicit `false` skips). No store cache: redpen and the lab's
-  # pnpm dependencies arrive through their own hashes.
+  # pnpm dependencies arrive through their own hashes. After the launcher's scripts, as `repo-rules`.
   docs-site:
     name: Docs site (redpen + llms.txt)
-    needs: changes
+    needs: [changes, session-and-promo]
     if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -834,8 +867,8 @@ jobs:
       - name: install.sh gate (shellcheck + fake-release install, uninstall, refusals)
         run: nix shell --inputs-from . nixpkgs#shellcheck --command sh site/scripts/test-install.sh
 
-  # The flake's own outputs: `nix fmt`, `nix flake check` and
-  # `nix flake show --all-systems`. It checks the Linux systems only: a
+  # The flake's own outputs: `nix fmt` and `nix flake check`; the job below has
+  # `nix flake show`. It checks the Linux systems only: a
   # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
   # a Mac (scoot is a Linux compositor).
   #
@@ -853,6 +886,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.nix-flake != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
 
@@ -862,6 +898,17 @@ jobs:
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: scoot-sh
+
+      # Before anything else: two jobs may wait for what this one compiles.
+      - uses: ./.github/actions/programs
+        with:
+          me: Nix (flake check)
+          peers: |
+            Nix (flake show)
+            Nix (flake check) +35
+            blood packages (x86-64)
+            blood machines (x86-64) +25
+          beside: .#checks.x86_64-linux.*
 
       - name: nix fmt --check (all tracked .nix)
         run: |
@@ -875,7 +922,42 @@ jobs:
       - name: nix flake check
         run: nix flake check -L
 
+  # The other evaluation of the whole flake: for every system, as FlakeHub does it. A job
+  # of its own, as two at once are more than a runner's memory. It uses no
+  # program, but it has the time to compile a share of them for those that do.
+  nix-show:
+    name: Nix (flake show)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.nix-flake != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Pull only: what main built (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - uses: ./.github/actions/programs
+        with:
+          me: Nix (flake show)
+          peers: |
+            Nix (flake show)
+            Nix (flake check) +35
+            blood packages (x86-64)
+            blood machines (x86-64) +25
+          take: false
+
+      # Also when a program does not compile: that is not what this asks.
       - name: nix flake show --all-systems (FlakeHub eval gate)
+        if: ${{ !cancelled() }}
         run: nix flake show --all-systems --json --no-write-lock-file > /dev/null
 
   # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
@@ -916,7 +998,12 @@ jobs:
           name: scoot-sh
 
       - name: The VMs
-        run: nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
+        # The two programs start to compile while Nix still works out the VMs, which takes half a minute. That
+        # one fails is told by the second build, which wants them too. More jobs than processors: most of the 250
+        # derivations are small files of a NixOS and wait more than they work.
+        run: |
+          nix build --no-link .#legacyPackages.x86_64-linux.scoot-alone.scootgreet .#legacyPackages.x86_64-linux.scoot-alone.scootlook 2> /dev/null &
+          nix build -L --max-jobs 8 --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
 
       # The login screens the VMs shot (afterglow-login.png, linen-login.png).
       - name: Keep the screenshots
@@ -974,14 +1061,6 @@ jobs:
         with:
           name: scoot-sh
 
-      # Built without the nine other programs, and the same to the byte
-      # (bench/package/package.sh, `tests.alone`).
-      - name: Build scoot-look (the parity check's reference)
-        run: |
-          built=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.scootlook)
-          ln -s "$built" "$RUNNER_TEMP/scoot-look"
-          test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
-
       # The provenance gate for lab/assets/: every file listed and every
       # entry present, sha256 and size match, license on the allow-list
       # (CC0-1.0, MIT), size caps, and every `asset:` id a scene names is
@@ -994,9 +1073,18 @@ jobs:
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         run: pnpm --dir lab install --frozen-lockfile
 
-      - name: Typecheck
+      # scoot-look is built without the nine other programs, and the same to the
+      # byte (bench/package/package.sh, `tests.alone`).
+      - name: Typecheck, and build scoot-look (the parity check's reference)
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
-        run: pnpm --dir lab typecheck
+        run: |
+          nix build --out-link "$RUNNER_TEMP/scoot-look" .#legacyPackages.x86_64-linux.scoot-alone.scootlook &
+          look=$!
+          bad=0
+          pnpm --dir lab typecheck || bad=1
+          wait "$look" || bad=1
+          [ $bad = 0 ]
+          test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
 
       - name: vitest
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
@@ -1004,7 +1092,8 @@ jobs:
 
       - name: Build
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
-        run: pnpm --dir lab build
+        # As `pnpm --dir lab build`, but for the types, which were checked above.
+        run: pnpm --dir lab exec vite build
 
       # The must-not-be-public gate the docs site's Nix build runs on the
       # same bundle (nix/design-lab.nix): fail here first, with the reason.
@@ -1136,22 +1225,6 @@ jobs:
         with:
           fetch-depth: 2
 
-      # The tests of blood-test and blood-build themselves take two minutes. On a
-      # pull request they run when it changes what they are made of: themselves,
-      # the compiler and its shell. Everywhere else always, and
-      # whenever it cannot be told.
-      - name: Whether the tests of blood-test and blood-build have to run
-        id: tools
-        run: |
-          run=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
-            found=0
-            grep -qE '^(scripts/(test_)?blood[-_]|nix/blood|flake\.(nix|lock)$|package\.lock$|\.github/workflows/ci\.yml$)' <<<"$changed" || found=$?
-            # 1 is "none of them"; more is an error of grep.
-            [ $found != 1 ] || run=false
-          fi
-          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
-
       # What takes seconds and is the same on every machine: names of scripts
       # and pages that are gone, planted bugs whose text is gone, arithmetic
       # that a number from outside could make trap, scripts that red.txt does
@@ -1230,18 +1303,6 @@ jobs:
           blood pkg fetch
           scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"
 
-      - name: blood-test fails when it should
-        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 && steps.tools.outputs.run != 'false' }}
-        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        run: scripts/test_blood_test.sh
-
-      - name: blood-build builds what changed, and fails when it should
-        if: ${{ matrix.arch == 'arm64' && matrix.half == 1 && steps.tools.outputs.run != 'false' }}
-        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        run: |
-          scripts/test_blood_build.sh
-          scripts/test_blood_trim.sh
-
       # Which of the packages that failed here would bloodtest have passed over?
       # The bloodtest-audit job asks it meanwhile, on another runner. This only
       # informs: none of these steps can fail the job, nor hide that a test did.
@@ -1291,6 +1352,53 @@ jobs:
         with:
           path: ~/.cache/blood/v1/pkgs
           key: ${{ steps.blood-pkgs.outputs.cache-primary-key }}
+
+  # Do blood-test and blood-build, which the job above and everyone here trust,
+  # fail when they should? On a pull request that changes what they are made of:
+  # themselves, the compiler and its shell. In the merge queue, at night and by
+  # hand with every run of the programs' tests.
+  blood-tools:
+    name: blood-test and blood-build themselves
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.blood-tools != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # The compiler, as main's nix-build.yml built it: only read, without a token.
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      # As in the job above, and its downloads.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Restore Blood's downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/blood/v1/pkgs
+          key: blood-pkgs-arm64-${{ hashFiles('nix/blood.nix', 'package.lock') }}
+
+      - name: blood-test fails when it should
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: |
+          blood pkg fetch
+          scripts/test_blood_test.sh
+
+      - name: blood-build builds what changed, and fails when it should
+        if: ${{ !cancelled() }}
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: |
+          scripts/test_blood_build.sh
+          scripts/test_blood_trim.sh
 
   # Can bloodtest be trusted to choose which tests run? It is asked what it would
   # have picked for this change, and the arm64 halves of the `blood` job, which run
@@ -1342,26 +1450,34 @@ jobs:
           path: ${{ runner.temp }}/bloodtest
           if-no-files-found: error
 
-  # The Nix packages of the programs in Blood, as they are installed: built,
-  # looked at (no compiler inside, every library found) and started. Then the
-  # compositor that was built meets clients that send numbers and keymaps
-  # which nobody should, and on x86-64, where the runner has KVM, a NixOS
-  # machine is logged in to, locked and unlocked with them, and in another a
-  # screen reader reads the lock. In the merge
-  # queue and nightly; on a pull request only for what the packages
-  # are made of (the `changes` job).
+  # The Nix packages of the programs in Blood, as they are installed. In the merge
+  # queue and nightly; on a pull request only for what the packages are made of (the
+  # `changes` job). In parts, beside each other, as one after another took nine minutes:
+  # - packages: built, looked at (no compiler inside, every library found) and
+  #   started.
+  # - clients: the compositor that was built meets clients that send numbers and
+  #   keymaps which nobody should. On x86-64 beside `packages`.
+  # - machines, on x86-64, where the runner has KVM: NixOS is logged in to, locked and
+  #   unlocked with them, in another machine a session ends in every way, and in a third
+  #   a screen reader reads the lock.
+  # Each compiles a share of the programs (.github/actions/programs).
   blood-packages:
-    name: blood packages (${{ matrix.arch }})
+    name: blood ${{ matrix.part }} (${{ matrix.arch }})
     needs: changes
     # Fail open, as above.
     if: ${{ !cancelled() && needs.changes.outputs.blood-ship != 'false' }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86-64]
+        part: [packages, machines]
         # At night blood-nightly.yml does more of the same on arm64.
-        arch: ${{ fromJSON(github.event_name == 'schedule' && '["x86-64"]' || '["arm64", "x86-64"]') }}
+        include: ${{ fromJSON(github.event_name == 'schedule' && '[]' || '[{"arch":"arm64","part":"packages"},{"arch":"arm64","part":"clients"}]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - uses: actions/checkout@v7
@@ -1383,32 +1499,41 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      - name: The packages
-        run: bench/package/package.sh --once
+      - uses: ./.github/actions/programs
+        with:
+          me: blood ${{ matrix.part }} (${{ matrix.arch }})
+          peers: |
+            ${{ matrix.arch == 'x86-64' && 'Nix (flake show)' || '' }}
+            ${{ matrix.arch == 'x86-64' && 'Nix (flake check) +35' || 'blood clients (arm64)' }}
+            blood packages (${{ matrix.arch }})
+            ${{ matrix.arch == 'x86-64' && 'blood machines (x86-64) +25' || '' }}
+          beside: |
+            ${{ matrix.part == 'machines' && '.#legacyPackages.x86_64-linux.scoot-blood-vm' || '' }}
+            ${{ matrix.part == 'machines' && '.#legacyPackages.x86_64-linux.scootlock-vm' || '' }}
 
       # Another seed for each run, which it prints; `--seed N --rounds 1` plays
       # that one again. The storms mostly wait for answers, so they run beside
-      # each other and, on x86-64, beside two machines: a whole login
-      # (nix/blood-vm-test.nix), and a lock under the session's own screen
-      # reader (nix/scootlock-vm-test.nix): a headless scoot, the real at-spi
-      # bus and registry, a libatspi listener and Orca, then a lock and an
-      # unlock through PAM.
-      - name: Hostile clients, and on x86-64 a login and a lock on NixOS
+      # each other and, on x86-64, beside the look at the packages.
+      - name: The packages, and hostile clients
+        if: ${{ matrix.part != 'machines' }}
         env:
           SEED: ${{ github.run_number }}
           ARCH: ${{ matrix.arch }}
+          PART: ${{ matrix.part }}
         run: |
+          if [ "$ARCH $PART" = "arm64 packages" ]; then
+            exec bench/package/package.sh --once
+          fi
           scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
           bad=0
-          # Longer beside the machines, which take over two minutes and leave the
-          # storms fewer steps a second.
-          seconds=50; [ "$ARCH" != x86-64 ] || seconds=75
+          # Longer beside the packages, which leave the storms fewer steps a second.
+          seconds=50; [ "$PART" != packages ] || seconds=70
           for storm in number-storm request-storm; do
             python3 "bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
             declare "${storm%-storm}=$!"
           done
-          if [ "$ARCH" = x86-64 ]; then
-            nix build -L --keep-going --no-link .#legacyPackages.x86_64-linux.scoot-blood-vm .#legacyPackages.x86_64-linux.scootlock-vm || bad=1
+          if [ "$PART" = packages ]; then
+            bench/package/package.sh --once || bad=1
           fi
           wait "$number" || bad=1
           wait "$request" || bad=1
@@ -1427,13 +1552,20 @@ jobs:
           fi
           python3 bench/compositor/far-hostile.py "$scoot" || bad=1
           [ $bad = 0 ]
-          if [ "$ARCH" = x86-64 ]; then
-            nix build --out-link result-blood-vm .#legacyPackages.x86_64-linux.scoot-blood-vm
-            nix build --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
-          fi
+
+      # A whole login and how a session ends (nix/blood-vm-test.nix), and a lock
+      # under the session's own screen reader (nix/scootlock-vm-test.nix): a
+      # headless scoot, the real at-spi bus and registry, a libatspi listener
+      # and Orca, then a lock and an unlock through PAM. All three at once.
+      - name: A login and a lock on NixOS
+        if: ${{ matrix.part == 'machines' }}
+        run: |
+          nix build -L --keep-going --no-link --max-jobs 4 .#legacyPackages.x86_64-linux.scoot-blood-vm .#legacyPackages.x86_64-linux.scootlock-vm
+          nix build --out-link result-blood-vm .#legacyPackages.x86_64-linux.scoot-blood-vm
+          nix build --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
 
       - name: Keep the pictures of it
-        if: ${{ success() && matrix.arch == 'x86-64' }}
+        if: ${{ success() && matrix.part == 'machines' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: blood-vm-screenshots
@@ -1443,7 +1575,7 @@ jobs:
       # Orca's debug logs from the locks (the session's Orca, and the one
       # Super+Alt+S started from the lock screen), for a reviewer to read.
       - name: Keep Orca's log
-        if: ${{ success() && matrix.arch == 'x86-64' }}
+        if: ${{ success() && matrix.part == 'machines' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: scootlock-vm-orca-log
@@ -1459,15 +1591,18 @@ jobs:
   # one more format on each processor. When packaging/, their Nix files or their
   # scripts change, and by hand; else blood-nightly.yml sees it, on all
   # systems, and release.yml before it publishes any (dev/ci.md, "What is only
-  # seen at night").
+  # seen at night"). The upgrade and the systems are two jobs, each of which compiles
+  # half of the programs (.github/actions/programs).
   blood-distro:
-    name: blood deb, rpm, arch (${{ matrix.arch }})
+    name: blood deb, rpm, arch, ${{ matrix.part }} (${{ matrix.arch }})
     needs: changes
     # Fail open, as above.
     if: ${{ !cancelled() && needs.changes.outputs.blood-distro != 'false' }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [arm64, x86-64]
+        part: [upgrade, systems]
         include:
           - arch: arm64
             deb: arm64
@@ -1477,6 +1612,9 @@ jobs:
             systems: debian12 arch
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - uses: actions/checkout@v7
@@ -1497,18 +1635,36 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
+      - uses: ./.github/actions/programs
+        with:
+          me: blood deb, rpm, arch, ${{ matrix.part }} (${{ matrix.arch }})
+          peers: |
+            blood deb, rpm, arch, upgrade (${{ matrix.arch }})
+            blood deb, rpm, arch, systems (${{ matrix.arch }})
+          kind: portable
+          of: .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}
+          beside: |
+            .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}
+            .#legacyPackages.${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-linux.scoot-blood-distro.${{ matrix.deb }}.${{ matrix.part == 'upgrade' && 'tests.upgrade' || 'rust' }}
+
+      - name: Over the last Rust packages and back
+        if: ${{ matrix.part == 'upgrade' }}
+        env:
+          DEB: ${{ matrix.deb }}
+        run: nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
+
       - name: Build, install, use, remove
+        if: ${{ matrix.part == 'systems' }}
         env:
           DEB: ${{ matrix.deb }}
           SYSTEMS: ${{ matrix.systems }}
         run: |
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
-          nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
           read -ra systems <<<"$SYSTEMS"
           bench/package/distro.sh result-distro distro-out "${systems[@]}"
 
       - name: Keep what the systems said and showed
-        if: failure()
+        if: ${{ failure() && matrix.part == 'systems' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: blood-distro-${{ matrix.arch }}
@@ -1532,10 +1688,12 @@ jobs:
       - session-and-promo
       - docs-site
       - nix-check
+      - nix-show
       - scootgreet-nixos
       - lab
       - lab-gl
       - blood
+      - blood-tools
       - blood-packages
       - blood-distro
     runs-on: ubuntu-latest
@@ -1544,8 +1702,11 @@ jobs:
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          # Never skipped, but by a run that is cancelled just then.
+          RULES: ${{ needs.repo-rules.result }}
         run: |
           echo "results: $RESULTS"
+          [ "$RULES" = success ] || { echo "::error title=ci-ok::repo-rules ended $RULES"; exit 1; }
           for r in $RESULTS; do
             case "$r" in
               success|skipped) ;;

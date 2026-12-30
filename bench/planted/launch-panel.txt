@@ -406,3 +406,9 @@ l.width
     if f.width == p.size.width && f.height == p.size.height { return }
 ====
 >>>>
+
+<<<< scootlaunch/draw.blood  # a row that the mark leaves is taken for one with found letters
+mix(mix(mix(h, 9), (y + p.layout.row_h).to_u64())
+====
+mix(mix(h, (y + p.layout.row_h).to_u64())
+>>>>

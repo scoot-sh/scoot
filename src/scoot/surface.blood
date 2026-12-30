@@ -92,7 +92,7 @@ pub fn rect_of(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect.sized(x.to_i64(), 
 pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_surface.Request) {
     match r {
         .Destroy => {
-            if w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].shell != 0 && !w.is_x(c) { w.fail(c, id, scoot.wl_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
+            if w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].shell != 0 && !(w.clients[c].surfaces[s].role is .Lock) && !w.is_x(c) { w.fail(c, id, scoot.wl_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
             w.retire(c, id)
             drop_surface(mut w, c, s)
         }
@@ -209,11 +209,9 @@ priv fn viewport_fits(mut w: World, c: u32, s: u32, change: Change) -> bool {
     true
 }
 
-/// Makes a change what the surface shows.
-priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
-    if !viewport_fits(mut w, c, s, change) { w.part_with(c, change.brings(), change.release); return }
-    let before = w.size(c, s)
-    let old = w.clients[c].surfaces[s].buffer
+/// Takes from a change what holds for the surface whatever it shows; whether it takes
+/// the pointer elsewhere now.
+priv fn World.take_on(mut w: World, c: u32, s: u32, change: Change) -> bool {
     if change.scale is .Some(n) { w.clients[c].surfaces[s].scale = n }
     if change.transform is .Some(t) { w.clients[c].surfaces[s].transform = t }
     if change.opaque is .Some(r) { w.clients[c].surfaces[s].opaque = r }
@@ -225,6 +223,25 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     }
     if change.crop is .Some(k) { w.clients[c].surfaces[s].crop = k }
     if change.size is .Some(e) { w.clients[c].surfaces[s].size = e }
+    if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true }
+    reached
+}
+
+/// The same for a change whose picture nobody will see: its client says a scale or a size
+/// once, and counts on it. And it may wait for a frame, as it would had that been drawn sooner.
+fn World.keep_rest(mut w: World, c: u32, s: u32, mut change: Change) {
+    let _ = w.take_on(c, s, change)
+    if change.callbacks.is_empty() { return }
+    wait(mut w, c, s, change.callbacks)
+    change.callbacks.clear()
+}
+
+/// Makes a change what the surface shows.
+priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
+    if !viewport_fits(mut w, c, s, change) { w.part_with(c, change.brings(), change.release); return }
+    let before = w.size(c, s)
+    let old = w.clients[c].surfaces[s].buffer
+    let reached = w.take_on(c, s, change)
     if change.buffer is .Some(b) {
         let point = w.clients[c].surfaces[s].release
         w.clients[c].surfaces[s].buffer = b
@@ -233,7 +250,6 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     }
     let now = w.clients[c].surfaces[s].buffer
     if before != w.size(c, s) || (old == NONE) != (now == NONE) || reached { w.moved = true }
-    if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) { w.clients[c].surfaces[s].version = w.commits }
     w.clients[c].surfaces[s].damage.append(change.damage)
@@ -333,10 +349,9 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     // Its client knows that it is gone.
     if w.seat.keyboard == spot { w.leave_inputs(c, false) }
     if w.ime.popup == spot { w.ime.popup = Spot {} }
-    if w.pane_of(c, s) is .Some(i) {
-        w.clients[c].table.set_slot(w.panes[i].object, NONE)
-        let _ = w.panes.try_remove(i)
-    }
+    if w.pane_of(c, s) is .Some(i) { let _ = w.panes.try_remove(i) }
+    // Also those of a lock that was refused or is over: the next surface in this place is not theirs.
+    if gone.role is .Lock { for id in w.clients[c].table.used() { let o = w.clients[c].table.get(id); if o.kind is .ExtSessionLockSurfaceV1 && o.slot == s { w.clients[c].table.set_slot(id, NONE) } } }
     w.seat.forget(spot)
     w.unpen(spot)
     for i in 0..w.clients[c].pads.len() { if w.clients[c].pads[i].on == s { w.clients[c].pads[i].on = NONE } }

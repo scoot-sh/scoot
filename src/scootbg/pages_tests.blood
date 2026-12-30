@@ -191,9 +191,6 @@ priv fn number_in(said: str, name: str, next: str) -> Option<u64> {
 /// The most memory that this program had since it was last asked.
 priv fn most() -> u64 needs { std.sys.Host } fails { std.sys.IoError } { told_of("VmHWM:", "VmRSS:")? }
 
-/// How much of that is of files now, on a disk or in memory.
-priv fn of_files() -> u64 needs { std.sys.Host } fails { std.sys.IoError } { told_of("RssFile:", "RssShmem:")? + told_of("RssShmem:", "VmData:")? }
-
 /// Asks for the most from here on, and tells how much there is now.
 priv fn anew() -> u64 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     let file = std.os.into_raw(std.os.open("/proc/self/clear_refs", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?)
@@ -219,32 +216,77 @@ priv fn put_file(path: str, file: [u8]) needs { std.os.Libc } fails { std.os.Err
     std.os.close_quiet(std.os.from_raw(to))
 }
 
-/// By how much the most memory that this program has is more than before while it reads a picture, which is
-/// in `file`, or at `path` if that is not empty; and a sample of it.
-priv fn grown(file: [u8], path: str, max: Option<u32>) -> (u64, Vec<u8>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno, Undrawn, Refused } {
-    let before = anew()?
-    let sample = if path == "" { let (_, s) = read_through(file, rows.Pages {}, max)?; s } else { check_picture(std.bytes.of_str(path), max)?.sample }
-    (more_than(before)?, sample)
+/// A file whose picture's data ends after `n` bytes. The parts of a PNG and of a WebP say how long they are,
+/// and one that is not all there would not be read at all.
+priv fn cut(file: [u8], n: u64) -> Vec<u8> {
+    if file[..4].eq(b"\x89PNG") {
+        let at: u64 = 8
+        loop {
+            let long = std.bytes.load_u32_be(file, at).to_u64()
+            if at + 12 + long > n { break }
+            at += 12 + long
+        }
+        let out = file[..at].to_vec()
+        if at + 12 < n { part_of(mut out, file[at + 4..at + 8], file[at + 8..n - 4]) }
+        return out
+    }
+    if !file[..4].eq(b"RIFF") {
+        if file[0] != 0xff { return file[..n].to_vec() }
+        let out = file[..n].to_vec()
+        // One in passes would be drawn after them, and all given back. It is refused then if it lacks two of its colors.
+        if file[72] == 0xc2 {
+            out = file[..74].to_vec()
+            out.push_byte(17)
+            out.push_bytes(file[75..80])
+            out.push_bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+            out.push_bytes(file[84..n])
+        }
+        // Without its end it would not be read, either.
+        out.push_bytes(b"\xff\xd9")
+        return out
+    }
+    long_riff(long_chunk(file[12..16], file[20..n]))
 }
 
-/// Each of `kinds` is read as if nobody gave its file back, and as it is read.
+/// How much of a file is held once it was read as far as it goes, or up to one of its rows; and how much if
+/// nobody `gives` it back.
+priv fn held_after(path: str, max: Option<u32>, row: Option<u32>, gives: bool) -> u64 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, Undrawn } {
+    let map = map_picture(std.bytes.of_str(path))?
+    defer unmap(move map)
+    let (d, pages) = (map.view_of(), if gives { rows.Pages.of(map) } else { rows.Pages {} })
+    if row is .Some(y) {
+        let from = open_picture(d, label_of(d)?, BLACK, 1, pages)?
+        from.have(d, y, y) catch { _ => fail broken() }
+        return held_of(path)? ?? 0
+    }
+    // One that is cut is refused, or not, where it ends.
+    try { let _ = read_through(d, pages, max)? } catch { Undrawn { .. } => () }
+    held_of(path)? ?? 0
+}
+
+/// Each of `kinds` is cut in several places. What is held where reading ends is what was held there of the
+/// whole one, also amid what is read in one go. The kernel looks at each page for that, and estimates nothing.
 priv fn hold_a_part(dir: str, kinds: Vec<(str, Vec<u8>)>) needs { std.r#test.Asserts, std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno, Undrawn, Refused } {
     let path = "${dir}/picture"
     for (name, file) in kinds {
-        put_file(path, file)?
         // Without a sample no rows are made of a lossless WebP.
         let ways: Vec<Option<u32>> = if name == "a lossless WebP" { [.None, .Some(16)] } else { [.Some(16)] }
+        for eighths in [4u64, 7] {
+            // One whose word of how opaque it is ends too early is refused at once, so of that some rows are
+            // read. It gives back after each.
+            let (by_rows, n) = (name == "a WebP with alpha", file.len() * eighths / 8)
+            let row: Option<u32> = if by_rows { .Some(250 * eighths.to_u32()) } else { .None }
+            let least = if by_rows { 2048 * 250 * eighths } else { n }
+            put_file(path, if by_rows { file.clone() } else { cut(file, n) })?
+            for max in ways {
+                let (held, all) = (held_after(path, max, row, true)?, held_after(path, max, row, false)?)
+                if held > 3 << 19 || all < least * 7 / 8 { std.r#test.fail_msg("${name}, cut at ${n}: ${held} bytes are held, and ${all} if nothing is given back") }
+            }
+        }
+        put_file(path, file)?
         for max in ways {
-            let map = map_picture(std.bytes.of_str(path))?
-            defer unmap(move map)
-            let before = of_files()?
-            let (most, want) = grown(map.view_of(), "", max)?
-            let kept = of_files()?.saturating_sub(before)
-            // What it takes beside its file.
-            let own = most.saturating_sub(kept)
-            let (all, got) = grown([], path, max)?
-            if all > own + (2 << 20) || kept < 3 << 20 { std.r#test.fail_msg("${name} of ${file.len()} bytes: ${all} with its file, ${own} without, ${kept} of it if it is kept") }
-            assert got == want
+            let (_, want) = read_through(file, rows.Pages {}, max)?
+            assert check_picture(std.bytes.of_str(path), max)?.sample == want
         }
     }
 }
@@ -264,11 +306,32 @@ test "of a picture's file only a part is held at a time, whatever kind it is, an
             ("a WebP with alpha", with_opaque(2048, 2000)),
             ("a lossless WebP", noisy_exact(1000, 1500)),
         ])?
-        // A file that nobody gives back does count.
-        let map = map_picture(std.bytes.of_str("${dir}/picture"))?
-        defer unmap(move map)
-        let before = anew()?
-        assert std.hash.crc32(map.view_of()) != 0 && more_than(before)? > map.view_of().len() - (1 << 20)
+    }? }
+}
+
+// The look's own way in opens the file and closes it, so only the most that was held can be asked, which the
+// kernel estimates. The file is so large that a few megabytes of error do not matter.
+@target(os: "linux")
+test "a look's picture is checked while only a part of its file is held" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let path = "${dir}/picture"
+        let long: u64 = 28 << 20
+        // One is read by what follows its picture, the other by the picture itself.
+        for (name, file) in [("a PNG", with_more(long)), ("a JPEG", loose_jpeg(64, 8000, long / 8000, false))] {
+            put_file(path, file)?
+            let before = anew()?
+            let got = check_picture(std.bytes.of_str(path), .Some(16))?
+            let held = more_than(before)?
+            assert got.bytes > long - (1 << 20)
+            // The same if nobody gives it back.
+            let map = map_picture(std.bytes.of_str(path))?
+            defer unmap(move map)
+            let before = anew()?
+            let (_, want) = read_through(map.view_of(), rows.Pages {}, .Some(16))?
+            let all = more_than(before)?
+            assert got.sample == want
+            if held > 8 << 20 || all < long / 2 { std.r#test.fail_msg("${name}: ${held} bytes are held, and ${all} if nothing is given back") }
+        }
     }? }
 }
 

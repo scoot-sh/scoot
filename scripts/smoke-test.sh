@@ -1329,12 +1329,18 @@ EOF
     # The session's private look state: the one scoot-look-*/ dir in its
     # own runtime dir. --headless always keeps one; without it the CLI
     # would act on the developer's real look.
+    # It comes a moment after the control socket.
     local runtime state
     runtime="$dir/runtime"
-    state=$(echo "$runtime"/scoot-look-*/)
+    for _ in $(seq 1 100); do
+        state=$(echo "$runtime"/scoot-look-*/)
+        [ -d "$state" ] && break
+        sleep 0.1
+    done
     if [ ! -d "$state" ]; then
-        echo "BUG: no private look state in $runtime:"
+        echo "BUG: no private look state in $runtime after 10 s; compositor log:"
         ls -la "$runtime" || true
+        tail -20 "$log"
         return 1
     fi
 
