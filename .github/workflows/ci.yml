@@ -995,10 +995,11 @@ jobs:
 
       - name: The VMs
         # The two programs start to compile while Nix still works out the VMs, which takes half a minute. That
-        # one fails is told by the second build, which wants them too.
+        # one fails is told by the second build, which wants them too. More jobs than processors: most of the 250
+        # derivations are small files of a NixOS and wait more than they work.
         run: |
           nix build --no-link .#legacyPackages.x86_64-linux.scoot-alone.scootgreet .#legacyPackages.x86_64-linux.scoot-alone.scootlook 2> /dev/null &
-          nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
+          nix build -L --max-jobs 8 --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
 
       # The login screens the VMs shot (afterglow-login.png, linen-login.png).
       - name: Keep the screenshots

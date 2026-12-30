@@ -329,7 +329,7 @@ async function axePass(page, url) {
     for (const u of run.undecided) {
       if (done.has(u.target)) continue
       done.add(u.target)
-      run.measured.push({ ...(await measureContrast(page, u.target)), why: u.why })
+      run.measured.push({ ...(await confirmedContrast(page, u.target)), why: u.why })
     }
     return run
   }
@@ -356,7 +356,23 @@ async function axePass(page, url) {
     runs: runs.map((r) => ({ at: r.label, violations: r.violations, blocking: r.blocking.length, excluded: r.excluded, measured: r.measured.filter((m) => !m.unmeasured).length })),
     blocking,
     unmeasured,
+    // Low once and not again: told, so that one that comes often is seen.
+    unsteady: runs.flatMap((r) => r.measured.filter((m) => m.ok && m.readings).map((m) => ({ at: r.label, ...m }))),
     measured: REPORT ? runs.flatMap((r) => r.measured.map((m) => ({ at: r.label, ...m }))) : undefined,
+  }
+}
+
+/**
+ * One pixel decides, and the page may still paint: a low ratio has to be there each of three times, half a second
+ * apart. A color that is too weak is; `readings` keeps what was read when it was not.
+ */
+async function confirmedContrast(page, target) {
+  const readings = []
+  for (;;) {
+    const m = await measureContrast(page, target)
+    readings.push(m.ratio)
+    if (m.ok !== false || readings.length === 3) return readings.length > 1 ? { ...m, readings } : m
+    await page.waitForTimeout(500)
   }
 }
 
