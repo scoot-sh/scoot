@@ -25,8 +25,8 @@ struct Guest {
     entered: Option<Entered> = .None
     /// Whose answer greetd had when another was picked: a yes to it still counts.
     before: str = ""
-    /// Whose login was on its way when another was picked: it is made once more.
-    crossed: str = ""
+    /// They typed something for whoever is named, and no Enter ended it.
+    began: bool = false
     /// Whoever is named stood in the list, and typed no name.
     listed: bool = true
     /// What PAM had to say since the last Enter, and whether that was an error.
@@ -38,13 +38,12 @@ struct Guest {
 }
 
 /// They take `who` out of the list, or "" to type another name: a new login, whatever
-/// the last came to. greetd owes an answer to `asked`, "" for none, and had `user`.
-fn Guest.picks(mut p: Guest, who: str, asked: str, user: str) {
-    // A login behind a cancel that greetd owes an answer to is still made, and left.
-    if asked == "cancel_session" && p.crossed == "" { p.crossed = p.named.clone() }
-    p.before = if asked != "" { user.clone() } else { "" }
+/// the last came to. greetd still has to say whether `checked` gets in, "" for nobody.
+fn Guest.picks(mut p: Guest, who: str, checked: str) {
+    p.before = checked.clone()
     p.me = if who == "" { "pia" } else { who.clone() }
-    if who != "" { p.named = who.clone() }
+    p.named = who.clone()
+    p.began = false
     p.listed = who != ""
     p.entered = .None
     p.notes = []
@@ -87,6 +86,7 @@ fn Guest.looks(mut p: Guest, field: Field, there: str) -> str {
 /// wrong with `c`, or "". With no `title` the row of people names them, and leads to others.
 fn Guest.reads(p: Guest, c: scootui.draw.card.Card, q: u8, title: str) -> str {
     let n = p.text.len()
+    if told_to_start_over(c.row) { return if !p.began { "they are to start over, and typed nothing" } else if c.mask.chars > 0 || c.echo.len() > 0 { "they are to start over, and something is there" } else { "" } }
     if c.mask.chars != n { return "${c.mask.chars} letters are shown and ${n} are typed" }
     if c.echoes != (q == 'c') || q == 'c' && !c.echo.view_of().eq(std.bytes.of_str(p.text)) || q != 'c' && c.echo.len() > 0 { return "a code is not shown, or a secret is" }
     let asks = match q { 'c' => c.prompt == "One-time code", 'w' => c.prompt.starts_with("The word on the card"), _ => c.prompt == "" || c.prompt == "Password" }
@@ -99,6 +99,9 @@ fn Guest.reads(p: Guest, c: scootui.draw.card.Card, q: u8, title: str) -> str {
     let right = if words == "" { c.row is .Empty } else { c.row is .Line { kind: k, text } && k == kind && text == words }
     if right { "" } else { "the card should read: ${words}, and has ${if c.row is .Line { text, .. } { text.clone() } else { "nothing" }}" }
 }
+
+/// Whether the card says that the rest of what they type goes nowhere.
+fn told_to_start_over(row: scootui.draw.card.Row) -> bool { row is .Line { text, .. } && text.starts_with("Press Enter to start over.") }
 
 /// What the card must say while greetd is not there, or has owed an answer for `owed` ms.
 fn Guest.waits_at(p: Guest, c: scootui.draw.card.Card, owed: Option<u64>) -> str {
@@ -143,9 +146,14 @@ struct Keeper {
     script: str = ""
     at: u64 = 0
     right: bool = true
+    /// Somebody answered a question of this login.
+    answered: bool = false
     /// What it says to the last request, and whether that was said.
     reply: str = ""
 }
+
+/// Whose login it is that somebody answered for, "" for none.
+fn Keeper.checks(k: Keeper) -> str { if k.answered && k.stage != .Idle { k.user.clone() } else { "" } }
 
 /// The question that is out, 0 for none.
 fn Keeper.question(k: Keeper) -> u8 { if k.stage == .Asks && k.at < k.script.len() { std.bytes.of_str(k.script)[k.at] } else { 0 } }
@@ -172,17 +180,15 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
     if k.stage == .Started { return "${kind} after the session was started" }
     match kind {
         "cancel_session" => {
-            // The last cancel was answered, and no login came behind it.
-            p.crossed = ""
             k.stage = .Idle
             k.reply = DONE.clone()
         }
         "create_session" => {
             if k.stage != .Idle { return "a login is made while another is ${k.stage}" }
-            if user != p.named && user != p.crossed { return "${user} is signed in and ${p.named} was named" }
+            if user != p.named { return "${user} is signed in and ${p.named} was named" }
             k.user = user.clone()
             p.before = ""
-            p.crossed = ""
+            k.answered = false
             k.script = LOGINS[k.logins % 11].clone()
             k.logins += 1
             k.at = 0
@@ -202,13 +208,14 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
                 if (e.field == .Shown) != (q == 'c') { return "a secret was typed where it shows, or a code where it does not" }
                 let right = match q { 'p' => PASSWORD, 'w' => WORD, _ => CODE }
                 if said != right { k.right = false }
+                k.answered = true
             }
             k.at += 1
             k.goes_on()
         }
         "start_session" => {
             if k.stage != .Settled { return "a session is asked for while the login is ${k.stage}" }
-            if k.user != p.me && k.user != p.before && k.script != "" { return "${k.user} gets in on the word of ${p.me}" }
+            if k.user != p.before && (k.user != p.named || k.user != p.me && k.script != "") { return "${k.user} gets in on the word of ${p.me}, and ${p.named} is named" }
             if session != NOT_NAMED && !command.ends_with(" ${session}") { return "${command} is started and session ${session} was named" }
             k.stage = .Started
             k.reply = DONE.clone()
@@ -218,18 +225,18 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
     ""
 }
 
-test "the login that was on its way when another was picked is made, and one that was left before is not" {
+test "greetd's rules: a login that was left is not made, and only one that was answered for lets its owner in" {
     let (k, p) = (Keeper {}, Guest { me: "cleo", named: "cleo" })
-    // Cleo is left while greetd owes an answer: no login of hers comes behind it.
     assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
-    p.picks("", "cancel_session", "")
-    p.named = "pia"
-    // Pia's own begins with a cancel, and she picks cleo before that is answered.
-    assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
-    let left = p.crossed.clone()
-    p.picks("cleo", "cancel_session", "")
-    assert left == "" && k.asked("create_session", .None, "pia", "", mut p, NOT_NAMED) == ""
-    assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
-    // From here on it would be another's.
-    assert k.asked("create_session", .None, "pia", "", mut p, NOT_NAMED) == "pia is signed in and cleo was named"
+    p.picks("", k.checks())
+    assert k.asked("create_session", .None, "cleo", "", mut p, NOT_NAMED) == "cleo is signed in and  was named"
+    // A login that asks nothing, of somebody who was left.
+    let (k, p) = (Keeper { logins: 5 }, Guest { me: "cleo", named: "cleo" })
+    assert k.asked("create_session", .None, "cleo", "", mut p, NOT_NAMED) == ""
+    p.picks("ada", k.checks())
+    assert k.asked("start_session", .None, "", "", mut p, NOT_NAMED) == "cleo gets in on the word of ada, and ada is named"
+    let (k, p) = (Keeper {}, Guest { me: "cleo", named: "cleo", entered: .Some(Entered { field: .Hidden, text: PASSWORD.clone(), ahead: false }) })
+    assert k.asked("create_session", .None, "cleo", "", mut p, NOT_NAMED) == "" && k.asked("post_auth_message_response", .Some(PASSWORD.clone()), "", "", mut p, NOT_NAMED) == ""
+    p.picks("ada", k.checks())
+    assert k.asked("start_session", .None, "", "", mut p, NOT_NAMED) == ""
 }

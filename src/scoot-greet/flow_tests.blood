@@ -79,7 +79,7 @@ fn Desk.turn(mut d: Desk, t: Turn) {
 }
 
 fn Desk.types(mut d: Desk, text: str) {
-    if d.f.key(0, false, text, d.now) { d.f.edited(d.now) }
+    if d.f.key(0, false, text) { d.f.edited(d.now) }
     d.goes()
 }
 
@@ -332,7 +332,7 @@ test "after Other… nobody is named, and what is typed is not sent for whoever 
         d.turn(.Passes)
         assert d.g.asked == .Some(Request.Create) && d.f.who() == "ann" && d.f.under_way() == "ann"
         if picks { d.f.choose("bob", d.now); assert d.f.who() == "bob"; d.f.back(true, d.now) } else { d.f.choose("", d.now) }
-        assert d.f.who() == "" && d.f.chosen() == "" && d.f.under_way() == "ann"
+        assert d.f.who() == "" && d.f.chosen() == "" && d.f.under_way() == ""
         // A name that is typed too early.
         d.types("eve")
         assert d.f.field() == .Name && d.f.typed_name() == "eve" && d.f.who() == ""
@@ -356,10 +356,8 @@ test "what is typed for someone picked is not sent for whoever was named before"
     d.types("pw")
     d.enters()
     d.turn(.Passes)
-    assert d.g.asked == .Some(Request.Create) && d.g.who == "ann" && d.f.chosen() == "bob"
-    d.turn(.Asks)
-    assert !d.g.answer && d.g.asked == .Some(Request.Cancel)
-    d.turn(.Passes)
+    // Hers is not made any more.
+    assert d.g.asked == .Some(Request.Cancel) && d.g.who == "" && d.f.chosen() == "bob"
     d.turn(.Passes)
     assert d.g.asked == .Some(Request.Create) && d.g.who == "bob"
     assert d.f.title() == "bob" && d.f.mask().chars == 2
@@ -379,11 +377,11 @@ test "PAM's words are put together, and a finger closes the field" {
     assert row(d) == "Info: Place your finger on the reader. Or wait to type your password." && d.f.state() == .Disabled && d.f.hidden.is_empty() && !d.f.is_open()
     d.f.back(false, d.now)
     assert row(d) == "Info: Place your finger on the reader. Going back once this check is done."
-    // The name is there again and can be entered: that is a new login.
+    // The name is there again and can be entered: that is a new login. The sensor ends.
     d.f.enter(d.now)
-    d.g.asked = .None
+    d.f.todo.clear()
     d.f.reply(.Tell { error: true, text: "Try again!" }, d.now)
-    assert row(d) == "Error: Place your finger on the reader Try again! Going back once this check is done."
+    assert d.f.todo == [Todo.Send(.Cancel)] && row(d) == "Info: Place your finger on the reader. Going back once this check is done."
     let e = Desk.new()
     e.reaches()
     e.types("ann")
@@ -408,10 +406,12 @@ test "a greetd that goes away is waited for, and one that keeps going away is no
     d.enters()
     for i in 0u64..3 {
         d.turn(.Lost)
-        assert d.f.names_someone() == (i < 2)
         d.reaches()
+        assert d.f.title() == "ann" && d.g.asked is .None == (i == 2)
     }
-    assert row(d) == "Warning: The login service stopped while signing in. Type your username again." && d.f.name.is_empty()
+    assert row(d) == "Warning: The login service stopped while signing in. Try again, or Ctrl+Alt+F2 for a text login." && d.f.field() == .Hidden && d.f.is_open()
+    // Enter tries again, and so does somebody else.
+    d.f.back(true, d.now)
     // The one at the start counts too.
     for _ in 0..2 {
         assert d.f.ending() is .None
@@ -460,7 +460,9 @@ test "half an answer is forgotten, a name is not" {
     // And when the machine slept, though no time seems to have passed.
     d.types("pw")
     d.f.slept()
-    assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.is_open()
+    assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.is_open() && row(d) == "Info: Press Enter to start over."
+    d.enters()
+    assert !d.g.answer && row(d) == ""
     d.types("pw")
     assert !d.f.hidden.is_empty()
 }
@@ -496,8 +498,8 @@ test "losses count in a row, for one name, and a pause before a name is no silen
     d.turn(.Refuses)
     d.turn(.Passes)
     d.turn(.Lost)
-    assert d.f.names_someone()
     d.reaches()
+    assert !row(d).contains("stopped while signing in")
     d.turn(.Lost)
     // Another name begins at none.
     d.f.back(false, d.now)
@@ -506,7 +508,10 @@ test "losses count in a row, for one name, and a pause before a name is no silen
     d.types("bob")
     d.enters()
     d.turn(.Lost)
-    assert d.f.title() == "bob"
+    // Past the wait after the refusal.
+    d.now += 2_000
+    d.reaches()
+    assert d.f.title() == "bob" && d.g.asked is .Some(_)
 }
 
 test "a connection that breaks while a login is given up is no loss of whoever is named next" {
@@ -517,14 +522,15 @@ test "a connection that breaks while a login is given up is no loss of whoever i
         d.goes()
         d.turn(.Lost)
         for _ in 0..2 {
-            assert d.f.title() == "bob"
             d.reaches()
+            assert d.f.title() == "bob" && d.g.asked is .Some(_)
             d.turn(.Lost)
         }
-        assert d.f.title() == "bob"
         d.reaches()
+        assert d.g.asked is .Some(_)
         d.turn(.Lost)
-        assert !d.f.names_someone() && d.broken == ""
+        d.reaches()
+        assert d.f.title() == "bob" && d.g.asked is .None && d.broken == ""
     }
 }
 
@@ -562,6 +568,47 @@ test "who asks to go back while greetd is thinking keeps the name that was typed
         d.turn(.Passes)
         assert d.f.field() == .Name && d.f.typed_name() == (if picks { "" } else { "ann" })
     }
+}
+
+test "what greetd still says of whoever was left is nothing to whoever is named next" {
+    // Ann's password is being checked, and Bob's is typed.
+    let d = Desk.new()
+    d.asked_for("ann")
+    d.types("no")
+    d.enters()
+    d.f.choose("bob", d.now)
+    d.types("pw")
+    d.f.reply(.Tell { error: false, text: "Place your finger on the reader" }, d.now)
+    assert d.f.mask().chars == 2 && d.f.is_open() && row(d) == "Info: Place your finger on the reader. Going back once this check is done."
+    d.f.todo.clear()
+    d.f.reply(.Broken("no"), d.now)
+    d.g.answer = false
+    d.goes()
+    // Her login fails: his begins all the same.
+    d.turn(.Passes)
+    d.turn(.Passes)
+    assert d.g.asked == .Some(Request.Create) && d.g.who == "bob" && row(d) == "" && d.f.mask().chars == 2
+    // What was said of her is gone at once.
+    let d = Desk.new()
+    d.asked_for("ann")
+    d.types("no")
+    d.enters()
+    d.turn(.Refuses)
+    d.turn(.Passes)
+    d.waits(1_500)
+    assert row(d).contains("Wrong username or password") && d.g.asked == .Some(Request.Cancel)
+    d.f.choose("bob", d.now)
+    assert row(d) == "Info: Going back once this check is done." && d.f.state() == .Checking
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    d.turn(.Passes)
+    d.f.reply(.Tell { error: false, text: "Ann has mail" }, d.now)
+    d.f.todo.clear()
+    d.f.reply(.Ask { echo: false, text: "Password: " }, d.now)
+    d.f.choose("bob", d.now)
+    assert row(d) == ""
 }
 
 test "PAM's words stand together as far as two lines hold them" {

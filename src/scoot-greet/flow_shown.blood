@@ -25,7 +25,7 @@ pub fn Flow.chosen(f: Flow) -> str { if f.whose is .Some(w) && w.listed { f.who(
 pub fn Flow.who(f: Flow) -> str { if f.whose is .Some(_) { bare(f.typed_name()) } else { "" } }
 
 /// Whose login greetd has, so that a yes to it lets them in whoever is named now; else "".
-pub fn Flow.under_way(f: Flow) -> str { if f.stage is .Waiting | .Done(.Accepted) { f.talk.user.clone() } else { "" } }
+pub fn Flow.under_way(f: Flow) -> str { if f.stage is .Done(.Accepted) || f.stage is .Waiting { answered, .. } && (answered || !f.left) { f.talk.user.clone() } else { "" } }
 
 pub fn Flow.names_someone(f: Flow) -> bool { f.whose is .Some(_) }
 
@@ -40,7 +40,10 @@ pub fn Flow.field(f: Flow) -> Field {
     }
 }
 
-/// Whether keys go into the field.
+/// Whether a key that comes now may be of a secret, whatever the field shows by now.
+pub fn Flow.is_secret(f: Flow) -> bool { f.field() == .Hidden || f.cut }
+
+/// Whether keys go into the field, but for the rest of what was cut short.
 pub fn Flow.is_open(f: Flow) -> bool {
     match f.stage {
         .Idle | .Leaving | .Prompt => true
@@ -67,7 +70,7 @@ pub fn Flow.tab_enters(f: Flow) -> bool { f.is_open() && f.field() == .Name && !
 pub fn Flow.tab_leaves(f: Flow) -> bool { f.whose is .Some(_) && f.takes_choice() }
 
 /// Whether the card waits for someone to type and has nothing to say.
-pub fn Flow.at_rest(f: Flow) -> bool { f.said == .Nothing && (f.stage is .Idle | .Prompt || f.stage == .Leaving && f.whose is .None) }
+pub fn Flow.at_rest(f: Flow) -> bool { f.said == .Nothing && !f.cut && (f.stage is .Idle | .Prompt || f.stage == .Leaving && f.whose is .None) }
 
 pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Idle | .Prompt | .Refused && f.whose is .Some(_) }
 
@@ -102,6 +105,10 @@ pub fn Flow.state(f: Flow) -> scootui.draw.card.State {
 /// What stands under the field, if the card itself has something to say.
 pub fn Flow.row(f: Flow, now: u64) -> scootui.draw.card.Row {
     if f.is_quiet(now) { return .Line { kind: .Warning, text: UNANSWERED.clone() } }
+    if f.cut && f.is_open() {
+        let (kind, more): (scootui.draw.card.Kind, str) = match f.said { .Notes { error, text } => (if error { .Error } else { .Info }, " ${text}"), .Over { kind, text, .. } => (kind, " ${text}"), .Nothing | .Closed(_) => (.Info, "") }
+        return .Line { kind, text: "${START_OVER}${more}" }
+    }
     let live = match f.said { .Notes | .Closed(_) => true, .Nothing | .Over => false }
     match f.stage {
         .Refused { until, long, .. } => if long { return .Lockout { left_ms: (until.saturating_sub(now) + 999) / 1000 * 1000, pam: .None } }

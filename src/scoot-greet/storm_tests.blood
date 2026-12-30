@@ -268,9 +268,10 @@ priv fn Rig.part(mut r: Rig) needs { std.os.Libc } {
     r.came.clear()
     r.asked = ""
     r.rest_of.clear()
+    // A login goes with its connection.
+    if r.keeper.stage != .Started { r.keeper.stage = .Idle }
     r.person.loose = true
     r.person.entered = .None
-    r.person.crossed = ""
     r.person.notes = []
     r.person.bad = false
     r.person.fresh = false
@@ -479,10 +480,22 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     if r.g.flow.names_someone() && r.g.flow.chosen() != r.person.me && r.g.flow.talk.user != r.person.me {
         r.person.loose = true
         r.person.entered = .None
+        r.person.began = false
+        // From the row of people it leads to that row, and they stay named.
+        if !r.g.lists_people() || r.g.flow.chosen() == "" { r.person.named = "" }
         r.c.key(1)
         return "that is someone else: escape"
     }
     if !r.g.flow.is_open() { return "they wait" }
+    if told_to_start_over(r.g.flow.row(ms())) {
+        if !r.person.began { r.wrong = "they are to start over, and typed nothing" }
+        r.person.loose = true
+        r.person.entered = .None
+        r.person.began = false
+        r.person.text = ""
+        r.c.key(28)
+        return "they start over"
+    }
     let field = r.g.flow.field()
     // The pretended keyboard has not all of the letters of the others' names.
     if field == .Name { r.person.me = "pia" }
@@ -499,9 +512,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
         r.c.key(28)
         if field == .Name {
             r.typed = want.clone()
-            // As with a pick: a login behind a cancel that greetd owes an answer to is still made.
-            if r.asked == "cancel_session" && r.person.crossed == "" { r.person.crossed = r.person.named.clone() }
-            r.person.before = if r.asked != "" { r.keeper.user.clone() } else { "" }
+            r.person.before = if r.asked != "" { r.keeper.checks() } else { "" }
             r.person.named = want
             r.person.listed = false
             r.person.refusals = 0
@@ -519,6 +530,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
             r.person.entered = .Some(Entered { field, text: r.person.text.clone(), ahead: r.asked != "" || !(q == 'p' || q == 'w' || q == 'c') })
         }
         r.person.loose = true
+        r.person.began = false
         return "enter in ${field}"
     }
     if r.person.entered is .Some(e) && e.ahead { r.person.entered = .None }
@@ -534,6 +546,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     }
     let more = if slips { "e" } else { want[r.person.text.len()..std.num.min(r.person.text.len() + 1 + t.pick(4), want.len())].clone() }
     for c in std.bytes.of_str(more) { r.c.key(key_for(c)) }
+    if field != .Name { r.person.began = true }
     r.person.text.push(more)
     "they type ${more} in ${field}"
 }
@@ -661,7 +674,7 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
     let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
     if who == r.g.flow.chosen() && (who != "" || !r.g.flow.names_someone()) { return "they stay with ${who}" }
     r.typed = ""
-    r.person.picks(who, r.asked, r.keeper.user)
+    r.person.picks(who, if r.asked != "" { r.keeper.checks() } else { "" })
     "they are ${who}"
 }
 
