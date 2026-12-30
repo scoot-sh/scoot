@@ -25,7 +25,7 @@
   # Picks the tests that an edit can reach, for `nix develop` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/031963bff286741d717215f1dba83b43e739757d";
+    url = "github:steveyackey/bloodtest/00f4974445c675d04618a1efd4917a94171fc641";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 

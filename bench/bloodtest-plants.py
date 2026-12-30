@@ -41,6 +41,11 @@ def folders():
     return at
 
 
+def tested():
+    """The packages that have tests. Some, such as scootpam, are tested by another's alone."""
+    return {short(d) for d in every() if any(re.search('^(@.* )?test "', open(f).read(), re.M) for f in glob.glob(d + "/**/*.blood", recursive=True))}
+
+
 def reaching(tested):
     """Who has tests that use a package. What a package needs for its tests alone is not needed by those who use it."""
     needs = {False: {}, True: {}}
@@ -92,7 +97,7 @@ def main():
     a = argparse.ArgumentParser(usage=__doc__); a.add_argument("lists", nargs="*"); a.add_argument("--said", action="append", default=[]); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl"))
     a.add_argument("--jobs", type=int, default=4); a.add_argument("--some", type=int, default=0); a.add_argument("--seed", type=int, default=1); a.add_argument("--part", default="1/1"); a.add_argument("--picks", default=os.devnull); a.add_argument("--blind", action="store_true"); a = a.parse_args()
     files = [f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
-    found = [p for f in files for p in plants.read(f) if not plants.misfit(p)]; by = known(found, a); at = folders(); users = reaching(set().union(*plants.packages().values()))
+    found = [p for f in files for p in plants.read(f) if not plants.misfit(p)]; by = known(found, a); at = folders(); tests = tested(); users = reaching(tests)
     k, n = map(int, a.part.split("/")); asked = found[k - 1::n] if 1 <= k <= n else []
     if not asked: sys.exit(f"--part {a.part} of {len(found)} bugs that fit: nothing was tried")
     print(f"{len(found)} bugs, of {len(by)} the test that catches them is known", flush=True)
@@ -113,7 +118,7 @@ def main():
                 finally: open(file, "w").write(was)
             finally: copies.put(c)
             test = by.get((p.list, p.line), ""); own = p.path.split("/")[0]; names = {n for n, _ in got}
-            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [own, *users(own)]; lost = [w for w in whose if w not in names]
+            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [w for w in (own, *users(own)) if w in tests]; lost = [w for w in whose if w not in names]
             with lock:
                 share.append(len(names)); picks.write(f"{p.list}:{p.line}\t{p.path}\t{' '.join(sorted(names))}\n")
                 if test: told.append(p)

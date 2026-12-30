@@ -45,7 +45,7 @@ caused it.
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
-| `bench/bloodtest-plants.py` | bloodtest (`dev/ci.md`) would have run the test that notices each bug of `bench/planted/`; nothing is run. 2026-12-29, 0fb19ca0c, bloodtest 0.4.0: 3650 bugs, none passed over; for 3469 the test is known, from a night's logs |
+| `bench/bloodtest-plants.py` | bloodtest (`dev/ci.md`) would have run the test that notices each bug of `bench/planted/`; nothing is run. 2026-12-30, 69eebf6d4, bloodtest 00f4974 (after 0.5.4): 3760 bugs, none passed over; for 3643 the test is known, from a night's logs |
 | `bench/mac-symbols.py` | scoot compiles for macOS, and asks it for nothing that is not there: `PACKAGE.md`, "On a Mac" |
 | `bench/plants-parts-test.py` | Every planted bug is in exactly one part of the night, and by what a bug of its package takes no part is too long |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, the same with good hints, wrong ones and none, and leaves no test program running |
