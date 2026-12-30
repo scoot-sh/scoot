@@ -79,7 +79,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -89,6 +89,7 @@ DIED = "died"  # the check gave no verdict; the gate still exits 1
 ZERO_SHA = "0" * 40
 RUNNING = set()  # the checks' processes, each leading a process group
 STOPPING = False  # a plain flag: a signal inside Event.set() would deadlock in stop()
+HEARD = []  # signals that came while checks run
 
 HOOK = """#!/bin/sh
 # Installed by scripts/pre-push --install-hook; delete this file to remove it.
@@ -166,6 +167,18 @@ def stop(signum, _frame):
     for proc in list(RUNNING):
         end(proc, signal.SIGKILL)
     sys.exit(128 + signum)
+
+
+def note(signum, _frame):
+    """The signal, for main() to act on. While checks run nothing may leave
+    this thread from a handler: it may hold a lock that their threads wait for."""
+    HEARD.append(signum)
+
+
+def on_signals(handler):
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        if signal.getsignal(signum) != signal.SIG_IGN:  # nohup, a background job
+            signal.signal(signum, handler)
 
 
 def missing(*tools):
@@ -357,9 +370,7 @@ def main(argv=None):
 
     if args.install_hook:
         return install_hook(root)
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        if signal.getsignal(signum) != signal.SIG_IGN:  # nohup, a background job
-            signal.signal(signum, stop)
+    on_signals(stop)
     if args.hook:
         branches = pushed_branches("" if sys.stdin.isatty() else sys.stdin.read())
         if branches == []:
@@ -389,9 +400,18 @@ def main(argv=None):
                           lambda: (WARN, "\n".join(["not checked:", *(why for _, why in refused)]))))
 
     started = time.monotonic()
+    on_signals(note)
     with ThreadPoolExecutor(max_workers=len(steps)) as pool:
         futures = [(step, pool.submit(timed, step)) for step in steps]
+        # Awake now and then: a signal does not wake this thread, which alone runs
+        # the handlers, when it comes as it falls asleep, or to another thread.
+        while wait([future for _, future in futures], timeout=0.2).not_done:
+            if HEARD:
+                stop(HEARD[0], None)
         results = [(step, *future.result()) for step, future in futures]
+    on_signals(stop)
+    if HEARD:
+        stop(HEARD[0], None)
 
     worst = PASS
     for step, (status, output), seconds in results:
