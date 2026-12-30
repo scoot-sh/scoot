@@ -96,6 +96,23 @@ p.heard = .Empty }
 ====
 >>>>
 
+<<<< scoot/pace.blood  # blank-host-untold: an empty frame that nobody is told of counts as one they heard of
+        // What was held is what they hear of now, so the host's next is told at once.
+        p.heard = if p.heard is .Held { .Shown } else { .Empty }
+        p.blanks = 0
+    }
+====
+        p.blanks = 0
+    }
+    p.heard = if p.heard is .Held { .Shown } else { .Empty }
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-unheard: a picture that nobody was told of counts as one they heard of
+    if told { p.heard = .Shown }
+====
+    if !waits { p.heard = .Shown }
+>>>>
+
 <<<< scoot/pace.blood  # blank-host-shown: an empty frame of long ago still counts
     p.heard = .Shown
     true

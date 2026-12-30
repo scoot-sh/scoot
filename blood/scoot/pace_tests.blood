@@ -105,6 +105,15 @@ test "clients hear of a frame once for each time, whether a host says at once th
     // Nor after one that came when the empty frame's time was over.
     let late = Pace.new()
     assert late.blank(100, 1_000) && !late.sent(200, true) && late.passed_on(1_100) && !late.sent(1_200, true) && late.passed_on(1_300)
+    // An empty frame that nobody is told of changes nothing: one that is held stays so,
+    let more = Pace.new()
+    assert more.blank(100, 1_000) && !more.sent(200, true) && !more.passed_on(300) && !more.blank(400, 1_400)
+    assert !more.sent(500, true) && !more.passed_on(600) && more.blank(1_000, 2_000)
+    // and after one that was shown the next is told at once.
+    assert !more.sent(1_100, true) && more.passed_on(1_200) && !more.blank(1_300, 2_300) && !more.sent(1_400, true) && more.passed_on(1_500)
+    // Nor does one that no display has, when nobody is told of it.
+    let quiet = Pace.new()
+    assert quiet.blank(100, 1_000) && !quiet.sent(200, false) && !quiet.sent(300, true) && !quiet.passed_on(400)
     // What was not sent is not shown.
     assert !p.passed_on(2_300) && !p.shown(2_300)
 }
