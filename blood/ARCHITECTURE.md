@@ -67,7 +67,9 @@ what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a f
    in line (`sync`) and everybody else goes on.
 3. `World.settle` lets `scoot-core` lay out the windows if one came, went or changed, and tells each its size.
 4. When `pace` says that a screen's turn has come, `motion` moves what slides, `scene` makes the list of pieces in
-   that output's pixels, and `plan` says where it differs from the last frame.
+   that output's pixels, and `plan` says where it differs from the last frame. A frame that shows nothing new does not
+   start the wait for the next, up to a few between two beats (`Pace.blank`): a new panel asks for its size with an empty
+   commit, and its picture comes a moment later.
 5. `paint` (CPU) or `glass` (GPU) draws only that. Both work from the same plan.
 6. Where it goes: nowhere (headless), into the host's buffers (`nested`), or to a screen. There `feed` and `route` choose
    between a client's own buffer, one that the GPU drew, and memory; a refusal takes the next way, and `monitor` keeps

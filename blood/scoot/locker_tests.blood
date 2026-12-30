@@ -122,7 +122,7 @@ test "the last light goes out once the session is locked, or its locker is gone"
 }
 
 /// The answer of the lock surface 17 of surface 16: the window's buffer, as large as the screen.
-priv fn pane_filled(serial: u32) -> Vec<u8> {
+fn pane_filled(serial: u32) -> Vec<u8> {
     let o = scoot.wire.Out {}
     scoot.ask.wl_registry_bind(mut o, 2, 10, b"wp_viewporter", 1, 18)
     scoot.ask.wp_viewporter_get_viewport(mut o, 18, 19, 16)
@@ -134,7 +134,7 @@ priv fn pane_filled(serial: u32) -> Vec<u8> {
 }
 
 /// Says it a second after the last frame and 10 ms after a beat; in how many beats the next frame is due.
-priv fn Room.beats_after(mut r: Room, bytes: Vec<u8>) -> u64 needs { Machine, std.Unsafe, std.sys.Clock.TestControl } {
+fn Room.beats_after(mut r: Room, bytes: Vec<u8>) -> u64 needs { Machine, std.Unsafe, std.sys.Clock.TestControl } {
     later(1_000_000_000)
     let now = std.sys.Clock.now()
     later(scoot.pace.next_beat(now) + 10_000_000 - now)
@@ -207,7 +207,7 @@ test "behind a lock no program hears of its shortcut, and the key is the locker'
 
 /// What a client says that takes pictures of the output, with the pointer or
 /// without: a session, 17, and a buffer, 19; and where its file goes along.
-priv fn films(options: u32) -> (Vec<u8>, u64) {
+fn films(options: u32) -> (Vec<u8>, u64) {
     let o = scoot.wire.Out {}
     scoot.ask.wl_registry_bind(mut o, 2, 15, b"wl_output", 4, 13)
     scoot.ask.wl_registry_bind(mut o, 2, 24, b"ext_output_image_capture_source_manager_v1", 1, 14)
@@ -220,7 +220,7 @@ priv fn films(options: u32) -> (Vec<u8>, u64) {
     (o.bytes, at)
 }
 
-priv fn film(mut o: scoot.wire.Out, id: u32) {
+fn film(mut o: scoot.wire.Out, id: u32) {
     scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o, 17, id)
     scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut o, id, 19)
     scoot.ask.ext_image_copy_capture_frame_v1_capture(mut o, id)

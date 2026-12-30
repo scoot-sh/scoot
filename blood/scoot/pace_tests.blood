@@ -48,3 +48,63 @@ test "the first frame after a rest is followed by one a whole interval later, or
     slow.keep_time(from + 9_000_000, from + 60_000_000, false)
     assert slow.due() == from + 66_666_666
 }
+
+test "a frame that showed nothing keeps no other waiting, up to a few of them, and is told of once" {
+    let p = Pace.new()
+    let next = 1_000 + FRAME_NS
+    assert p.blank(1_000, next) && p.due() == 0
+    // Who only waits to hear of a frame does so until then.
+    assert p.due(true) == next && !p.turn(next - 1, true) && p.turn(next, true)
+    for i in 1u32..FREE { assert !p.blank(1_000 + i.to_u64(), next + i.to_u64()) && p.turn(1_100) }
+    assert !p.blank(2_000, next + 2_000) && p.due() == next && !p.turn(next - 1)
+    // From the next beat on it is all as before.
+    assert p.turn(next) && p.blank(next, next + FRAME_NS) && p.turn(next + 1)
+    // One that showed something is followed by the beat.
+    // They just heard of one, so they hear of it then.
+    assert !p.sent(next + 1, false) && p.due() == next + 1 + FRAME_NS && p.due(true) == p.due()
+    // A display that has shown it lets everybody go on, and those before it no longer count.
+    let q = Pace.new()
+    for i in 1u64..FREE.to_u64() + 1 { let _ = q.blank(i, FRAME_NS) }
+    assert !q.sent(100, true) && q.shown(200) && q.due() <= 100
+    // Whoever has nothing new to show hears of the next at the next refresh.
+    assert q.due(true) == 200 && !q.blank(101, 101 + FRAME_NS) && q.turn(102) && q.blank(200, 200 + FRAME_NS)
+}
+
+test "a frame that showed nothing leaves the beat of the others alone" {
+    let from: u64 = 2_000_000_000
+    let p = Pace.new()
+    p.keep_time(from, from + 100_000, false)
+    let next = p.due()
+    let _ = p.blank(next, p.beat_after(next, next + 100_000))
+    p.keep_time(next, next + 200_000, false)
+    assert p.due() == from + 2 * 1_000_000_000 / 60
+}
+
+test "clients hear of a frame once for each time, whether a host says at once that it shows it or only at its refresh" {
+    let p = Pace.new()
+    assert p.blank(100, 1_000)
+    // The host is quick: they only just heard of the one before. The next may be drawn all the same.
+    assert !p.sent(200, true) && !p.passed_on(300) && p.due() <= 300 && p.due(true) == 1_000
+    assert !p.sent(400, true) && !p.passed_on(500) && p.due(true) == 1_000
+    assert p.blank(1_000, 2_000)
+    assert !p.sent(1_100, true) && p.passed_on(2_000) && p.due(true) == 2_000 + FRAME_NS
+    // After one that showed something nobody waits, however fast the host is.
+    assert !p.sent(2_100, true) && p.passed_on(2_200)
+    // One that was held is told by the next empty frame, or by one that no display has; the host's
+    // next is not held then.
+    for empty in [true, false] {
+        let q = Pace.new()
+        assert q.blank(100, 1_000) && !q.sent(200, true) && !q.passed_on(300)
+        assert if empty { q.blank(1_000, 2_000) } else { q.sent(1_000, false) }
+        if !empty { assert q.blank(1_001, 2_000) && !q.sent(1_002, true) && !q.passed_on(1_003) && q.blank(2_000, 3_000) }
+        assert !q.sent(2_001, true) && q.passed_on(2_002) && !q.sent(2_003, true) && q.passed_on(2_004)
+        // An empty one after that counts again.
+        let next = q.due(true)
+        assert q.blank(next, next + 1_000) && !q.sent(next + 1, true) && !q.passed_on(next + 2)
+    }
+    // Nor after one that came when the empty frame's time was over.
+    let late = Pace.new()
+    assert late.blank(100, 1_000) && !late.sent(200, true) && late.passed_on(1_100) && !late.sent(1_200, true) && late.passed_on(1_300)
+    // What was not sent is not shown.
+    assert !p.passed_on(2_300) && !p.shown(2_300)
+}

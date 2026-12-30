@@ -1,0 +1,224 @@
+# Frames that show nothing new.
+
+<<<< scoot/pace.blood  # blank-waits: the next picture waits for a frame nobody saw
+    if p.blanks > FREE { p.next = p.hush }
+====
+    p.next = p.hush
+>>>>
+
+<<<< scoot/pace.blood  # blank-flood: who commits nothing without end keeps the server busy
+    if p.blanks > FREE { p.next = p.hush }
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-few: fewer are free
+if p.blanks > FREE {
+====
+if p.blanks >= FREE {
+>>>>
+
+<<<< scoot/pace.blood  # blank-told: everyone hears of each
+    first
+}
+====
+    true
+}
+>>>>
+
+<<<< scoot/pace.blood  # blank-silent: nobody hears of any
+    first
+}
+====
+    false
+}
+>>>>
+
+<<<< scoot/pace.blood  # blank-hush: who waits to hear wakes the server at once
+else if calls { std.num.max(p.next, p.hush) }
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-count: the free ones are never free again
+        p.blanks = 0
+    }
+====
+    }
+>>>>
+
+<<<< scoot/pace.blood  # blank-both: a picture right after an empty frame is told at once as well
+    let told = !waits && now >= p.hush
+====
+    let told = !waits
+>>>>
+
+<<<< scoot/pace.blood  # blank-after: an empty frame right after a refresh is told at once as well
+    p.hush = refresh
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-host: a host that answers at once is passed on at once
+    let early = !(p.heard is .Shown) && now < hush
+====
+    let early = false
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-fast: nobody hears of a fast host's frames
+    let early = !(p.heard is .Shown) && now < hush
+====
+    let early = now < hush
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-late: they wait a whole time more
+    if early { p.hush = hush; p.heard = .Held }
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-again: after one empty frame a fast host is held to sixty for good
+        p.heard = if p.heard is .Held { .Shown } else { .Empty }
+====
+        p.heard = .Empty
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-forgets: nobody remembers that a frame of the host's was held
+p.heard = .Held }
+====
+p.heard = .Empty }
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-second: while one is held the next is told at once
+    let early = !(p.heard is .Shown) && now < hush
+====
+    let early = p.heard is .Empty && now < hush
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-told: one that was held and is told by another frame still counts as held
+    if told { p.heard = .Shown }
+====
+>>>>
+
+<<<< scoot/pace.blood  # blank-host-shown: an empty frame of long ago still counts
+    p.heard = .Shown
+    true
+====
+    true
+>>>>
+
+<<<< scoot/server.blood  # blank-seen: a picture counts as nothing
+ && s.world.versions() == had {
+====
+ {
+>>>>
+
+<<<< scoot/server.blood  # blank-animation: an animation runs as fast as it can
+let plain = !s.world.any_due() && !s.world.animates()
+====
+let plain = !s.world.any_due()
+>>>>
+
+<<<< scoot/server.blood  # blank-film: pictures are taken as fast as they are asked for
+let plain = !s.world.any_due() && !s.world.animates()
+====
+let plain = !s.world.animates()
+>>>>
+
+<<<< scoot/server.blood  # blank-hurries: a picture counts as somebody who waits to hear
+    if !s.wants() || !s.pace.turn(now, !s.hurries()) { return }
+====
+    if !s.wants() || !s.pace.turn(now, true) { return }
+>>>>
+
+<<<< scoot/server.blood  # blank-wake: the server wakes for a turn it does not take
+.Some(s.pace.due(!s.hurries()))
+====
+.Some(s.pace.due())
+>>>>
+
+<<<< scoot/outputs.blood  # blank-versions: only the first screen counts
+all.wrapping_add(o.version)
+====
+o.version
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen: on a screen the picture waits
+        if gave is .Nothing && !queues && !filmed
+====
+        if false && gave is .Nothing && !queues && !filmed
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-seen: a frame the screen took counts as nothing
+        if gave is .Nothing && !queues && !filmed
+====
+        if !(gave is .Refused) && !queues && !filmed
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-film: pictures of a screen are taken as fast as they are asked for
+gave is .Nothing && !queues && !filmed &&
+====
+gave is .Nothing && !queues &&
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-animation: an animation that moved nothing yet has no beat
+!filmed && lively >> i.to_u32() & 1 == 0 {
+====
+!filmed {
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-wake: nobody wakes the server for who waits to hear
+    t.heads[i].due(s.has_news(t, i), s.world.awaits(t.heads[i].output))
+====
+    t.heads[i].due(s.has_news(t, i))
+>>>>
+
+<<<< scoot/head.blood  # blank-screen-hush: the screen's turn for them is too soon
+return .Some(h.pace.due(true))
+====
+return .Some(h.pace.due())
+>>>>
+
+<<<< scoot/server.blood  # blank-held: the host has no buffer free, and clients draw on as if it showed all
+    if plain && !waits &&
+====
+    if plain &&
+>>>>
+
+<<<< scoot/server.blood  # blank-host-hurries: what the host waits for waits for the beat
+|| s.world.animates() || s.host_waits() }
+====
+|| s.world.animates() }
+>>>>
+
+<<<< scoot/stage.blood  # blank-queue: a screen that does not answer is taken for one with nothing new
+gave is .Nothing && !queues && !filmed
+====
+gave is .Nothing && !filmed
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-lively: only the first screen's movement counts
+if s.world.animates_on(t.heads[i].output) {
+====
+if i == 0 && s.world.animates_on(t.heads[i].output) {
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-vsync: a frame that the screen never had is told as one of its refreshes
+s.tell_screen(t.heads[i], now, false) }
+====
+s.tell_screen(t.heads[i], now, true) }
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-beat: every screen has the usual refresh for who hears of an empty frame
+blank(now, next_refresh(t.heads[i].way.mode, now))
+====
+blank(now, now + scoot.pace.FRAME_NS)
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-hurry: who commits nothing on a fast screen hears of each refresh
+std.num.max(scoot.drm.refresh_of(mode).to_u64(), scoot.pace.FRAME_NS) }
+====
+scoot.drm.refresh_of(mode).to_u64() }
+>>>>
+
+<<<< scoot/stage.blood  # blank-screen-slow: a slow screen's clients hear more often than it shows anything
+std.num.max(scoot.drm.refresh_of(mode).to_u64(), scoot.pace.FRAME_NS) }
+====
+scoot.pace.FRAME_NS }
+>>>>

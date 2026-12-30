@@ -32,7 +32,7 @@ pub struct Kind {
 }
 
 @derive(Copy)
-pub struct Size { pub w: u32, pub h: u32, pub preferred: bool = false, pub bad: bool = false }
+pub struct Size { pub w: u32, pub h: u32, pub preferred: bool = false, pub bad: bool = false, pub hz: u32 = 0 }
 
 struct Socket { id: u32, kind: u32, nth: u32, encoder: u32, reaches: u32, sizes: Vec<Size> = [], pub plugged: bool = false, crtc: u32 = 0, off: bool = false, pub edid: Vec<u8> = [] }
 
@@ -176,9 +176,10 @@ pub fn straight(n: u32) -> Vec<u8> {
 }
 
 /// "struct drm_mode_modeinfo".
+/// "hz": how often it refreshes; 0 for as fast as such a small one would.
 fn Size.raw(s: Size) -> Vec<u8> {
     let all: Vec<u8> = []
-    for w in [if s.bad { 666u32 } else { 25_000 }, s.w | s.w << 16, s.w | (s.w + 8) << 16, s.h << 16, s.h | s.h << 16, s.h + 4, 60, 0, if s.preferred { 8 } else { 0 }] { all.push_u32_le(w) }
+    for w in [if s.bad { 666u32 } else if s.hz > 0 { (s.w + 8) * (s.h + 4) * s.hz / 1_000 } else { 25_000 }, s.w | s.w << 16, s.w | (s.w + 8) << 16, s.h << 16, s.h | s.h << 16, s.h + 4, 60, 0, if s.preferred { 8 } else { 0 }] { all.push_u32_le(w) }
     while all.len() < 68 { all.push(0) }
     all
 }

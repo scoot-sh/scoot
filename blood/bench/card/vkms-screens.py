@@ -4,7 +4,7 @@ and by the Rust compositor: what the card shows is read by another program
 (vkms-see.py) and must be the same picture, and the same as a screenshot.
     vkms-screens.py RUST_SCOOT BLOOD_SCOOT [SCENE...]
     REFUSE_SO=refuse.so vkms-screens.py RUST_SCOOT BLOOD_SCOOT refusals
-    ROUNDS=12 vkms-screens.py BEFORE AFTER frames
+    ROUNDS=12 vkms-screens.py BEFORE AFTER frames|first
 BEFORE plays twice in each round, which shows how far apart equal programs are.
 ONLY="gpu | a client's own buffer" times that row alone.
 The second lets the card and the GPU say no (vkms-refuse.c).
@@ -219,7 +219,24 @@ def frames(scoot, how, n=120):
     return out
 
 
-def all_frames(before, after):
+def first(scoot, how, n=10):
+    """Milliseconds by the clock from a new panel's picture until the screen shows it, where the picture comes so long
+    after the empty commit with which it asked for its size."""
+    import random, statistics
+    w = Screen(scoot, '--renderer', how); c = w.client('panel'); comp, shell = c.bind('wl_compositor'), c.bind('zwlr_layer_shell_v1'); b = c.buffer(200, 100, 0xffc08040); out = {}
+    for gap in (1.5, 60):
+        got = []
+        for _ in range(n):
+            w.still(100); time.sleep(random.uniform(0, .02)); s = comp.create_surface(); l = shell.get_layer_surface(s, None, 3, 'first'); l.set_size(200, 100); s.commit(); c.sync()
+            time.sleep(gap / 1e3); l.ack_configure(c.value(l.label, 'configure')); call = s.frame(); s.attach(b, 0, 0); s.damage_buffer(0, 0, 200, 100); c.got.clear(); at = time.perf_counter(); s.commit(); end = time.time() + 1
+            while not any(t is call for t, _, _ in c.got): c.hear(.1); assert time.time() < end, 'it never shows'
+            got.append((time.perf_counter() - at) * 1e3); l.destroy(); s.destroy(); c.sync()
+        out[f'a panel, its picture {gap:g} ms after its empty commit'] = statistics.median(got)
+    code, said = w.end(); assert code in (0, 143), said
+    return out
+
+
+def all_frames(before, after, play=frames):
     import statistics
     got, names, order = {}, {'before': before, 'after': after, 'again': before}, ['before', 'after', 'again']
     for r in range(int(os.environ.get('ROUNDS', 12))):
@@ -227,7 +244,7 @@ def all_frames(before, after):
             if how not in os.environ.get('ONLY', how): continue
             # Each comes first, second and last as often.
             for name in (order[r % 3:] + order[:r % 3])[::1 if r % 2 else -1]:
-                for what, ms in frames(names[name], how).items(): got.setdefault((how, what), {n: [] for n in names})[name].append(ms); print(f'round {r} | {how} | {what} | {name} | {ms:.4f}', flush=True)
+                for what, ms in play(names[name], how).items(): got.setdefault((how, what), {n: [] for n in names})[name].append(ms); print(f'round {r} | {how} | {what} | {name} | {ms:.4f}', flush=True)
     for (how, what), x in got.items():
         a = x['before']; print(f'{how} | {what} | {statistics.median(a):.4f} ms before' + ''.join(f'; {n} {statistics.median(x[n]):.4f}, less in {sum(q < p for p, q in zip(a, x[n]))} of {len(a)}, by {statistics.median(q - p for p, q in zip(a, x[n])):+.4f}' for n in ('after', 'again')))
 
@@ -475,6 +492,7 @@ if __name__ == '__main__':
     if sys.argv[3:] == ['hands']: sys.exit(hands(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
     if sys.argv[3:] == ['frames']: all_frames(rust, blood); sys.exit()
+    if sys.argv[3:] == ['first']: all_frames(rust, blood, first); sys.exit()
     if sys.argv[3:] == ['copies']: [copies(s, n) for s, n in ((rust, 'rust'), (blood, 'blood')) if s != '-']; sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)

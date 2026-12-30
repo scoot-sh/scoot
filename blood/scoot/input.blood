@@ -64,7 +64,7 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
         .Tablet { tablet } => s.world.add_tablet(tablet.clone())
         .NoTablet { id } => s.world.remove_tablet(id)
         .Pen { tool, x, y, how } => s.world.pen(time, tool, x, y, how)
-        .Shown => if s.pace.shown() {
+        .Shown => if s.pace.passed_on(now) {
             s.world.flash = scoot.world.Flash { at: now }
             s.world.presented(time)
         }

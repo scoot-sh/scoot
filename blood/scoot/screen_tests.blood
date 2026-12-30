@@ -90,10 +90,10 @@ test "frames keep the display's time, and go on without it" {
     let p = scoot.pace.Pace.new()
     assert p.turn(5)
     // Nobody's display: at once, and then sixty times a second.
-    assert p.sent(5, false) && !p.turn(6) && !p.shown() && p.due() == 5 + scoot.pace.FRAME_NS
+    assert p.sent(5, false) && !p.turn(6) && !p.shown(7) && p.due() == 5 + scoot.pace.FRAME_NS
     assert p.turn(5 + scoot.pace.FRAME_NS)
     // A display: when it has shown the last one, however soon.
-    assert !p.sent(1000, true) && !p.turn(1000 + scoot.pace.FRAME_NS) && p.shown() && !p.shown() && p.turn(1001)
+    assert !p.sent(1000, true) && !p.turn(1000 + scoot.pace.FRAME_NS) && p.shown(1001) && !p.shown(1001) && p.turn(1001)
     // One that says nothing.
-    assert !p.sent(2000, true) && !p.turn(1999 + scoot.pace.PATIENCE_NS) && p.turn(2000 + scoot.pace.PATIENCE_NS) && !p.shown()
+    assert !p.sent(2000, true) && !p.turn(1999 + scoot.pace.PATIENCE_NS) && p.turn(2000 + scoot.pace.PATIENCE_NS) && !p.shown(1)
 }

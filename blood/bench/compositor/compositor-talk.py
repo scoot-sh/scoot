@@ -215,17 +215,18 @@ class World:
     # Those that run, for a script that is told to end.
     up = set()
 
-    def __init__(self, scoot, config='', flags=(), env={}, size=(1280, 800)):
+    def __init__(self, scoot, config='', flags=(), env={}, size=(1280, 800), inside=None):
         self.dir = tempfile.mkdtemp(prefix='blood-session-talk.', dir='/tmp')
         os.makedirs(self.dir + '/config/scoot')
         open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', **env)
         env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
+        if inside: env['WAYLAND_DISPLAY'] = inside.dir + '/wayland-1'
         if 'SCOOT_TEST_HOTPLUG' in env:
             env['SCOOT_TEST_HOTPLUG'] = self.dir + '/plug'; os.mkfifo(self.dir + '/plug')
             self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
-        self.proc = subprocess.Popen([scoot, '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err, preexec_fn=stopped.tied())
+        self.proc = subprocess.Popen([scoot, '--nested' if inside else '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err, preexec_fn=stopped.tied())
         World.up.add(self)
         self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], sys.argv[1], []
         end = time.time() + 10

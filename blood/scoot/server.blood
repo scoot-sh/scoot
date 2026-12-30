@@ -375,7 +375,7 @@ fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, 
         s.keep(mut turn, .Caller(s.desk.server.id(i)), p.fd, 0, p.events)
     }
     s.crowd.end()
-    let frame: Option<u64> = if s.tty is .Some(_) { s.next_turn() } else if s.wants() { .Some(s.pace.due()) } else { .None }
+    let frame: Option<u64> = if s.tty is .Some(_) { s.next_turn() } else if s.wants() { .Some(s.pace.due(!s.hurries())) } else { .None }
     if frame is .Some(at) { turn.wake(.Frame, at) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
     if s.held_until > now { turn.wake(.Send, s.held_until) }
@@ -415,7 +415,10 @@ fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
         s.last_commit_ns = now
     }
     if s.tty is .Some(_) { s.play_screens(now); return }
-    if !s.wants() || !s.pace.turn(now) { return }
+    if !s.wants() || !s.pace.turn(now, !s.hurries()) { return }
+    // What somebody who takes pictures gets and an animation are never for nothing.
+    let plain = !s.world.any_due() && !s.world.animates()
+    let had = s.world.versions()
     s.fit()
     s.world.settle()
     s.world.advance(now)
@@ -427,14 +430,27 @@ fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     s.painter.shoot(mut s.world, mut s.shapes)
     let covers = s.world.guard.state is .Closing
     let waits = s.show(now)
+    if plain && !waits && s.world.versions() == had {
+        let done = std.sys.Clock.now()
+        if s.pace.blank(now, if alone { s.pace.beat_after(now, done) } else { now + scoot.pace.FRAME_NS }) && tells { s.tell_frame(now) }
+        return
+    }
     let told = s.pace.sent(now, waits)
     // The time after drawing: it may have run over a beat.
     if alone { s.pace.keep_time(now, std.sys.Clock.now(), covers) }
-    if told && tells {
-        s.world.flash = scoot.world.Flash { at: now }
-        s.world.presented(millis(now))
-    }
+    if told && tells { s.tell_frame(now) }
 }
+
+priv fn Server.tell_frame(mut s: Server, now: u64) {
+    s.world.flash = scoot.world.Flash { at: now }
+    s.world.presented(millis(now))
+}
+
+/// Whether the host waits for a frame of its own accord.
+priv fn Server.host_waits(s: Server) -> bool { if s.nested is .Some(n) { n.window.due() || n.is_refused() || s.swap.ready() } else { false } }
+
+/// Whether there may be something to draw. Else somebody only waits to hear of a frame.
+priv fn Server.hurries(s: Server) -> bool { s.world.changed || s.world.any_due() || s.world.animates() || s.host_waits() }
 
 /// Whether a frame has a reason and somewhere to go.
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {

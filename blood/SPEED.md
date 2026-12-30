@@ -27,6 +27,8 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
   Its own memory is 165 MB and Rust's 310, on our own machine and of `f7fb258ca`, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
   Not mended yet: the pages could be given back as they are read.
 
+- **Not played on GitHub, and lost too**: how soon the launcher, the bar and a new panel are on the screen, by up to 9 ms. Mended since; [their own part](#until-something-new-is-on-the-screen) has all figures.
+
 The rounds behind both reasons are in `bench/speed/marks/0.10.0-raw.txt`. They were played with `f7fb258ca` and the lists of functions that 0.10.0 has.
 Between it and 0.10.0 one thing changed in the programs: when scoot tries the locker once more. 0.10.0 itself was not played for them.
 
@@ -42,6 +44,51 @@ Between it and 0.10.0 one thing changed in the programs: when scoot tries the lo
 "Level" says that the rounds do not show which is the faster, not that both are the same.
 
 **Not like for like, and not counted:** an edit in the bar: Rust built to try, Blood as it ships, 2.26 s and 2.60, Blood sooner in 2 of 6. Rust set to build fast is less optimized than what ships.
+
+## Until something new is on the screen
+
+A client films a headless output and has the next picture that looks another way (`compositor/first-shown.py`, 60 rounds on 29 December, ms by the clock, medians; each program on its own compositor).
+**"Now" is `02859c7ed` in all tables of this part.** The review found two faults there: a client could hear of two frames for one refresh, and a frame that waited behind one the screen had not answered counted as shown.
+They are mended since. The first mend held a client in a window of another desktop to 56 frames a second after one empty commit when the host shows more than 60, and that is mended too. Nothing was timed again after either. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
+**Three of these rows were lost** by `0787bf8c8`, and the launcher's by 0.10.0 too: this counts the wait for the compositor's frame, which the rows of 0.10.0 above do not. They are mended since.
+
+| Until it is seen | Rust | Blood before | Blood now | Now less than Rust in |
+|---|---|---|---|---|
+| The launcher, from its start | 14.9 | 21.0, **lost** (13 of 60) | 2.42 | 60 of 60 |
+| The bar, from its start | 14.6 | 23.4, **lost** (12) | 4.53 | 60 of 60 |
+| A panel, whose picture comes 1.5 ms after its empty commit | 10.5 | 14.0, **lost** (13) | 0.71 | 60 of 60 |
+| The same, 60 ms after | 13.3 | 0.77 (60) | 0.76 | 60 of 60 |
+| A notification, from the call | 12.3 | 4.01, level (33) | 3.06 | 60 of 60 |
+
+- **Why it was lost.** Every new panel asks for its size with an empty commit. The compositor drew a frame for that one, which showed nothing, and then rested until the next: so the picture, 1 or 2 ms later, waited for it, up to 25 ms.
+  Now a frame that shows nothing new keeps no other waiting. Four more may follow it before the next beat, and then they wait as before.
+  A client hears of a frame once for each refresh and no more, whatever the frames had. Played, 60 Hz, one client drawing each frame it hears of and one that commits nothing new: both hear 60 a second. Before, the first had 30.
+- **On a screen** of 60 Hz, which only the kernel pretends (`vkms`, `card/vkms-screens.py RUST BLOOD first`, 20 rounds of 10 panels), until a panel whose picture comes 1.5 ms after its empty commit is on it:
+
+  | | | Rust | Blood before | Blood now | Now less than Rust, than before in |
+  |---|---|---|---|---|---|
+  | The processor draws | 1.5 ms after | 15.4 | 25.8 | 8.90, 8.46 | 20 of 20, 20 of 20 |
+  | | 60 ms after | 18.3 | 11.4 | 11.2, 10.8 | 20 of 20, 15 of 20 |
+  | The GPU draws (Mesa's software driver) | 1.5 ms after | 15.3 | 26.6 | 10.3, 10.3 | 20 of 20, 20 of 20 |
+  | | 60 ms after | 18.3 | 12.0 | 12.1, 11.3 | 20 of 20, 10 of 20 |
+
+  "Blood now" has two figures as it was played against each of the others. The one before, against itself, had 11.4 and 8.37 ms for the second row (17 of 20): that row says nothing of the mend.
+- **What it costs elsewhere: nothing that shows.** Processor time of the compositor, ms for each second (`compositor/blank-cost.py`, 60 rounds):
+
+  | | Rust | Blood before | Blood now | Now less than before in |
+  |---|---|---|---|---|
+  | Nobody says anything | 0 | 0 | 0 | no round differs |
+  | A panel draws for each frame | 20.2 | 8.47 | 8.11 | 45 of 60 |
+  | A panel commits nothing new for each frame | 14.9 | 3.57 | 3.58 | 27 of 60, level |
+  | 2,000 empty commits a second, each with another margin | 16.2 | 2.78 | 2.74 | 25 of 60, level |
+
+  The last row in a window of another desktop (`HOST=SCOOT`), of `c1449388a`, the first form of the mended code, 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
+
+- **A run before it**, of `28613d150` with a first form of the script: the launcher 12.7 and 21.4 (8 of 60), the panel after 1.5 ms 7.08 and 14.3, after 60 ms 0.14 and 0.88 (40 rounds).
+  That form took any new picture for the end. Rust hands out the same picture once more for an empty commit, so its figures there are too low, and the 0.14 is not one of the panel at all.
+- **The rows of the launcher's start that were made with screenshots decide nothing** (below, "start"). Two commands for each look take about 2 ms, more than the launcher needs, and a screenshot is drawn for who asks, whatever the screen waits for.
+  The same two launchers took 4.75 and 5.88 ms by them on Blood's compositor (Blood less in 6 of 60) and 18.1 and 9.61 on Rust's (20 rounds). They stay on this page as they were.
+- Rust's programs are of `28613d150`, Blood's launcher, bar and notifier too; its compositor before is `0787bf8c8`. Headless is no screen: a real one shows a frame at its next refresh. No real one was measured.
 
 ## Marks to beat
 
@@ -1366,6 +1413,8 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `reload.py` | A reload of the same settings, of another gap and of another look, until it is answered |
 | `look-shown.py` | A reload with another look, headless: until the answer, until a client that films has the picture, and the processor time |
+| `first-shown.py` | From the start of the launcher and the bar, from a notification and from a bare panel until a client that films sees it |
+| `blank-cost.py` | What the compositor takes while a panel rests, draws, or commits nothing new |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
 | `order-age.sh` | Whether the lists are as good as new ones |
