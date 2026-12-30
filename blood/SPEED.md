@@ -48,6 +48,8 @@ Between it and 0.10.0 one thing changed in the programs: when scoot tries the lo
 ## Until something new is on the screen
 
 A client films a headless output and has the next picture that looks another way (`compositor/first-shown.py`, 60 rounds on 29 December, ms by the clock, medians; each program on its own compositor).
+**"Now" is `02859c7ed` in all tables of this part.** The review found two faults there: a client could hear of two frames for one refresh, and a frame that waited behind one the screen had not answered counted as shown.
+They are mended since, and nothing was timed again. That a picture right after an empty frame still does not wait is held by tests with a played clock, headless and on a played screen (`scoot/blank_tests.blood`).
 **Three of these rows were lost** by `0787bf8c8`, and the launcher's by 0.10.0 too: this counts the wait for the compositor's frame, which the rows of 0.10.0 above do not. They are mended since.
 
 | Until it is seen | Rust | Blood before | Blood now | Now less than Rust in |
@@ -59,7 +61,8 @@ A client films a headless output and has the next picture that looks another way
 | A notification, from the call | 12.3 | 4.01, level (33) | 3.06 | 60 of 60 |
 
 - **Why it was lost.** Every new panel asks for its size with an empty commit. The compositor drew a frame for that one, which showed nothing, and then rested until the next: so the picture, 1 or 2 ms later, waited for it, up to 25 ms.
-  Now a frame that shows nothing new keeps no other waiting. Four more may follow it before the next beat, and then they wait as before. Who only waits to hear of a frame hears it as often as before.
+  Now a frame that shows nothing new keeps no other waiting. Four more may follow it before the next beat, and then they wait as before.
+  A client hears of a frame once for each refresh and no more, whatever the frames had. Played, 60 Hz, one client drawing each frame it hears of and one that commits nothing new: both hear 60 a second. Before, the first had 30.
 - **On a screen** of 60 Hz, which only the kernel pretends (`vkms`, `card/vkms-screens.py RUST BLOOD first`, 20 rounds of 10 panels), until a panel whose picture comes 1.5 ms after its empty commit is on it:
 
   | | | Rust | Blood before | Blood now | Now less than Rust, than before in |
@@ -78,6 +81,8 @@ A client films a headless output and has the next picture that looks another way
   | A panel draws for each frame | 20.2 | 8.47 | 8.11 | 45 of 60 |
   | A panel commits nothing new for each frame | 14.9 | 3.57 | 3.58 | 27 of 60, level |
   | 2,000 empty commits a second, each with another margin | 16.2 | 2.78 | 2.74 | 25 of 60, level |
+
+  The last row in a window of another desktop (`HOST=SCOOT`), of the final code (`c1449388a`), 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
 
 - **A run before it**, of `28613d150` with a first form of the script: the launcher 12.7 and 21.4 (8 of 60), the panel after 1.5 ms 7.08 and 14.3, after 60 ms 0.14 and 0.88 (40 rounds).
   That form took any new picture for the end. Rust hands out the same picture once more for an empty commit, so its figures there are too low, and the 0.14 is not one of the panel at all.
