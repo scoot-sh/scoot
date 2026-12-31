@@ -176,6 +176,50 @@ test "the field moves to a screen that is lit when its own goes dark, and back" 
     }
 }
 
+test "the field is on no dark screen, though the compositor gave up what tells of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(2)?
+                let (with, without) = (r.on("one"), r.on("two"))
+                // More than once, as each is a new one.
+                for _ in 0..3 {
+                    r.c.light(0, false)
+                    r.go(600)?
+                    let moved = r.on("two")
+                    assert moved != without && r.on("one") != with
+                    r.c.fail_power(0)
+                    r.go(600)?
+                    assert r.on("two") == moved && r.on("one") != with
+                    r.c.light(0, true)
+                    r.go(600)?
+                    assert r.on("two") == without && r.on("one") == with
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a compositor that never tells whether a screen is on is asked twice, and the screen is taken for lit" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(2)?
+                let with = r.on("one")
+                r.c.light(0, false)
+                r.go(600)?
+                r.c.mute = true
+                let asked = r.c.powers
+                r.c.fail_power(0)
+                r.go(600)?
+                assert r.c.powers == asked + 1 && r.on("one") == with
+                r.close()
+            }
+        }?
+    }
+}
+
 test "why a password was refused is read under the field, until the next key" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("screen") { dir =>

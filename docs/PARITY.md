@@ -125,6 +125,7 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | The key or button a program may answer with a menu | any of the last ten seconds | any of the last eight it was sent |
 | A second menu that grabs, beside another | ends the program, as the protocol has it | is taken |
 | Behind the lock | windows hear which outputs they are on | nobody does, until it is open |
+| The keyboard behind the lock, when the pointer goes to another screen | stays, until a window comes, goes or changes (`RUST-BUGS.md` S76) | goes along, unless that screen is off |
 | The lock and the login, when the locker died | the screen is red | it says too how to get out of it |
 | A picture that was waiting when its surface went, or another took its place | is given back late or never | at once |
 | Which output a part or a menu is on | each is looked at alone | that of its window |
