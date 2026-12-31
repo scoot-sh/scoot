@@ -3,7 +3,7 @@
 // program that it starts, such as those that read pictures. ORDER_FNS lists where in the
 // program they start (hex, one a line); each that ran is added to ORDER_OUT, with 1 if the
 // program itself ran it and 2 if a helper did. For bench/package/order.py.
-// 64-bit ARM only: nearly all names are the same on x86.
+// On 64-bit ARM and x86: nearly all names are the same on both.
 #define _GNU_SOURCE
 #include <elf.h>
 #include <errno.h>
@@ -17,10 +17,24 @@
 #include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <asm/ptrace.h>
 
 #define MOST 100000
+#ifdef __x86_64__
+#include <sys/user.h>
+// int3 is one byte, and the program then stands behind it.
+#define BRK 0xccu
+#define WIDE 0xfful
+#define PAST 1
+typedef struct user_regs_struct regs;
+#define PC(r) (r).rip
+#else
+#include <asm/ptrace.h>
 #define BRK 0xd4200000u
+#define WIDE 0xfffffffful
+#define PAST 0
+typedef struct user_pt_regs regs;
+#define PC(r) (r).pc
+#endif
 static unsigned long fn[MOST];
 static unsigned was[MOST];
 static char met[MOST];
@@ -36,9 +50,9 @@ static unsigned swap(pid_t who, unsigned long at, unsigned now) {
     errno = 0;
     unsigned long both = ptrace(PTRACE_PEEKTEXT, who, at & ~7ul, 0);
     if (errno) die("order: read");
-    int shift = at & 4 ? 32 : 0;
-    unsigned old = both >> shift;
-    both = (both & ~(0xfffffffful << shift)) | (unsigned long)now << shift;
+    int shift = (at & 7) * 8;
+    unsigned old = both >> shift & WIDE;
+    both = (both & ~(WIDE << shift)) | (unsigned long)now << shift;
     if (ptrace(PTRACE_POKETEXT, who, at & ~7ul, both)) die("order: write");
     return old;
 }
@@ -103,13 +117,14 @@ static void watch(pid_t main_one, const char *path, int ready) {
         else if (sig == SIGTRAP && begun) {
             unsigned long base = *base_in(who);
             if (!base) base = *base_in(who) = base_of(who, real);
-            struct user_pt_regs g; struct iovec io = { &g, sizeof g };
+            regs g; struct iovec io = { &g, sizeof g };
             if (ptrace(PTRACE_GETREGSET, who, NT_PRSTATUS, &io) == 0) {
-                unsigned long at = g.pc - base, *k = bsearch(&at, fn, n, sizeof *fn, less);
+                unsigned long pc = PC(g) - PAST, at = pc - base, *k = bsearch(&at, fn, n, sizeof *fn, less);
                 if (k) {
                     sig = 0;
                     // Each process has its own text; another thread may have come to it at the same time.
-                    swap(who, g.pc, was[k - fn]);
+                    swap(who, pc, was[k - fn]);
+                    if (PAST) { PC(g) = pc; if (ptrace(PTRACE_SETREGSET, who, NT_PRSTATUS, &io)) die("order: back"); }
                     if (!(met[k - fn] & kind)) { met[k - fn] |= kind; fprintf(out, "%lx %d\n", at, kind); fflush(out); }
                 }
             }

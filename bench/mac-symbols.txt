@@ -16,6 +16,7 @@ dlerror
 dlsym
 dprintf
 dup2
+faccessat
 fchmod
 fcntl
 fflush

@@ -200,16 +200,16 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
   whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
   All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
-- **The same code is cut in two ways,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
-  links the standard library as an archive, as in our shell: the portal has 735 functions. If not, it compiles that anew inside the program:
-  555. `link.sh` always hands words for lld on, so clang tries to link and fails: what we ship is the second, and
-  the lists are traced from that. **It has to be the same answer for all.** Blood asks once for all programs that are built with one cache. Until December 28 a program
-  without a list, `scoot-look`, had a good answer, and the notifier and the portal, built behind it, were cut in the first way: 4,268 functions that the notifier's
-  list did not know. The same question also wrote "nothing is gone or new" over the count, so no build said so. `order-test.sh` and
+- **The same code is cut in two ways,** by what the C compiler answers to `-v --target=... -###`. If it ends with 0, Blood
+  links the standard library as an archive where it has one for the processor, as in our shell. If not, it compiles that anew inside
+  the program. What we ship is the second, on both processors, and the lists are traced from that, so `link.sh` ends that question with 1.
+  Blood then says "cannot verify Clang default config" in the packages' builds: that is this. Up to 0.0.24 the question had no
+  `-###`, and failed by the words for lld that `link.sh` hands on. 0.0.28 answered it in spite of them: on arm64 4,594 functions
+  of the portal were in no list, on x86-64, for which there is no archive at `generic`, 27.
+  **It has to be the same answer for all:** Blood asks once for all programs that are built with one cache. `order-test.sh` and
   `package-plants.py` hold both. `scripts/blood-build`, `blood-fresh` and the tests link without `link.sh` and a list: they are cut in the first way, all of
   them, whatever was built before. None of it is shipped, so do not time or weigh those as what users get. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
-  of its own, as the package does. A `link.sh` that answers well needs new lists for scoot, scootbar, scootnotify, the portal and scootctl.
-  Neither held old code: each came out the same to the byte after other programs, levels and an older revision, in the same cache.
+  of its own, as the package does. A `link.sh` that answers well needs new lists for all programs at `--opt` 2 and 3.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that

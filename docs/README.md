@@ -88,7 +88,7 @@ compared with had no popups. Rust against itself is the control in each comparis
   That is no proof, so run what you rely on or ship from nothing:
   `scripts/blood-fresh scripts/blood-test`.
 - **"test verdict cache disabled" and "native link inputs could not be proved"**, at a package that links a library or a C file:
-  since 0.0.24 Blood asks the C compiler (`clang -v --target=...`) before it keeps such a verdict. A wrapper has to answer that
+  since 0.0.24 Blood asks the C compiler (`clang -v --target=...`, since 0.0.28 with `-###` behind it) before it keeps such a verdict. A wrapper has to answer that
   and end with 0, as blood-nix's does; else those tests all run each time. By the same answer a program at `--opt=3`
   is cut in one of two ways: ours in the shell in one, the package's in the other (`PACKAGE.md`). No old code was seen in either.
 - **A store belongs to one checkout.** With the `BLOOD_DB` (or `--db`) of checkout `a`, a command in checkout `b` ends with 2 and

@@ -10,7 +10,7 @@ for what it ran until then. It says
   the list has it, and behind which one it stands in the other list.
 
 For order-age.sh, which asks it for each program over its limit. Needs what order-cost.py does, and
-cc on 64-bit ARM. Run it under "unshare -rm"."""
+cc. Run it under "unshare -rm"."""
 import os, shutil, struct, subprocess, sys, tempfile, time
 
 from order_list import listed, read

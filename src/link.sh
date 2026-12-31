@@ -36,10 +36,10 @@ if [ "${1:-}" = --told ] || [ "${1:-}" = --held ]; then
     [ ${#bad[@]} = 0 ] || { printf '%s\n' "${bad[@]}"; [ $word = warning: ] || exit 1; }
     exit 0
 fi
-# Blood asks "-v --target=..." once, and cuts the code of each program after that by whether it ends well. With a
-# word for the linker it does not, so a list or a map has it fail; a program without them must not turn it
-# around for those that are built behind it: their lists are of the other functions.
-case " $* " in *" -v "*) [ -n "${BLOOD_MAP:-}${BLOOD_ORDER:-}" ] || set -- "$@" -Wl,--as-needed ;; esac
+# Blood asks "-v --target=... -###" once, and cuts the code of each program after that by whether it ends well:
+# then it takes the standard library from an archive, and not every processor has one. The lists in src/order are of
+# the other functions, so it never does, for a program without a list neither: others are built behind it.
+case " $* " in *" -v "*" -### ") exit 1 ;; esac
 [ -n "${BLOOD_MAP:-}${BLOOD_ORDER:-}" ] || exec "$@"
 list=${BLOOD_ORDER:-} new=0 far=0 files=()
 for word in "$@"; do case $word in

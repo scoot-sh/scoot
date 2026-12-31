@@ -50,8 +50,9 @@ PLANTS = [
     ("version.blood stays changed", "src/label.sh", "trap 'cp \"$kept\" \"$file\"; rm", "trap 'rm", LABEL),
     ("a failed build passes", "src/label.sh", '\n"$@"\n', '\n"$@" || true\n', LABEL),
     # How old the lists of the order of functions are.
-    ("a program without a list has those behind it cut otherwise than their lists were traced", "src/link.sh",
-     '|| set -- "$@" -Wl,--as-needed ;;', "|| : ;;", ORDER),
+    ("the code is cut otherwise than the lists were traced", "src/link.sh", '-### ") exit 1 ;;', '-### ") : ;;', ORDER),
+    ("only a program with a list has its code cut as the lists were traced", "src/link.sh",
+     '-### ") exit 1 ;;', '-### ") [ -z "${BLOOD_ORDER:-}" ] || exit 1 ;;', ORDER),
     ("the question what the C compiler is writes over the count", "src/link.sh",
      'if [ -n "$said" ] && [ ${#files[@]} != 0 ]; then', 'if [ -n "$said" ]; then', ORDER),
     ("a list that nobody held against the program is as good as any", "src/link.sh",
