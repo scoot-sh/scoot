@@ -99,10 +99,11 @@ fn Compositor.settle_parts(mut c: Compositor, parent: u32) {
 fn Compositor.power_made(mut c: Compositor, id: u32, output: u32) {
     c.made(id, .Power)
     let lit: Option<bool> = .None
-    for o in mut c.outputs { if o.object == output && output != 0 {
+    c.powers += 1
+    if !c.mute { for o in mut c.outputs { if o.object == output && output != 0 {
         o.power = id
         lit = .Some(o.lit)
-    } }
+    } } }
     if lit is .Some(on) { c.say(id, 0, [if on { 1 } else { 0 }]) } else { c.say(id, 1, []) }
 }
 
@@ -111,6 +112,13 @@ pub fn Compositor.light(mut c: Compositor, i: u64, on: bool) {
     if c.outputs[i].lit == on { return }
     c.outputs[i].lit = on
     if c.outputs[i].power != 0 { c.say(c.outputs[i].power, 0, [if on { 1 } else { 0 }]) }
+}
+
+/// What tells whether output `i` is lit fails, though the output stays.
+pub fn Compositor.fail_power(mut c: Compositor, i: u64) {
+    let id = c.outputs[i].power
+    c.outputs[i].power = 0
+    if id != 0 { c.say(id, 1, []) }
 }
 
 /// Surface `n` as it is on the screen, with its parts on it.

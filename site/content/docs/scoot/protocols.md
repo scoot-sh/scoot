@@ -806,10 +806,11 @@ that gives up without dying.
   never draws, `locked` never comes (kill the locker and the screens go
   red).
 - **One lock surface per output.** The keyboard goes to the one on the
-  output under the pointer if that output is on, otherwise to the first
-  output that is on. Powering an output off or unplugging it while locked
-  moves the keyboard the same way. With every output off, it stays on the
-  output under the pointer.
+  output under the pointer, and follows the pointer to another output while
+  locked. An output that is off never takes it from one that is on: the
+  keyboard then stays where it was, or goes to the first output that is on.
+  Powering an output off or on, unplugging one or moving one under the
+  pointer while locked moves the keyboard the same way.
 
 ## Idle detection
 
