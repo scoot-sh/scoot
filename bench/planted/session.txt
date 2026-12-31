@@ -359,3 +359,9 @@ else if points { n += 1 }
     if e.opcode == 0 { sh.outputs[i].again = false }
 ====
 >>>>
+
+<<<< scoot/lock.blood  # with the pointer between two screens the lock's keyboard goes to the first
+{ w.outputs[o].id } else { 0 }
+====
+{ w.outputs[o].id } else { w.outputs[0].id }
+>>>>

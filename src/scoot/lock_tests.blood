@@ -381,6 +381,20 @@ test "behind the lock the keyboard is where the pointer is, also when the output
     e.w.place_output(three, .None)
     e.w.place_output(two, .None)
     assert e.go() == "" && e.w.seat.keyboard.surface == second
+    // With the pointer between two, it stays where it is whatever moves or goes dark elsewhere.
+    e.w.place_output(three, .Some(Tip { x: 1000 }))
+    e.w.point(1, 1010.0, 10.0)
+    e.w.point(1, 800.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    e.w.place_output(two, .Some(Tip { x: 400, y: 50 }))
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    e.w.power_output(two, false)
+    e.w.power_output(two, true)
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    e.w.place_output(three, .None)
+    e.w.place_output(two, .None)
+    e.w.point(1, 450.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
     // The first goes, and the others move up.
     assert e.w.remove_output(1) && e.w.outputs[e.w.here()].id == three
     assert e.go() == "" && e.w.seat.keyboard.surface == third && unsettled(e.w) == ""

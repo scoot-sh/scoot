@@ -215,7 +215,8 @@ fn World.stack_panes(mut w: World) {
 /// is off only when none is on.
 /// Bounded: 1 to 7.
 fn World.pane_owner(w: World) -> Spot {
-    let here = w.outputs[w.here()].id
+    // Between two outputs the pointer is on none, not on the first.
+    let here = if w.output_under(w.seat.x, w.seat.y) is .Some(o) { w.outputs[o].id } else { 0 }
     let (best, rank): (Spot, u32) = (Spot {}, 0)
     for p in w.panes {
         let spot = Spot { client: p.client, surface: p.surface }
