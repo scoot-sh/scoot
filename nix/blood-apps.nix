@@ -451,7 +451,7 @@ let
     ]
     ++ lib.optionals isLinux [
       blood.cc
-      blood.toolchain
+      (blood.toolchain or blood)
     ]
     ++ [ packages ];
     meta = {
