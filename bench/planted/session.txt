@@ -312,3 +312,50 @@ c.page.u32(LISTS + ROOM + k * 4)
     t.free.push(id - SERVER)
     t.free.push(id - SERVER)
 >>>>
+
+<<<< scoot/seat.blood  # behind the lock the keyboard stays when the pointer goes to another screen
+    if shut { w.lead_keyboard(from) }
+====
+>>>>
+
+<<<< scoot/outputs.blood  # the lock's keyboard stays when another screen comes to be under the pointer
+    w.astray = true
+    w.moved = true
+    w.relayout = true
+====
+    w.moved = true
+    w.relayout = true
+>>>>
+
+<<<< scoot/lock.blood  # a dark screen under the pointer sends the lock's keyboard to the first
+else if has || points { n += 1 }
+====
+else if points { n += 1 }
+>>>>
+
+<<<< scootui/shell.blood  # a power object that failed is not asked for again
+            watch_power(mut sh, i)
+            return
+        }
+    }
+====
+            return
+        }
+    }
+>>>>
+
+<<<< scootui/shell.blood  # a power object that fails each time is asked for without end
+            sh.outputs[i].again = true
+====
+>>>>
+
+<<<< scootui/shell.blood  # only the first power object that fails is asked for again
+    if e.opcode == 0 { sh.outputs[i].again = false }
+====
+>>>>
+
+<<<< scoot/lock.blood  # with the pointer between two screens the lock's keyboard goes to the first
+{ w.outputs[o].id } else { 0 }
+====
+{ w.outputs[o].id } else { w.outputs[0].id }
+>>>>

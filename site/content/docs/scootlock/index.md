@@ -87,9 +87,10 @@ a real lock once too.
   shows Caps Lock, and the active layout when you have more than one.
 - The field is on the output `--output NAME` names. Without it, or when
   that output is not there, is unplugged, or has its screen off, the
-  field is on the output with keyboard focus (on scoot, the output under
-  the pointer, or the first lit output when that one is off), or else the
-  first lit output. It goes back to the named output when that output
+  field is on the output with keyboard focus, or else the first lit output.
+  On scoot the keyboard follows the pointer, so to move the field to
+  another output, move the pointer there; an output that is off does not
+  take it. It goes back to the named output when that output
   returns or its screen comes back on, keeping what you typed. Typing
   reaches the field wherever it is. Other outputs show the date and time.
   scootlock learns which screens are off through

@@ -133,6 +133,9 @@ priv struct Region { id: u32, places: Vec<scootui.draw.geom.Rect> = [] }
 pub struct Place { id: u32 = 0, pub width: i64 = 0, pub height: i64 = 0, pub from: [i64; 4] = [0; 4], pub anchor: u32 = 0, pub gravity: u32 = 0, pub ways: u32 = 0 }
 
 pub struct Compositor {
+    /// How often the app asked for what tells whether an output is lit; and whether it is told no more.
+    pub powers: u64 = 0
+    pub mute: bool = false
     wire: scootkit.wire.Wire
     things: Vec<Is>
     /// In 120ths.

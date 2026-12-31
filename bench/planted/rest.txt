@@ -127,15 +127,9 @@ is .Free) { return }
 
 <<<< scoot/seat.blood
     w.hold_pointer()
-    let _ = refocus_pointer(mut w, false)
-}
-
-pub fn World.button
+    if shut {
 ====
-    let _ = refocus_pointer(mut w, false)
-}
-
-pub fn World.button
+    if shut {
 >>>>
 
 <<<< scoot/region.blood
