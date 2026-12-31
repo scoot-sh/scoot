@@ -210,7 +210,7 @@ fn World.stack_panes(mut w: World) {
 }
 
 /// Who has the keyboard then: the one that has it, until the pointer comes to
-/// another output or lock surfaces or lights come or go; then the one where the
+/// another output, or outputs move, or lock surfaces or lights come or go; then the one where the
 /// pointer is, else the one that has it, else the first. One on an output that
 /// is off only when none is on.
 /// Bounded: 1 to 7.

@@ -318,10 +318,13 @@ c.page.u32(LISTS + ROOM + k * 4)
 ====
 >>>>
 
-<<<< scoot/lock.blood  # behind the lock the keyboard comes back when the pointer only moves on its screen
-    if to is .None || to == from { return }
+<<<< scoot/outputs.blood  # the lock's keyboard stays when another screen comes to be under the pointer
+    w.astray = true
+    w.moved = true
+    w.relayout = true
 ====
-    if to is .None { return }
+    w.moved = true
+    w.relayout = true
 >>>>
 
 <<<< scoot/lock.blood  # between two screens the pointer sends the lock's keyboard to the first
