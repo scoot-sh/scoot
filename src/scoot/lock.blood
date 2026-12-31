@@ -209,9 +209,10 @@ fn World.stack_panes(mut w: World) {
     }
 }
 
-/// Who has the keyboard then: the one that has it, until lock surfaces or
-/// lights come or go; then the one where the pointer is, else the first. One
-/// on an output that is off only when none is on.
+/// Who has the keyboard then: the one that has it, until the pointer comes to
+/// another output or lock surfaces or lights come or go; then the one where the
+/// pointer is, else the one that has it, else the first. One on an output that
+/// is off only when none is on.
 /// Bounded: 1 to 7.
 fn World.pane_owner(w: World) -> Spot {
     let here = w.outputs[w.here()].id
@@ -220,10 +221,21 @@ fn World.pane_owner(w: World) -> Spot {
         let spot = Spot { client: p.client, surface: p.surface }
         let n: u32 = 1
         if w.output_at(p.output) is .Some(o) && w.outputs[o].powered { n += 4 }
-        if spot == w.seat.keyboard && !w.astray { n += 2 } else if p.output == here { n += 1 }
+        let (has, points) = (spot == w.seat.keyboard, p.output == here)
+        if if w.astray { points } else { has } { n += 2 } else if has || points { n += 1 }
         if n > rank { best = spot; rank = n }
     }
     best
+}
+
+/// Behind the lock: the pointer was on output `from`, or on none. On another now, it takes the keyboard along.
+fn World.lead_keyboard(mut w: World, from: Option<u64>) {
+    let to = w.output_under(w.seat.x, w.seat.y)
+    if to is .None || to == from { return }
+    let was = w.astray
+    w.astray = true
+    focus_keyboard(mut w, w.pane_owner())
+    w.astray = was
 }
 
 /// Whether a surface is one of the locker's, or part of one.

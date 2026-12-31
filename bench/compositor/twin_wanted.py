@@ -221,7 +221,8 @@ def the_lock_ends_at_the_edge_of_its_screen(x):
 
 @wanted
 def the_lock_keeps_the_keyboard_on_one_pane(x):
-    """RUST-BUGS.md S76: any change of a window behind the lock moves it to the screen the pointer is on."""
+    """RUST-BUGS.md S76: any change of a window behind the lock moves it to the screen the pointer is on. PARITY.md: in
+    Blood it goes there with the pointer, at once."""
     return ' wl_keyboard' in x.key and all(type(v) is tuple and v and v[0] in x.room.made and x.room.made[v[0]].kind == 'pane' for v in (x.a, x.b))
 
 

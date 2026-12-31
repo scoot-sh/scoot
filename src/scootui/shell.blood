@@ -121,6 +121,8 @@ pub struct Output {
     pub turned: bool = false
     pub lit: bool = true
     priv power: u32 = 0
+    /// What told of it failed, and was asked for once more.
+    priv again: bool = false
 }
 
 /// The most characters of an output's name that are kept.
@@ -443,8 +445,16 @@ priv fn power_event(mut sh: Shell, output: u32, e: scootkit.wire.Event) {
     if e.opcode == 1 {
         end_object(mut sh, e.object, 1)
         sh.outputs[i].power = 0
+        // The output may be there still: until the answer it is as it was.
+        if !sh.outputs[i].again {
+            sh.outputs[i].again = true
+            watch_power(mut sh, i)
+            return
+        }
     }
     if lit == sh.outputs[i].lit { return }
+    // Only what changed counts as an answer, or one that says "off" and fails is asked for ever.
+    if e.opcode == 0 { sh.outputs[i].again = false }
     sh.outputs[i].lit = lit
     sh.news.push(.Output(output))
 }

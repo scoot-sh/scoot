@@ -307,13 +307,6 @@ test "the keyboard is where there is light" {
     assert e.go() == ""
     let (first, second) = (e.w.panes[0].surface, e.w.panes[1].surface)
     assert e.w.seat.keyboard.surface == first
-    // The pointer alone does not take it along.
-    e.w.point(1, 450.0, 10.0)
-    assert e.go() == "" && e.w.seat.keyboard.surface == first
-    // Nor when everything is put in its place again.
-    e.w.moved = true
-    assert e.go() == "" && e.w.seat.keyboard.surface == first
-    e.w.point(1, 50.0, 10.0)
     e.w.power_output(1, false)
     assert e.go() == "" && e.w.seat.keyboard.surface == second
     e.w.power_output(1, true)
@@ -322,6 +315,47 @@ test "the keyboard is where there is light" {
     assert e.go() == "" && e.w.seat.keyboard.surface == first
     e.w.power_output(1, false)
     assert e.go() == "" && e.w.seat.keyboard.surface == first && unsettled(e.w) == ""
+    e.w.tidings.clear()
+}
+
+test "behind the lock the keyboard goes along with the pointer to another output, to one that is lit" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    let three = e.w.add_output("three", 200, 100, WHOLE, .None)
+    // Nothing is between here and there.
+    e.w.place_output(three, .Some(Tip { x: 1000 }))
+    assert e.go() == ""
+    for i in e.g.plugged.len() - 2..e.g.plugged.len() {
+        let screen = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[i].1, b"wl_output", 4, screen)
+        assert e.go() == ""
+    }
+    let _ = e.g.locks(mut e.w)
+    assert e.go() == "" && e.w.panes.len() == 3
+    let (first, second, third) = (e.w.panes[0].surface, e.w.panes[1].surface, e.w.panes[2].surface)
+    assert e.w.seat.keyboard.surface == first
+    e.w.point(1, 450.0, 10.0)
+    assert e.w.seat.keyboard.surface == second && e.go() == "" && e.w.seat.keyboard.surface == second
+    // On the same output, or between two, it stays; and when all is put in its place again.
+    e.w.point(1, 460.0, 10.0)
+    e.w.point(1, 800.0, 10.0)
+    e.w.moved = true
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    e.w.point(1, 1010.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    // Where it is dark nobody can see what is typed: it stays where it was, not on the first.
+    e.w.power_output(two, false)
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    e.w.point(1, 450.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == third
+    e.w.power_output(two, true)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    // Also when nobody is known to have moved it, and with a button down.
+    e.w.rest_at(50.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == first
+    e.w.button(1, 272, true)
+    e.w.point(1, 450.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second && unsettled(e.w) == ""
     e.w.tidings.clear()
 }
 

@@ -373,6 +373,16 @@ priv fn refocus_pointer(mut w: World, moved: bool) -> bool {
     true
 }
 
+/// The pointer is there from now on, and behind the lock the keyboard goes along with it.
+priv fn World.put_pointer(mut w: World, x: f64, y: f64) {
+    let shut = w.guard.is_shut()
+    let from: Option<u64> = if shut { w.output_under(w.seat.x, w.seat.y) } else { .None }
+    w.seat.x = x
+    w.seat.y = y
+    w.hold_pointer()
+    if shut { w.lead_keyboard(from) }
+}
+
 /// Puts the pointer at a place, in logical pixels.
 pub fn World.point(mut w: World, time: u32, x: f64, y: f64) { w.nudge(time, x, y, [x - w.seat.x, y - w.seat.y, x - w.seat.x, y - w.seat.y]) }
 
@@ -386,9 +396,7 @@ pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
         .Held => { if drifted { w.end_drift() }; return }
         .To { x: near_x, y: near_y } => { x = near_x; y = near_y }
     }
-    w.seat.x = x
-    w.seat.y = y
-    w.hold_pointer()
+    w.put_pointer(x, y)
     if w.seat.haul is .Some(h) { w.go_along(h); return }
     if w.seat.drag is .Some(d) { if d.x { w.x_drag_to(time) } else { w.drag_to(time); return } }
     let _ = refocus_pointer(mut w, true)
@@ -399,9 +407,7 @@ pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
 /// The pointer is there now, though nobody is known to have moved it.
 pub fn World.rest_at(mut w: World, x: f64, y: f64) {
     if !(w.reach(x, y) is .Free) || w.keeps_pointer() { return }
-    w.seat.x = x
-    w.seat.y = y
-    w.hold_pointer()
+    w.put_pointer(x, y)
     let _ = refocus_pointer(mut w, false)
 }
 
