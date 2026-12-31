@@ -14,7 +14,7 @@ import { applyPreset, OUTPUTS, state } from "../state"
 import { presetByName } from "../tokens/presets"
 import type { Look } from "../tokens/schema"
 import { parseHex } from "../tokens/color"
-import { buildTheme, type Theme } from "../scene/theme"
+import { buildTheme, isStill, type Theme } from "../scene/theme"
 import { flatOf } from "../scene/wallpaper"
 import { clearPhoto, photoFromUrl } from "../photo/photo"
 import { arrivalField, blendFrame, ease, FEATHER, featherOf, GLOW_STRENGTH, isKind, KINDS, lumaGrid, type Easing, type Field, type FieldInputs, type Kind, type Pt } from "./field"
@@ -239,6 +239,8 @@ export async function startTransition(o: TransitionOpts): Promise<{ ok: true; ki
   const toP = presetByName(o.to)!
   fromTheme = buildTheme(fromP.look, fromP.desktop, fromP.name)
   const fromPicture = await pictureOf(fromTheme).catch(() => fromTheme!.comp.background)
+  // Asked before the incoming look's desktop takes the place of this one.
+  const still = (o.play || o.t === undefined) && isStill(state.desktop)
   // The desktop ends where `look apply` leaves it.
   applyPreset(toP.name, "a", { fresh: true })
   if (o.photo) {
@@ -285,6 +287,13 @@ export async function startTransition(o: TransitionOpts): Promise<{ ok: true; ki
   tx.fromName = fromP.name
   tx.toName = toP.name
   tx.origin = field.origin
+  // scootbg shows the new picture at once then. A frame asked for by `t` is a
+  // picture to look at, not motion.
+  if (still) {
+    const r = { ok: true as const, kind, t: 1, origin: tx.origin, fieldMs: tx.fieldMs, frameMs: 0, band: tx.band }
+    endTransition()
+    return r
+  }
   tx.active = true
   if (o.play || o.t === undefined) {
     tx.t = 0

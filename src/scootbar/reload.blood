@@ -167,9 +167,9 @@ priv fn Bar.pace_fade(mut b: Bar) needs { std.sys.Clock } {
     if b.glide.next(std.sys.Clock.now()) is .Some(at) { b.waits.wake(.Fade, at) } else { b.waits.still(.Fade) }
 }
 
-/// Shows the next colors of a fade.
-pub fn Bar.fade(mut b: Bar) needs { std.sys.Clock } {
-    let .Some(theme) = b.glide.step(std.sys.Clock.now()) else { return }
+/// Shows the colors of a fade as they are at `now`.
+pub fn Bar.fade(mut b: Bar, now: u64) needs { std.sys.Clock } {
+    let .Some(theme) = b.glide.step(now) else { return }
     b.config.look.wear(theme)
     b.painter.recolor(b.config.look)
     b.pops.undressed = true

@@ -78,19 +78,24 @@ priv fn Stillness.take(mut s: Stillness, now: u64, wait: i32) -> bool needs { st
         .Is(on) => { s.on = on; s.pause = FIRST_NS }
         // A scoot from before there was such a thing: it would refuse again.
         .Refused => { s.close(); return false }
+        .NotNow => { s.close(); s.later(now); return false }
         .Other => {}
     }
     true
 }
 
 @derive(Copy, Eq, Show)
-enum Still { Is(bool), Refused, Other }
+enum Still { Is(bool), Refused, NotNow, Other }
 
 fn read_still(line: str) -> Still {
     let doc = try { std.json.Doc.parse(line)? } catch { std.json.Bad { .. } => return .Other }
     let root = doc.root()
     let kind = if root.get("type") is .Some(v) { v.as_str() ?? "" } else { "" }
-    if kind == "error" { return .Refused }
+    if kind == "error" {
+        let why = if root.get("message") is .Some(v) { v.as_str() ?? "" } else { "" }
+        // One that only has no place left may have one later.
+        return if why.contains("unknown variant") { .Refused } else { .NotNow }
+    }
     if kind != "accessibility" { return .Other }
     // One that does not name it knows no such setting.
     .Is(if root.get("reduce_motion") is .Some(v) { v.as_bool() ?? false } else { false })

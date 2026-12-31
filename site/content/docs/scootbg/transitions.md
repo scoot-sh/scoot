@@ -33,6 +33,10 @@ While a transition runs, `query` reports it: `"transition":"bloom"`.
 `set` returns once the last frame is on screen, and a newer `set`
 mid-transition starts from the frame showing then.
 
+With scoot's [`reduce-motion`](../scoot/configure.md#reduced-motion) on,
+every transition is skipped and the new wallpaper shows at once, whatever
+the flags or keys say. One that is running when you turn it on ends there.
+
 ## Options
 
 Each flag has a matching `[wallpaper]` key, so scoot animates its own
@@ -157,7 +161,7 @@ If memory runs out, the transition ends at once at the final wallpaper.
 
 > **Symptom:** *the change lands at once, no animation.*
 > No `--transition` on the request (the default is `none`), a zero
-> duration, or a `clear` (always instant). With a `[wallpaper]` section,
+> duration, a `clear` (always instant), or scoot's `reduce-motion` is on. With a `[wallpaper]` section,
 > check the keys are strings and the table you mean carries them.
 >
 > **Symptom:** *a bloom opens from the middle of my photo.*

@@ -46,7 +46,7 @@ test "reduced motion is off as usual, and wins over all that asks for motion" {
     assert o.motion.on && o.wallpaper is .Some(w) && w.says()
     let p = parse(std.bytes.of_str("${moving}[accessibility]\nreduce-motion = true\n"))?
     assert !p.motion.on && p.motion.length == o.motion.length && p.fade is .None && p.notes.is_empty() && p.strays.is_empty()
-    assert p.wallpaper is .Some(w) && w.job(scoot.wallpaper.Places { folder: .None, home: "" })?.json == "{\"image\":\"/a\"}" && p.wishes() is .Accessibility { reduce_transparency: glass, reduce_motion } && !glass && reduce_motion
+    assert p.wallpaper is .Some(w) && w.job(scoot.wallpaper.Places { folder: .None, home: "" })?.json == "{\"image\":\"/a\",\"transition\":\"fade\"}" && p.wishes() is .Accessibility { reduce_transparency: glass, reduce_motion } && !glass && reduce_motion
     assert refusal("[accessibility]\nreduce-motion = 1").contains("accessibility.reduce-motion")
 }
 

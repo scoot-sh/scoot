@@ -8,7 +8,8 @@ test "only a plain yes is one" {
     assert read_still(YES) == .Is(true) && read_still(NO) == .Is(false)
     for unsure in ["{\"type\":\"accessibility\"}", "{\"type\":\"accessibility\",\"reduce_motion\":1}", "{\"type\":\"accessibility\",\"reduce_motion\":null}"] { assert read_still(unsure) == .Is(false) }
     for other in ["", "[]", "4", "nonsense", "{}", "{\"type\":4}", "{\"type\":\"subscribed\",\"events\":[\"accessibility\"]}"] { assert read_still(other) == .Other }
-    assert read_still("{\"type\":\"error\",\"message\":\"no\"}") == .Refused
+    assert read_still("{\"type\":\"error\",\"message\":\"bad request: unknown variant `accessibility`, expected `ok`\"}") == .Refused
+    for full in ["{\"type\":\"error\",\"message\":\"refused: too many\"}", "{\"type\":\"error\"}", "{\"type\":\"error\",\"message\":4}"] { assert read_still(full) == .NotNow }
 }
 
 /// scoot, once it let in who asks and heard the question.
@@ -45,9 +46,17 @@ test "the answer is followed, survives scoot, and is asked for again" {
             assert !s.hear(6 * S - 1) && s.fd() < 0 && !s.hear(6 * S) && s.fd() >= 0
             answers(mut next, NO)
             assert s.hear(6 * S) && !s.on
-            // An older one refuses, and is left alone.
+            // One that has no place left is asked again, later each time.
             s.ask(0)
-            answers(mut next, "{\"type\":\"error\",\"message\":\"no such event\"}")
+            answers(mut next, "{\"type\":\"error\",\"message\":\"refused: too many connections\"}")
+            assert !s.hear(0) && s.fd() < 0 && s.wakes() == .Some(1 * S) && !s.hear(1 * S) && s.fd() >= 0
+            answers(mut next, "{\"type\":\"error\",\"message\":\"refused: too many connections\"}")
+            assert !s.hear(1 * S) && s.fd() < 0 && s.wakes() == .Some(3 * S) && !s.hear(3 * S)
+            answers(mut next, YES)
+            assert s.hear(3 * S) && s.on
+            // An older one does not know the question, and is left alone.
+            s.ask(0)
+            answers(mut next, "{\"type\":\"error\",\"message\":\"unknown variant `accessibility`\"}")
             assert !s.hear(0) && s.fd() < 0 && s.wakes() is .None
             next.release()
         }

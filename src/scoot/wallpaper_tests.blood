@@ -60,11 +60,3 @@ test "whatever it says, what is handed over is JSON of one line" {
         back.is_object() && !j.json.contains("\n")
     }) == ""
 }
-
-test "a still wallpaper keeps all but how it turns into the next, wherever that is said" {
-    let moves = "transition = \"wipe\"\nduration-ms = \"9\"\neasing = \"linear\"\nangle = \"4\"\nposition = \"center\"\nfeather = \"2\"\nglow = \"1\"\n"
-    // An output may be called as a setting is.
-    let s = of("image = \"/a\"\nmode = \"fit\"\n${moves}[output.glow]\ncolor = \"x\"\n${moves}[times]\nday = \"07:00\"\n")
-    assert s.problems.is_empty() && s.still().says()
-    assert (try { s.still().job(Places { folder: .None, home: "" })?.json } catch { Unusable { why } => why }) == job("image = \"/a\"\nmode = \"fit\"\n[output.glow]\ncolor = \"x\"\n[times]\nday = \"07:00\"\n").split(" ").get(1)?
-}

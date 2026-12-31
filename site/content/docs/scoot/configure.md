@@ -275,7 +275,7 @@ With `reduce-motion = true`:
 |---|---|
 | Window and workspace slides, fade-ins (`[animation]`) | Windows are in place at once. |
 | A new look's fading colors, in scoot and in the bar | The new colors show at once. |
-| The wallpaper's transition (`[wallpaper] transition`, yours or the look's) | The new picture shows at once. |
+| Every wallpaper [transition](../scootbg/transitions.md): the look's, yours in `[wallpaper]`, a workspace's, and `scootbg set --transition` | The new picture shows at once. |
 | The bar's popups | They open in place. |
 | The launcher | It opens, closes and moves its highlight at once. |
 | Notification cards, the notification center and toasts | They appear, move up and go at once. |
@@ -283,12 +283,11 @@ With `reduce-motion = true`:
 
 You need not change the look: its `[effects] motion` and
 `[wallpaper] transition` stay as they are, and count again once the setting
-is off. scoot, the bar and scootnotify follow a reload at once, the launcher
-and the lock screen the next time they open.
+is off. The wallpaper you chose stays. scoot, the bar, scootnotify and scootbg
+follow a reload at once, the launcher and the lock screen the next time they
+open.
 
-Three things still move: an animated wallpaper, a transition you name
-yourself with `scootbg set --transition`, and the login screen, which runs before
-your session: set `motion = "none"` in
+The login screen still moves, because it runs before your session: set `motion = "none"` in
 [its `greet.toml`](../scootgreet/screen.md#settings).
 
 ## Toasts

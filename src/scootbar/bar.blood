@@ -157,7 +157,7 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
             b.modules.hear(part, how, b.config, mut b.disks.reach)
             b.pops.stale = true
         }
-        .Fade => b.fade()
+        .Fade => b.fade(std.sys.Clock.now())
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
         .Pops | .Frame | .Stalled => {}
@@ -165,8 +165,11 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
         .Door => b.server.accept()
         .Disk => b.hear_disks()
         .Roll => b.roll()
-        // What is open is dressed anew.
-        .Still => if b.still.hear(std.sys.Clock.now()) { b.settle_pops(true) }
+        // What is open is dressed anew, and a look on its way in is there.
+        .Still => if b.still.hear(std.sys.Clock.now()) {
+            if b.still.on { b.fade(std.u64.MAX) }
+            b.settle_pops(true)
+        }
     }
 }
 

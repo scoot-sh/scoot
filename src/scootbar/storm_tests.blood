@@ -204,7 +204,7 @@ priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, s
     r.b.link.wire.fill()?
     while r.b.link.wire.next()? is .Some(e) { r.b.event(e)? }
     let now = std.sys.Clock.now()
-    while r.b.waits.due(now) is .Some(who) { if who == .Fade { r.b.fade() } else if who == .Titles && r.b.pace.armed { r.b.pace.rang() } }
+    while r.b.waits.due(now) is .Some(who) { if who == .Fade { r.b.fade(std.sys.Clock.now()) } else if who == .Titles && r.b.pace.armed { r.b.pace.rang() } }
     r.b.follow_wish()
     r.b.headlines()
     r.b.spread()
