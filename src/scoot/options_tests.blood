@@ -39,6 +39,17 @@ test "motion is off until it is asked for, and as asked" {
     assert p.motion.easing is .EaseOut && p.notes.len() == 1
 }
 
+test "reduced motion is off as usual, and wins over all that asks for motion" {
+    assert parse(b"")?.wishes() is .Accessibility { reduce_transparency: glass, reduce_motion } && !glass && !reduce_motion
+    let moving = "[animation]\nenabled = true\n[wallpaper]\nimage = \"/a\"\ntransition = \"fade\"\n"
+    let o = parse(std.bytes.of_str(moving))?
+    assert o.motion.on && o.wallpaper is .Some(w) && w.says()
+    let p = parse(std.bytes.of_str("${moving}[accessibility]\nreduce-motion = true\n"))?
+    assert !p.motion.on && p.motion.length == o.motion.length && p.fade is .None && p.notes.is_empty() && p.strays.is_empty()
+    assert p.wallpaper is .Some(w) && w.job(scoot.wallpaper.Places { folder: .None, home: "" })?.json == "{\"image\":\"/a\"}" && p.wishes() is .Accessibility { reduce_transparency: glass, reduce_motion } && !glass && reduce_motion
+    assert refusal("[accessibility]\nreduce-motion = 1").contains("accessibility.reduce-motion")
+}
+
 test "what is wrong refuses the file and says where" {
     assert refusal("[laoyut]") == "unknown field `laoyut`" && refusal("[layout]\ngab = 1") == "unknown field `layout.gab`"
     assert refusal("[layout]\ngap = \"5\"") == "`layout.gap` takes a whole number, not \"5\""

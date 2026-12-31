@@ -650,3 +650,49 @@ test "a zone on a disk that does not answer keeps neither the clock nor the pass
     }
 }
 
+
+/// scoot, for one who asks once: whether anybody did within five seconds.
+priv fn says_still(door: i32, on: bool) -> bool needs { std.os.Libc } {
+    let ready = std.os.poll_batch(door, 1)
+    if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 5000) ?? 0i32) == 0 { return false }
+    let listener = std.os.from_raw(door)
+    let line: i32 = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move listener)
+    let _ = std.os.Libc.write(line, std.bytes.of_str("{\"type\":\"subscribed\"}\n{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":${on}}\n")) ?? 0
+    // Until who asked has gone.
+    let cup: Vec<u8> = Vec.zeroed_u8(256)
+    while (std.os.Libc.read(line, mut cup) ?? 0) > 0 {}
+    std.os.close_quiet(std.os.from_raw(line))
+    line >= 0
+}
+
+test "the field stands still if scoot asks for that, and a scoot that says nothing keeps nobody waiting" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("SCOOT_SOCKET", "${dir}/s")?), std.sys.Clock.Test } {
+                for on in [true, false] {
+                    std.os.unlink_quiet("${dir}/s")
+                    let door = std.os.into_raw(std.os.unix_listen("${dir}/s", 4)?)
+                    let r = locked(1)?
+                    let reach = scootkit.reach.new()
+                    scope {
+                        let scoot = fork { says_still(door, on) }
+                        r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
+                        assert std.tasks.Task.join_ok(move scoot)
+                    }
+                    assert (r.l.kit.look.motion == .Still) == on
+                    // And now nobody answers.
+                    r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
+                    assert r.l.kit.look.motion != .Still
+                    r.go(50)?
+                    r.c.key(Q)
+                    r.c.key(ENTER)
+                    r.go(50)?
+                    assert r.question()
+                    r.close()
+                    std.os.close_quiet(std.os.from_raw(door))
+                }
+            }
+        }?
+    }
+}

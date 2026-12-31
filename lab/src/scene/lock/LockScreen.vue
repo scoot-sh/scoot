@@ -64,9 +64,10 @@ const m = computed(() => props.login ?? state.lock)
 // The kit's field reads its colors and curve from the auth theme: the
 // look's, at text scale 1 and without high contrast (scootlock has
 // neither setting). A look with no motion (`[effects] motion` unset or
-// "none") is reduced motion, as scootlock reads it from greet.toml; the
+// "none") is reduced motion, as scootlock reads it from greet.toml, and so
+// is scoot's `[accessibility] reduce-motion`, which it asks scoot for; the
 // lab's switch and the page's prefers-reduced-motion add to it.
-provideAuthTheme(() => ({ reducedMotion: t.value.r.effects.motion === "none" }))
+provideAuthTheme(() => ({ reducedMotion: t.value.r.effects.motion === "none" || t.value.desktop.accessibility.reduceMotion }))
 const paint = injectWallpaper()
 const out = computed(() => OUTPUTS[state.output])
 const p = computed(() => t.value.r.palette)

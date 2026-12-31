@@ -5,6 +5,7 @@ namespace scoot.server
 fn Server.take_look(mut s: Server, mut o: scoot.options.Options, fade: Option<scootkit.ease.Fade>, mut r: Report) needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
     let _ = r.section(s.options, mut o, "appearance")
     s.world.wear(o.look, fade)
+    if o.reduce_motion { s.world.land() }
     s.take_pointer(o)
 }
 

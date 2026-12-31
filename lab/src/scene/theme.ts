@@ -88,6 +88,11 @@ export function buildTheme(look: Look, given: DesktopConfig, basePreset: string,
   const bar = barLook(look, r, state.barLayout === "default" ? followGap({ ...desktop, bar: builtInBar() }) : desktop)
   const launch = launchLook(look, r)
   const notify = notifyLook(look, r)
+  // scoot's reduce-motion (or the lab's switch) wins over the look: each app
+  // reads its curve as "none". The look's own tokens (`r`) stay what they are.
+  if (desktop.accessibility.reduceMotion || state.reducedMotion) {
+    for (const app of [bar, launch, notify]) app.motion = "none"
+  }
   const gaps = drawnGaps(look, mode)
   const native = mode === "native"
   const lab: LabExt = native ? {} : (look.lab ?? {})

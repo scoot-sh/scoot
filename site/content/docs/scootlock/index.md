@@ -337,8 +337,9 @@ The password field moves with your look's `[effects] motion`: it lifts
 as you start typing, a spinner turns once a check has taken 300 ms, and
 the field shakes when a password is refused. `spring` moves it with the
 look's `motion-bounce`; `ease-out` without overshoot. A look with
-`motion = "none"`, or no `motion` at all,
-keeps the field still: no lift, spinner or shake, and its fades take at
+`motion = "none"`, or no `motion` at all, or
+[`[accessibility] reduce-motion`](../scoot/configure.md#reduced-motion) in
+scoot's config keeps the field still: no lift, spinner or shake, and its fades take at
 most 120 ms. "Unlocking…" and the failure message show either way.
 
 Motion never slows unlocking: keys and the password check go on while

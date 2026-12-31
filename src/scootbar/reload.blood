@@ -128,7 +128,7 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, f
     let shown = b.config.look.theme()
     b.config = config
     // With no bar to be seen there is nobody to fade for.
-    let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden { .None } else { fade }, std.sys.Clock.now())
+    let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden || b.still.on { .None } else { fade }, std.sys.Clock.now())
     b.config.look.wear(first)
     if same {
         b.painter.follow(b.config)

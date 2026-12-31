@@ -123,7 +123,7 @@ pub enum Response {
     Workspaces(WorkspaceSnapshot)
     Columns(ColumnsSnapshot)
     Switcher(SwitcherState)
-    Accessibility { reduce_transparency: bool = false }
+    Accessibility { reduce_transparency: bool = false, reduce_motion: bool = false }
     Locked { locked: bool }
     LockChanged { locked: bool }
     LookChanged { @ipc.Json(null) name: Option<str>, source_hash: str }

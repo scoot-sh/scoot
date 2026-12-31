@@ -49,6 +49,9 @@ pub struct Screen {
     /// It has not said yet that it is so large.
     waits: Option<u64> = .None
     scale: i64 = 120
+    /// Nothing is to move, whatever the look says; and what it says.
+    still: bool = false
+    curve: Curve
     /// What is behind it all, and the output the cards were drawn for.
     frost: scootui.frost.Frost
     over: u32 = 0
@@ -111,8 +114,9 @@ pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64, m
     if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
     let font_said: Vec<str> = []
     let (text, found) = try { font_for(font, look, mut font_said, mut reach)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
+    let curve = look.curve
     let s = Screen {
-        sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(move text),
+        sh, curve, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(move text),
         scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(), toaster: Toaster.new(), frost: scootui.frost.Frost.here(),
     }
     s.warnings.append_move(move font_said)
@@ -158,6 +162,8 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now
     if look is .Some(l) {
         let other = l.font != s.closet.look.font || l.font_file != s.closet.look.font_file || l.title_weight != s.closet.look.title_weight
         s.closet = Closet.new(l.clone())
+        s.curve = l.curve
+        s.calm()
         if other {
             try {
                 let (text, files) = font_for(s.font, l, mut s.warnings, mut reach)?
@@ -185,7 +191,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now
 }
 
 /// What follows from settings and look together.
-priv fn Screen.dress(mut s: Screen) {
+fn Screen.dress(mut s: Screen) {
     s.moves.stop()
     s.sprites.clear()
     let landed = std.mem.take(mut s.moves.landed)

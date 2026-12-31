@@ -17,11 +17,15 @@ pub struct Toast {
 @derive(Eq)
 pub enum Told {
     Toast(Toast)
-    /// The user wants less transparency, or no longer.
-    Reduce(bool)
+    /// What the user wants less of.
+    Reduce(Less)
     Refused
     Other
 }
+
+/// What there is to be less of: transparency, and motion. An older scoot says nothing of the second.
+@derive(Copy, Eq, Show)
+pub struct Less { pub glass: bool = false, pub motion: bool = false }
 
 /// What the daemon wants to hear from scoot. An older scoot knows no toasts and
 /// refuses the question as a whole.
@@ -39,7 +43,7 @@ pub fn Hearing.question(e: Hearing) -> str {
 /// What is left to listen to when scoot refused, or went; and what to say of it.
 pub fn Hearing.lost(e: Hearing, refused: bool) -> (Hearing, str) {
     if refused && e == .Both { return (.Setting, "scoot refused the toast subscription; no scoot toasts") }
-    (.Deaf, "scoot's event subscription ${if refused { "was refused" } else { "is gone" }}; toasts and reduced transparency are off until a restart")
+    (.Deaf, "scoot's event subscription ${if refused { "was refused" } else { "is gone" }}; toasts, reduced transparency and reduced motion are off until a restart")
 }
 /// No longer line than this is taken from scoot.
 pub const MAX_TOLD: u64 = 16384
@@ -51,7 +55,7 @@ pub fn read_told(line: str) -> Told {
     let w = doc.root()
     let kind = text_in(w, "type")
     if kind == "error" { return .Refused }
-    if kind == "accessibility" { if w.get("reduce_transparency") is .Some(v) { if v.as_bool() is .Some(on) { return .Reduce(on) } } }
+    if kind == "accessibility" { if w.get("reduce_transparency") is .Some(v) { if v.as_bool() is .Some(glass) { return .Reduce(Less { glass, motion: flag_in(w, "reduce_motion") }) } } }
     if kind == "toast" { if read_toast(w) is .Some(t) { return .Toast(t) } }
     .Other
 }

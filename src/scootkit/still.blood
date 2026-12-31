@@ -1,0 +1,97 @@
+/// Whether the user wants nothing to move by itself. scoot has the setting
+/// (`[accessibility] reduce-motion`) and says so at once, and again when it changes.
+namespace scootkit.control
+
+const ASKS: str = "{\"type\":\"subscribe\",\"events\":[\"accessibility\"]}\n"
+priv const FIRST_NS: u64 = 1_000_000_000
+priv const LAST_NS: u64 = 60_000_000_000
+
+/// Off until scoot says otherwise, and for good without one.
+pub struct Stillness {
+    pub on: bool = false
+    /// One connection, or none.
+    priv call: Vec<Call> = []
+    /// When to connect again, and how long to wait after that.
+    priv again: Option<u64> = .None
+    priv pause: u64 = 1_000_000_000
+}
+
+pub fn Stillness.new() -> Stillness { Stillness {} }
+
+/// Asks scoot, and to be told of changes.
+pub fn Stillness.ask(mut s: Stillness, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    s.close()
+    let .Some(path) = scoot_path() else { return }
+    try { s.call.push(Call.to(path, ASKS)?) } catch { std.os.Errno { code } => {
+        // Another compositor's session has no such socket, or one that a scoot left behind.
+        if code != std.os.ENOENT && code != std.os.ECONNREFUSED { s.later(now) }
+    } }
+}
+
+priv fn Stillness.later(mut s: Stillness, now: u64) {
+    s.again = .Some(now + s.pause)
+    s.pause = std.num.min(s.pause * 2, LAST_NS)
+}
+
+pub fn Stillness.close(mut s: Stillness) needs { std.os.Libc } {
+    for c in s.call { c.close() }
+    s.call.clear()
+    s.again = .None
+}
+
+/// To wait for with other things; -1 without a connection.
+pub fn Stillness.fd(s: Stillness) -> i32 { if s.call.len() > 0 { s.call[0].socket() } else { -1 } }
+
+/// When to call `hear` though nothing came.
+pub fn Stillness.wakes(s: Stillness) -> Option<u64> { s.again }
+
+/// Takes in what scoot said, without waiting. True if that is another answer than before.
+/// Once scoot is gone the last answer stays.
+pub fn Stillness.hear(mut s: Stillness, now: u64) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if s.again is .Some(at) && now >= at { s.ask(now) }
+    let was = s.on
+    while s.call.len() > 0 { if !s.take(now, 0) { break } }
+    s.on != was
+}
+
+/// For a program that is soon gone: waits for the answer, `ms` at most for each line, and asks
+/// no more.
+pub fn Stillness.settle(mut s: Stillness, ms: i32) -> bool needs { std.os.Libc } {
+    // It agrees, then it answers.
+    for _ in 0..2 { if s.call.len() == 0 || !s.take(0, ms) { break } }
+    s.close()
+    s.on
+}
+
+/// Takes one line; false if there is none.
+priv fn Stillness.take(mut s: Stillness, now: u64, wait: i32) -> bool needs { std.os.Libc } {
+    let line = try { s.call[0].next_line(wait)? } catch { std.os.Errno { code } => {
+        if code == std.os.ETIMEDOUT { return false }
+        Option<str>.None
+    } }
+    let .Some(said) = line else {
+        s.close()
+        s.later(now)
+        return false
+    }
+    match read_still(said) {
+        .Is(on) => { s.on = on; s.pause = FIRST_NS }
+        // A scoot from before there was such a thing: it would refuse again.
+        .Refused => { s.close(); return false }
+        .Other => {}
+    }
+    true
+}
+
+@derive(Copy, Eq, Show)
+enum Still { Is(bool), Refused, Other }
+
+fn read_still(line: str) -> Still {
+    let doc = try { std.json.Doc.parse(line)? } catch { std.json.Bad { .. } => return .Other }
+    let root = doc.root()
+    let kind = if root.get("type") is .Some(v) { v.as_str() ?? "" } else { "" }
+    if kind == "error" { return .Refused }
+    if kind != "accessibility" { return .Other }
+    // One that does not name it knows no such setting.
+    .Is(if root.get("reduce_motion") is .Some(v) { v.as_bool() ?? false } else { false })
+}

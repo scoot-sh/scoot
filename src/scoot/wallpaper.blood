@@ -195,6 +195,24 @@ pub fn Sheet.under(mine: Sheet, look: Sheet) -> Sheet {
     s
 }
 
+/// What says how one wallpaper turns into the next.
+priv const MOVES: str = "transition duration-ms easing angle position feather glow"
+
+/// The same, each there at once.
+pub fn Sheet.still(s: Sheet) -> Sheet { Sheet { entries: unmoved(s.entries), problems: s.problems.clone(), dropped: s.dropped.clone() } }
+
+/// An output or a variant may have the name of a key; it is a table.
+priv fn unmoved(all: [toml.Entry]) -> Vec<toml.Entry> {
+    let out: Vec<toml.Entry> = []
+    for e in all {
+        match e.value {
+            .Table { entries } => out.push(toml.Entry { key: e.key.clone(), value: .Table { entries: unmoved(entries) } })
+            _ => if !scoot_look.is_word(MOVES, e.key) { out.push(e.clone()) }
+        }
+    }
+    out
+}
+
 /// What the program is started with.
 @derive(Eq, Show)
 pub struct Job {

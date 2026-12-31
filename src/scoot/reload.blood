@@ -157,7 +157,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     s.world.set_rules(o.rules)
     s.take_binds(was, o, mut r)
     s.keyboard.refresh()
-    if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
+    if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, o.wishes()) }
     let _ = r.section(was, mut o, "toast")
     s.toasts = o.toasts
     if r.section(was, mut o, "scroll") { s.hands.rest() }

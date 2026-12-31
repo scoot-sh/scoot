@@ -161,7 +161,10 @@ update the pin in `nix/design-lab.nix`.
   (PAM's messages, names) goes through one sanitizer, `boundText` in
   `src/scene/auth/text.ts`, the twin of `scootui::bound_text`. The header's
   **Reduced motion** switch (or the page's `prefers-reduced-motion`) shows
-  the reduced variants.
+  the reduced variants. The switch, like
+  `desktop.accessibility.reduceMotion` (scoot's `[accessibility]
+  reduce-motion`), also stills the bar's popups, the launcher, the
+  notification cards and the center.
 - **The editor**: every look leaf with scoot's names, types, ranges and
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
   desktop config around a look (gap, bar geometry, animation), which is
@@ -280,7 +283,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: the layout preset's; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setAuthKit({ view?, state?, ... })` | show the auth kit (`view` `"sheet"`, `"lock"` or `"greeter"`) and drive its states; the options merge into its current state. The tool's schema lists them |
   | `lab.authKitReport()` | the auth kit's solved scrim and each text's contrast over the pixels behind it |
-  | `lab.setReducedMotion(on)` | the lab's reduced-motion switch |
+  | `lab.setReducedMotion(on)` | the lab's reduced-motion switch: the auth kit, bar popups, launcher, cards and center stand still |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state, `icons` (the sample Power group's app icon on its tile) |
