@@ -327,12 +327,6 @@ c.page.u32(LISTS + ROOM + k * 4)
     w.relayout = true
 >>>>
 
-<<<< scoot/lock.blood  # between two screens the pointer sends the lock's keyboard to the first
-    if to is .None || to == from { return }
-====
-    if to == from { return }
->>>>
-
 <<<< scoot/lock.blood  # a dark screen under the pointer sends the lock's keyboard to the first
 else if has || points { n += 1 }
 ====
