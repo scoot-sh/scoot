@@ -5,9 +5,17 @@
 #
 # `claude.code.enable` is deliberately left off: devenv would then generate
 # `.claude/settings.json` and replace the hand-maintained one there.
-{ pkgs, lib, ... }:
+{
+  pkgs,
+  lib,
+  inputs,
+  ...
+}:
 let
-  dev = import ./nix/dev-shell.nix pkgs;
+  dev = import ./nix/dev-shell.nix {
+    inherit pkgs;
+    blood = inputs.blood-nix.packages.${pkgs.stdenv.hostPlatform.system}.blood;
+  };
 in
 {
   packages = dev.tools ++ dev.compositorDeps;

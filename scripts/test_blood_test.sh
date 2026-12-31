@@ -75,7 +75,7 @@ PATH=$dir/bin:$PATH BLOOD_FRESH=1 try "with a cache for each group" 0 5
 apart="$(cut -d' ' -f1 "$dir/caches" | sort -u | wc -l) of $(wc -l <"$dir/caches"), $(cut -d' ' -f2 "$dir/caches" | sort -u | wc -l) of packages"
 if [ "$(echo $apart)" = "4 of 4, 1 of packages" ]; then echo "ok: no two groups share one"; else bad=1; echo "FAILED: no two groups share one: $apart"; cat "$dir/caches"; fi
 rm -rf "$dir/proved" "${dir:?}/bin"
-# With the store of this checkout Blood looks for the tests of another one here, and finds none of that name.
+# The store of this checkout is no store for another one.
 mkdir "$dir/other"
 cp -r "$t" "$dir/other/"
 cd "$dir/other/t/src"

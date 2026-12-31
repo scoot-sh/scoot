@@ -24,7 +24,7 @@ change is held to are in [`CLAUDE.md`](../CLAUDE.md).
 nix develop            # Blood's compiler and every dependency, on Linux or macOS
 scripts/blood-test     # every test; Linux (a Mac runs those of the client)
 scripts/blood-build    # every program as it ships, into the folder it names
-scripts/update-blood   # move the repository to the newest release of Blood
+scripts/update-blood   # move the repository to the newest Blood that blood-nix has
 ```
 
 `nix develop .#blood-ci` (Linux) is a smaller one with only what the programs
@@ -33,7 +33,8 @@ and their tests take, and CI's. On a Mac scoot is its client alone:
 [`docs/README.md`](../docs/README.md) is where to start in the code, and
 [`docs/TESTS.md`](../docs/TESTS.md) says what each test command proves.
 
-`scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
+The compiler comes from [blood-nix](https://github.com/steveyackey/blood-nix), an input of the
+flake whose tags are Blood's versions. `scripts/update-blood` moves scoot to its newest tag, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at

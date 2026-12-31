@@ -130,7 +130,7 @@ on:
       - 'scripts/blood-sbom'
       - 'scripts/test_blood_sbom.py'
       # What the SBOM is read from.
-      - 'nix/blood.nix'
+      - 'nix/blood-release.json'
       - 'package.lock'
       - 'nix/blood-portable-cc.nix'
       - 'src/licenses/**'

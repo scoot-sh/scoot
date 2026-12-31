@@ -1,0 +1,7 @@
+/// The wallpaper, as a program.
+Package {
+    name: "scootbg_main"
+    entry: "scootbg_main.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scootbg", source: .Path { path: "../scootbg" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }]
+}

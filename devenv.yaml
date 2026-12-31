@@ -8,5 +8,12 @@
 inputs:
   nixpkgs:
     url: git+https://github.com/NixOS/nixpkgs?rev=78cc855faf4382e44b781c23bf9f456b924ef0e2&shallow=1
+  # The Blood compiler, of the same tag as in flake.nix; scripts/update-blood
+  # moves both.
+  blood-nix:
+    url: git+https://github.com/steveyackey/blood-nix?ref=refs/tags/v0.0.28&shallow=1
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   devenv:
     url: git+https://github.com/cachix/devenv?ref=main&shallow=1

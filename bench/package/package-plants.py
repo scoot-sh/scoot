@@ -28,7 +28,7 @@ PLANTS = [
     # The CI job and what starts it.
     ("a blood change runs nothing", CI, "bloodtest.rules)\n                  blood=true ;;",
      "bloodtest.rules) ;;", FILTERS),
-    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-itself.c |", "nix/blood-itself.c |", FILTER_TESTS),
+    ("the compiler's pin does not run blood", CI, "nix/blood-release.json | nix/blood-apps.nix)", "nix/blood-apps.nix)", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
     ("a blood change runs the lab's jobs too", CI, "bloodtest.rules)\n                  blood=true",
      "bloodtest.rules)\n                  docs_site=true\n                  blood=true", FILTER_TESTS),
@@ -75,10 +75,11 @@ PLANTS = [
     ("a package under a name no Rust one has", "nix/blood-apps.nix", 'binary = "scoot-look";', 'binary = "scootlook";', SWITCH),
     ("the greeter is left out", "nix/blood-apps.nix", "    scootgreet = {", "    scootgreeter = {", SWITCH),
     # Moving to another release of the compiler.
-    ("the hash goes to the wrong system", "scripts/update-blood", "{n;s/sha256", "{s/sha256", UPDATE),
-    ("a system without an archive is let through", "scripts/update-blood", "grep -Eqx '[0-9a-f]{64}' ||", "grep -Eq '' ||", UPDATE),
+    ("the newest version is the last word", "scripts/update-blood", "sort -t . -k1,1n -k2,2n -k3,3n", "sort", UPDATE),
+    ("a system without an archive is let through", "scripts/update-blood", "{43}=\"' ||", "{43}=\"' || true ||", UPDATE),
+    ("a tag that has another Blood is taken", "scripts/update-blood", '[ "$said" = "$version" ] ||', "true ||", UPDATE),
     ("any word is a version", "scripts/update-blood", "grep -Eqx '[0-9]+(\\.[0-9]+)+'", "grep -q .", UPDATE),
-    ("the pin's version line has moved", "nix/blood.nix", '  version = "0.', '   version = "0.', UPDATE),
+    ("the pin's line has moved", "flake.nix", '    url = "github:steveyackey/blood-nix/v', '     url = "github:steveyackey/blood-nix/v', UPDATE),
 ]
 
 

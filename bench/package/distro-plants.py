@@ -103,8 +103,8 @@ def main():
             return done.returncode == 0, done.stdout
 
         def build(of="", to="packages", limit=1500):
-            packages = (f'(builtins.getFlake "path:{ROOT}").inputs.nixpkgs.legacyPackages.${{builtins.currentSystem}}'
-                        f'.callPackage {copy}/nix/blood-distro.nix {{ version = "0.9.0"; }}')
+            packages = (f'(with (builtins.getFlake "path:{ROOT}").inputs; nixpkgs.legacyPackages.${{builtins.currentSystem}}'
+                        f'.callPackage {copy}/nix/blood-distro.nix {{ version = "0.9.0"; blood = blood-nix.packages.${{builtins.currentSystem}}.blood; }})')
             return run(["nix", "build", "--impure", "--option", "accept-flake-config", "false", "--cores", "4",
                         "-L", "--out-link", f"{tmp}/{to}", "--expr", f"({packages}).{machine}{of}"], limit)
 

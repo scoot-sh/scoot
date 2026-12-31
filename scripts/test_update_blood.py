@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for scripts/update-blood, on releases in a throwaway folder."""
+"""Tests for scripts/update-blood, on a blood-nix in a throwaway folder."""
+import json
 import os
 import shutil
 import subprocess
@@ -8,7 +9,8 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOSTS = ["linux-arm64", "linux-x86_64", "macos-arm64"]
+SYSTEMS = {"x86_64-linux": "linux-x86_64", "aarch64-linux": "linux-arm64", "aarch64-darwin": "macos-arm64"}
+WRITTEN = ("flake.nix", "devenv.yaml", "nix/blood-release.json")
 
 
 class UpdateBlood(unittest.TestCase):
@@ -16,40 +18,66 @@ class UpdateBlood(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "repo"
-        (self.root / "scripts").mkdir(parents=True)
-        (self.root / "nix").mkdir()
-        shutil.copy(HERE / "update-blood", self.root / "scripts")
-        self.pin = self.root / "nix" / "blood.nix"
-        shutil.copy(HERE.parent / "nix" / "blood.nix", self.pin)
-        self.before = self.pin.read_text()
-        self.releases = Path(tmp.name) / "releases"
+        for name in ("scripts/update-blood", *WRITTEN):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(HERE.parent / name, self.root / name)
+        self.before = self.texts()
+        self.theirs = Path(tmp.name) / "blood-nix"
+        (self.theirs / "nix").mkdir(parents=True)
+        self.git("init", "-q")
 
-    def release(self, version, hosts=HOSTS, digit="a"):
-        folder = self.releases / "download" / f"v{version}"
-        folder.mkdir(parents=True)
-        sums = [f"{str(i) + digit * 63}  blood-{version}-{h}.tar.gz\n" for i, h in enumerate(hosts)]
-        (folder / "SHA256SUMS.txt").write_text("".join(sums) + "f" * 64 + "  UPGRADE.md\n")
+    def texts(self):
+        return {name: (self.root / name).read_text() for name in WRITTEN}
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+                       cwd=self.theirs, check=True, capture_output=True)
+
+    def release(self, version, systems=SYSTEMS, tag=None):
+        said = {"version": version, "assets": {s: {"host": SYSTEMS[s], "hash": f"sha256-{str(i) * 43}="} for i, s in enumerate(systems)}}
+        text = json.dumps(said, indent=2) + "\n"
+        (self.theirs / "nix/blood-release.json").write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", version)
+        self.git("tag", tag or f"v{version}")
+        return text
 
     def run_it(self, *args):
         return subprocess.run(
             ["sh", str(self.root / "scripts" / "update-blood"), "--pin-only", *args],
-            env={**os.environ, "BLOOD_RELEASES": self.releases.as_uri()},
+            env={**os.environ, "BLOOD_NIX": self.theirs.as_uri()},
             capture_output=True,
             text=True,
         )
 
-    def test_writes_the_version_and_each_hash_beside_its_host(self):
-        self.release("9.8.7")
+    def refused(self, version, why):
+        done = self.run_it(version)
+        self.assertNotEqual(done.returncode, 0, version)
+        self.assertIn(why, done.stderr)
+        self.assertEqual(self.texts(), self.before)
+
+    def test_writes_the_tag_and_what_blood_nix_says_of_the_archives(self):
+        said = self.release("9.8.7")
+        self.release("9.8.8")
         done = self.run_it("9.8.7")
         self.assertEqual(done.returncode, 0, done.stderr)
-        lines = self.pin.read_text().splitlines()
-        self.assertIn('  version = "9.8.7";', lines)
-        for i, host in enumerate(HOSTS):
-            at = next(n for n, l in enumerate(lines) if f'host = "{host}";' in l)
-            self.assertIn(f'sha256 = "{i}{"a" * 63}";', lines[at + 1])
+        now = self.texts()
+        self.assertEqual(now["nix/blood-release.json"], said)
+        self.assertIn('    url = "github:steveyackey/blood-nix/v9.8.7";\n', now["flake.nix"])
+        self.assertIn("/blood-nix?ref=refs/tags/v9.8.7&shallow=1\n", now["devenv.yaml"])
         # Nothing else moved.
-        changed = [1 for a, b in zip(self.before.splitlines(), lines) if a != b]
-        self.assertEqual((len(changed), len(lines)), (1 + len(HOSTS), len(self.before.splitlines())))
+        for name in ("flake.nix", "devenv.yaml"):
+            old, new = self.before[name].splitlines(), now[name].splitlines()
+            self.assertEqual(len(old), len(new))
+            self.assertEqual(sum(a != b for a, b in zip(old, new)), 1, name)
+
+    def test_the_newest_is_the_highest_number_and_not_the_last_word(self):
+        for version in ("9.8.9", "9.8.10", "9.8.2"):
+            self.release(version)
+        self.git("tag", "vnext")
+        done = self.run_it()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("-> 9.8.10", done.stdout)
 
     def test_takes_a_tag_and_says_when_there_is_nothing_to_do(self):
         self.release("9.8.7")
@@ -58,25 +86,18 @@ class UpdateBlood(unittest.TestCase):
         self.assertIn("already", again.stdout)
 
     def test_a_release_that_lacks_a_system_changes_nothing(self):
-        self.release("9.8.7", HOSTS[:2])
-        done = self.run_it("9.8.7")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("macos-arm64", done.stderr)
-        self.assertEqual(self.pin.read_text(), self.before)
+        self.release("9.8.7", ["x86_64-linux", "aarch64-linux"])
+        self.refused("9.8.7", "aarch64-darwin")
+
+    def test_a_tag_that_has_another_blood_changes_nothing(self):
+        self.release("9.8.7", tag="v9.8.8")
+        self.refused("9.8.8", "has Blood 9.8.7")
 
     def test_no_such_release_and_no_such_version_change_nothing(self):
-        for version in ["1.2.3", "main", '1.0"; evil = "', "../9.8.7", ""]:
-            done = self.run_it(version)
-            self.assertNotEqual(done.returncode, 0, version)
-            self.assertEqual(self.pin.read_text(), self.before)
-
-    def test_a_release_with_an_odd_name_is_refused_though_it_is_there(self):
-        # It would go into Nix code as it is.
-        for version in ["1.0-x", "1"]:
-            self.release(version)
-            done = self.run_it(version)
-            self.assertIn("not a version", done.stderr)
-            self.assertEqual(self.pin.read_text(), self.before)
+        self.release("9.8.7")
+        self.refused("1.2.3", "has no Blood 1.2.3")
+        for version in ["main", '1.0"; evil = "', "../9.8.7", "", "1.0-x", "1"]:
+            self.refused(version, "not a version")
 
 
 if __name__ == "__main__":

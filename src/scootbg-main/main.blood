@@ -1,0 +1,6 @@
+/// Starts scootbg: a package that others take from is no program by itself.
+namespace scootbg_main
+
+pub fn main() -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
+    provide { scootkit.sys.Sys, std.Unsafe } { scootbg.start() }
+}

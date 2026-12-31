@@ -76,9 +76,8 @@ decides it in the release PR.
   bump an older peer cannot speak.
 - A commit counts only if it changes the programs that a release ships: `src/`
   without its tests, documents, `bench/` and `licenses/`; the compiler and its
-  settings (`nix/blood.nix`, `nix/blood-itself.c`, `nix/blood-apps.nix`,
-  `nix/blood-portable-cc.nix`);
-  `flake.lock`.
+  settings (`nix/blood-apps.nix`, `nix/blood-portable-cc.nix`);
+  `flake.lock`, which names the compiler.
 - Its type must be one a user would notice: `feat`, `fix`, `perf`, `refactor`.
   `test`, `ci`, `build`, `chore`, `docs` and `style` count only when breaking. So
   a new compiler that users should get is a `fix` or `perf`, not a `build`.

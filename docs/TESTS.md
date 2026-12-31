@@ -91,7 +91,7 @@ For each bug it first runs the one file of tests that noticed it the last time (
 that file does not notice it: a hint that is old or wrong costs seconds and changes no answer. `bench/plants --learn LOG...` writes the
 hints anew from what `plants` said, such as the logs of a night.
 
-That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.24, `python3` and
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.28, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
 if `src/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". 12 tests of `scoot` fail where they may not
 open `/dev/udmabuf` (`sudo chmod a+rw /dev/udmabuf`). Nothing else is needed:

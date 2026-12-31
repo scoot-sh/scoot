@@ -27,7 +27,7 @@
 # WHY EVERY STEP RUNS THROUGH THE FLAKE
 # --------------------------------------------------------------------------
 # The flake is the only dependency set this repo maintains: it pins the
-# compiler (nix/blood.nix), the C libraries and every tool. A hand-listed apt
+# compiler (blood-nix), the C libraries and every tool. A hand-listed apt
 # install would be a second list, and it would drift from the first with
 # nothing to catch it.
 
@@ -346,7 +346,7 @@ jobs:
                   blood_tools=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
-                nix/blood.nix | nix/blood-itself.c | nix/blood-apps.nix)
+                nix/blood-release.json | nix/blood-apps.nix)
                   nix_flake=true
                   lab=true
                   blood=true
@@ -894,6 +894,14 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
+      # Blood starts in a user namespace, in Nix's sandbox too (blood-nix). Ubuntu
+      # 24.04 refuses that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       # Pull only: what main built (nix-build.yml).
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
@@ -939,6 +947,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Blood starts in a user namespace, in Nix's sandbox too (blood-nix). Ubuntu
+      # 24.04 refuses that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       # Pull only: what main built (nix-build.yml).
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
@@ -992,6 +1008,14 @@ jobs:
 
       # Also makes /dev/kvm usable by this user.
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Blood starts in a user namespace, in Nix's sandbox too (blood-nix). Ubuntu
+      # 24.04 refuses that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
@@ -1049,6 +1073,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Blood starts in a user namespace, in Nix's sandbox too (blood-nix). Ubuntu
+      # 24.04 refuses that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       # A lab-only change sets only lab=true, so nix-check's format step
       # (which covers every tracked .nix) does not run: check lab's own here.
@@ -1251,7 +1283,7 @@ jobs:
           name: scoot-sh
 
       # Outside Nix's sandbox the compiler looks for its loader under /lib,
-      # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
+      # which bubblewrap puts there (blood-nix). Ubuntu 24.04 refuses that
       # to an unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |
@@ -1268,14 +1300,14 @@ jobs:
 
       # Only what it downloads. Never what it compiled or which tests passed:
       # Blood 0.0.22 took old code for new after some edits, and then said that a
-      # test passed which should fail. 0.0.24 was not seen to, which is no proof
+      # test passed which should fail. 0.0.28 was not seen to, which is no proof
       # (bench/cache-edits.py). A runner is thrown away, so nothing grows.
       - name: Restore Blood's downloads
         id: blood-pkgs
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/blood/v1/pkgs
-          key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'package.lock') }}
+          key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood-release.json', 'package.lock') }}
 
       # All of it compiles, also what no test reaches. In the half whose tests
       # take less time.
@@ -1385,7 +1417,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/blood/v1/pkgs
-          key: blood-pkgs-arm64-${{ hashFiles('nix/blood.nix', 'package.lock') }}
+          key: blood-pkgs-arm64-${{ hashFiles('nix/blood-release.json', 'package.lock') }}
 
       - name: blood-test fails when it should
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
@@ -1491,7 +1523,7 @@ jobs:
           name: scoot-sh
 
       # Outside Nix's sandbox the compiler looks for its loader under /lib,
-      # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
+      # which bubblewrap puts there (blood-nix). Ubuntu 24.04 refuses that
       # to an unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |

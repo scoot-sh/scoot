@@ -1,0 +1,6 @@
+/// The look tool, as a program.
+Package {
+    name: "scoot_look_main"
+    entry: "scoot_look_main.main"
+    deps: [Dep { name: "scoot_look", source: .Path { path: "../scoot-look" } }]
+}

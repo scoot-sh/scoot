@@ -29,11 +29,19 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # The Blood compiler. Its tags are Blood's versions, and `scripts/update-blood`
+  # moves this to another one.
+  inputs.blood-nix = {
+    url = "github:steveyackey/blood-nix/v0.0.28";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
     {
       self,
       nixpkgs,
       bloodtest,
+      blood-nix,
     }:
     let
       systems = [
@@ -50,11 +58,14 @@
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       # The repository's one version (docs/versioning.md).
       repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
+      # The compiler for these packages' system.
+      bloodFor = pkgs: blood-nix.packages.${pkgs.stdenv.hostPlatform.system}.blood;
       # scoot and its apps, built from src/.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
           version = repoVersion;
+          blood = bloodFor pkgs;
         };
       # What the module wrappers below fill the `package` options from.
       builtFor = pkgs: self.packages.${pkgs.stdenv.hostPlatform.system} or { };
@@ -190,7 +201,10 @@
       devShells = forEach (
         pkgs:
         let
-          dev = import ./nix/dev-shell.nix pkgs;
+          dev = import ./nix/dev-shell.nix {
+            inherit pkgs;
+            blood = bloodFor pkgs;
+          };
         in
         rec {
           default = pkgs.mkShell {
@@ -703,12 +717,14 @@
       legacyPackages.x86_64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
           {
+            blood = bloodFor nixpkgs.legacyPackages.x86_64-linux;
             version = repoVersion;
             date = self.lastModified or 315532800;
           };
       legacyPackages.aarch64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
           {
+            blood = bloodFor nixpkgs.legacyPackages.aarch64-linux;
             version = repoVersion;
             date = self.lastModified or 315532800;
           };

@@ -1263,7 +1263,7 @@ store drive each other out of it, and the same edit took 27 to 49 s.
 
 ### Blood 0.0.23 and 0.0.24
 
-Seconds by the clock on three cores, medians of 12 rounds in turns, after an edit. "Mended" is with the clang of `nix/blood.nix` since
+Seconds by the clock on three cores, medians of 12 rounds in turns, after an edit. "Mended" is with the clang of our own package of the compiler, now blood-nix's, since
 `08f09d8e0`, which links with lld and has Blood's questions answered beforehand; what is shipped stayed the same byte for byte.
 
 | | 0.0.23 | 0.0.24 | 0.0.24, mended |

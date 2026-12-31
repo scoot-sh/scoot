@@ -362,7 +362,7 @@ rm -rf "$dir/stores/quick"
 ../scripts/blood-build --quick one >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
 [ "$("$dir/stores/quick/bin/one" 2>&1)" = "one third" ] && ! cmp -s "$dir/stores/quick/bin/one" "$dir/stores/programs/bin/one" && [ ! -e "$dir/stores/quick/bin/the-second" ] &&
     echo "ok: --quick, one of them, beside the shipped ones" || { bad=1; echo "FAILED: --quick"; }
-# With the store of this checkout Blood builds these sources for another one too, and ends with 0.
+# The store of this checkout is no store for another one, and the programs beside it are not that one's.
 mkdir "$dir/other"
 cp -r "$t" "$dir/other/"
 cd "$dir/other/t/src"

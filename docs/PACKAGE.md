@@ -12,7 +12,8 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | What is left of the switch between Blood and Rust: `false` is an error that says what to do | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
 | CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
-| The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
+| The compiler, with only the parts of clang that it calls | [blood-nix](https://github.com/steveyackey/blood-nix), an input of `flake.nix`; what it says of the archives, for what runs without Nix: `nix/blood-release.json` |
+| What starts a program that other packages take from: `scootlock`, `scootnotify`, `scootbg`, `scootgreet`, `scoot-look` and, for `bench/`, `scootctl` | `src/scootlock-main` and so on: Blood takes no package for a program that is in the `deps` of another |
 
 A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
 hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that hash, and brings `licenses/`, the texts of Blood's
@@ -32,7 +33,7 @@ Run it:
 
 `.#scoot` is there too, and is what the flake installs on aarch64-darwin: the client. `scoot msg`, `scoot look` and the
 help are the same code as on Linux; the compositor and `record` say that they run only there. It needs macOS 15,
-as all that Blood 0.0.24 builds there; the one in Rust needed 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
+as all that Blood builds there; the one in Rust needed 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
 `.#scoot-look` is there for home-manager, which renders looks with it.
 
 
@@ -98,9 +99,8 @@ part of CI.
   (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds again, under Nix, the programs that are made of what it changed (`compiled` in `nix/blood-apps.nix`): one of the
   bar's sources only the bar, one of `src/scootkit` nearly all.
-- The compiler knows itself by its own file and wants its loader in `/lib`. In Nix's sandbox the loader starts it and
-  `nix/blood-itself.c` tells it its file, so a build needs nothing of the system. Elsewhere it runs under bwrap, for
-  which CI must allow user namespaces.
+- The compiler wants its loader in `/lib`, so blood-nix runs it under bwrap, in Nix's sandbox too. For that the system must
+  allow user namespaces, which Ubuntu 24.04 and later do not by themselves: CI allows them in each job that builds.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
 
 ## CI
@@ -139,7 +139,7 @@ runner. Once a checkout alone took 5.
   again each night until it is green.
 - **The night takes the packages that main built** from the public cache, as far as they are the same, and cannot write there.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main, by the nightly. **Never** a store or a verdict: Blood
-  0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+  0.0.22 took old code for new, and that 0.0.28 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
   it says that it skipped them.
 - No job has a secret, so a pull request from outside runs them all.

@@ -196,8 +196,7 @@ NOT_RUN = {
     "src/order/scoot.txt": EVERYTHING - {"blood", "blood_ship"},
     "src/licenses/LICENSE": EVERYTHING - {"blood", "blood_ship"},
     "nix/blood-apps.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
-    "nix/blood.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
-    "nix/blood-itself.c": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
+    "nix/blood-release.json": EVERYTHING - {"nix_flake", "lab", "blood", "blood_tools", "blood_ship"},
     "nix/blood-vm-test.nix": EVERYTHING - {"nix_flake", "blood_ship"},
     # the greeter's VM test: only the scootgreet-vm attribute calls it
     # (GreeterVmTest), and nix-check formats it; no other job, VM or page
@@ -1274,7 +1273,7 @@ class BloodJobsTest(unittest.TestCase):
     # What scripts/test_blood_test.sh, test_blood_build.sh and test_blood_trim.sh
     # read, with the compiler and the shell that they run in.
     TOOLS = ("scripts/blood-test", "scripts/blood-build", "scripts/blood-trim", "scripts/test_blood_test.sh",
-             "scripts/test_blood_build.sh", "scripts/test_blood_trim.sh", "nix/blood.nix", "nix/blood-itself.c",
+             "scripts/test_blood_build.sh", "scripts/test_blood_trim.sh", "nix/blood-release.json",
              "nix/blood-apps.nix", "flake.nix", "flake.lock", "package.lock")
 
     def test_the_tests_of_the_tools_run_when_they_change_and_with_blood_off_a_pull_request(self):
@@ -1320,7 +1319,7 @@ class BloodJobsTest(unittest.TestCase):
                     self.assertEqual(named.get(p), peers)
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
-        files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
+        files = ["nix/blood-release.json", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
                  "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "src/link.sh", "src/label.sh",
                  *(str(p.relative_to(ROOT)) for pattern in ("src/order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
                    for p in ROOT.glob(pattern))]

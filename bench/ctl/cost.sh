@@ -27,7 +27,7 @@ echo "load $(cut -d' ' -f1-3 /proc/loadavg), $(nproc) cores"
 real_home=$HOME
 n=$(date +%s)
 edit_blood() { n=$((n + 1)); echo "const TIMED: u64 = $n" > "$work/line"; sed -i '/^const TIMED/d' "$blood_dir/scoot-ipc/read.blood"; cat "$work/line" >> "$blood_dir/scoot-ipc/read.blood"; }
-fresh() { find "$blood_dir" -name .blood -prune -exec rm -rf {} +; export HOME="$work/home$1"; mkdir -p "$HOME"; cd "$blood_dir/scootctl" || exit 1; blood pkg fetch > /dev/null 2>&1; }
+fresh() { find "$blood_dir" -name .blood -prune -exec rm -rf {} +; export HOME="$work/home$1"; mkdir -p "$HOME"; cd "$blood_dir/scootctl-main" || exit 1; blood pkg fetch > /dev/null 2>&1; }
 want() { [[ " ${SETS:-blood-release blood-dev blood-tests rust-release rust-dev rust-tests} " == *" $1 "* ]]; }
 if want blood-release; then
 fresh 1

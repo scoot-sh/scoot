@@ -12,6 +12,8 @@
   stdenv,
   stdenvNoCC,
   callPackage,
+  # The compiler: blood-nix's package (flake.nix).
+  blood,
   binutils-unwrapped,
   file,
   libxkbcommon,
@@ -34,7 +36,10 @@ assert lib.assertMsg (
 let
   full = version + suffix;
   # The table of programs and their build.
-  apps = callPackage ./blood-apps.nix { version = full; };
+  apps = callPackage ./blood-apps.nix {
+    inherit blood;
+    version = full;
+  };
   inherit (apps) programs;
   resources = ../resources;
   packaging = ../packaging;

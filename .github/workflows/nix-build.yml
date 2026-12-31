@@ -121,7 +121,14 @@ jobs:
         with:
           name: scoot-sh
 
-      # Ubuntu 24.04's refusal of user namespaces stays on: a build must not need one.
+      # Blood starts in a user namespace, in Nix's sandbox too (blood-nix). Ubuntu
+      # 24.04 refuses that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: nix build every program, and run the packaged binaries
         run: |
           nix build .#scoot-blood-all --out-link result-all --print-out-paths

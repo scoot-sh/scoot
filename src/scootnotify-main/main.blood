@@ -1,0 +1,6 @@
+/// Starts scootnotify: a package that others take from is no program by itself.
+namespace scootnotify_main
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } { scootnotify.start() }
+}
