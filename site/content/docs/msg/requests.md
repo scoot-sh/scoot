@@ -153,7 +153,8 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
 - A menu that it opens stays open while you work elsewhere, and gets the keys
   sent to its window. When you focus the window, it becomes a menu like any
   other.
-- Copy and paste work, and share the one clipboard with you.
+- Copy and paste work, by key and by mouse, and share the one clipboard with
+  you. The program may copy for up to 10 seconds after the input.
 - A program cannot use it to bring itself to the front. A new window that the
   program opens takes the focus as always.
 
@@ -163,7 +164,8 @@ It is refused, with an `error` that says why and nothing sent, when:
 | --- | --- |
 | The session is locked. | Wait until it is unlocked. |
 | The window is an X11 window (`--xwayland`). | Focus it, then use `key`, `type` or `pointer`. |
-| A mouse button, a drag or a pointer lock is held in the same program. | Try again when it is let go. |
+| A mouse button or a pointer lock is held in the same program, or something is being dragged anywhere (clicks and scrolls only). | Try again when it is let go. |
+| The program takes no keyboard, or no pointer. | Use the other one. |
 | The program has not read the input it was sent before. | Wait until it is no longer busy. |
 | Nothing of the window is at `X` `Y`, or it has shown nothing yet. | Look at its `rect` again. |
 | The text is [too long for one request](./troubleshooting.md#what-the-socket-refuses). | Split it. |

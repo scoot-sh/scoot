@@ -170,7 +170,7 @@ test "a menu that such a click opens leaves the keyboard where it is, and has th
     let id = e.w.windows[0].id
     let was = e.w.seat.keyboard
     e.w.tick(id, 20.0, 20.0)?
-    let (s, _, menu) = e.menu(e.w.clients[0].lent[1])
+    let (s, _, menu) = e.menu(e.w.clients[0].lent[7])
     assert e.go() == "" && e.w.seat.keyboard == was && e.w.menu() is .None && e.w.popups[0].phase is .Shown
     let l = e.w.lend_keyboard(id, 100, [0; 4])?
     assert l.spot.surface == slot_of(e.w, e.g, s)
@@ -196,7 +196,7 @@ test "a menu that such a click opens leaves the keyboard where it is, and has th
 test "a menu of the window in focus is one like others" {
     let e = up()
     e.w.tick(e.w.windows[0].id, 20.0, 20.0)?
-    let (s, _, _) = e.menu(e.w.clients[0].lent[1])
+    let (s, _, _) = e.menu(e.w.clients[0].lent[7])
     assert e.go() == "" && e.w.menu() is .Some(_) && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
 }
 
@@ -210,7 +210,7 @@ test "what is copied by such a key is copied, and it pastes what there is" {
     d.w.tap(id, 46)?
     assert d.go() == "" && d.pastes(0, device, 0) != 0
     // Not with any other serial.
-    let serial = d.w.clients[0].lent[1]
+    let serial = d.w.clients[0].lent[7]
     scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, device, source, serial + 40)
     assert d.go() == "" && d.w.picks[0].client == 1
     scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, device, source, serial)
@@ -221,7 +221,7 @@ test "such input brings nobody to the front" {
     let e = twins()
     let id = e.w.windows[0].id
     e.w.tick(id, 20.0, 20.0)?
-    let serial = e.w.clients[0].lent[1]
+    let serial = e.w.clients[0].lent[7]
     assert e.go() == ""
     let (front, t) = (REGISTRY + 32, e.g.fresh())
     scoot.ask.xdg_activation_v1_get_activation_token(mut e.g.out, front, t)
@@ -260,4 +260,94 @@ test "warm input for one window takes no memory" {
 priv fn lends_warm(mut w: World, id: u64) fails { Unlent } {
     w.tap(id, 30)?
     w.tick(id, 20.0, 20.0)?
+}
+
+test "a click in the background can paste too, what there is now" {
+    let d = desk()
+    let (device, _) = d.gives(0, ["text/plain"])
+    let (own, mine) = d.gives(1, ["text/html"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, mine, 1)
+    assert d.go() == "" && d.pastes(0, device, 0) == 0
+    d.w.tick(d.w.windows[0].id, 20.0, 20.0)?
+    assert d.go() == "" && d.pastes(0, device, 0) != 0 && !d.w.clients[0].borrows
+}
+
+test "a clipboard of many types cuts nobody off, however much is typed" {
+    let d = desk()
+    let _ = d.gives(0, [])
+    let types: Vec<str> = []
+    for i in 0..15 { types.push("${i}${"x".repeat(4000)}") }
+    let (own, mine) = d.gives(1, types)
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, mine, 1)
+    assert d.go() == ""
+    let id = d.w.windows[0].id
+    // As much as there is room for without one.
+    let most = scoot.wire.MOST - AROUND
+    let why = try { let _ = d.w.lend_keyboard(id, most, [0; 4])?; "" } catch { Unlent { why } => why }
+    assert why.contains("split the text") && d.go() == ""
+    // One that does not read is not told of it again and again.
+    for _ in 0..200 { let _ = why_not(mut d.w, id) }
+    let (keys, click) = why_not(mut d.w, id)
+    assert keys.contains("busy") && click.contains("busy") && !d.w.clients[0].out.over && d.w.clients[0].out.bytes.len() < ROOM + (1 << 17)
+}
+
+test "who was given a key may copy for it while that is new, and until it has lost the keyboard" {
+    let d = desk()
+    let (device, source) = d.gives(0, ["text/plain"])
+    let (own, mine) = d.gives(1, ["text/html"])
+    let id = d.w.windows[0].id
+    d.w.idle.now = 1_000
+    d.w.tap(id, 46)?
+    let serial = d.w.clients[0].lent[6]
+    // Also when it was given more meanwhile.
+    d.w.tick(id, 20.0, 20.0)?
+    d.w.tick(id, 20.0, 20.0)?
+    d.w.tap(id, 30)?
+    assert d.w.may_copy(0, serial)
+    d.w.idle.now += scoot.tokens.STROKE_LIFE
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, mine, 1)
+    d.guests[1].say(mut d.w)
+    scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, device, source, serial)
+    assert d.go() == "" && d.w.picks[0].client == 1
+    d.w.tap(id, 46)?
+    let serial = d.w.clients[0].lent[7]
+    assert d.w.may_copy(0, serial)
+    for k in [id, d.w.windows[1].id] { let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: k })); assert d.go() == "" }
+    assert !d.w.may_copy(0, serial)
+}
+
+test "a menu asked for late still leaves the keyboard where it is" {
+    let e = twins()
+    let id = e.w.windows[0].id
+    let was = e.w.seat.keyboard
+    e.w.tick(id, 20.0, 20.0)?
+    let serial = e.w.clients[0].lent[7]
+    e.w.tap(id, 30)?
+    let (_, _, _) = e.menu(serial)
+    assert e.go() == "" && e.w.seat.keyboard == was && e.w.popups[0].lent && e.w.popups[0].phase is .Shown
+    // The session is locked: it goes as others do.
+    let _ = e.g.locks(mut e.w)
+    e.w.settle()
+    assert e.w.popups[0].phase is .Over
+}
+
+test "a menu of the window in focus leaves the keyboard to a panel that was clicked" {
+    let e = up()
+    let (bar, _) = e.bar(2, 30, 30, 2)
+    assert e.go() == ""
+    e.w.point(1, 50.0, 5.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(3, 0x110, false)
+    assert e.go() == ""
+    let was = e.w.seat.keyboard
+    assert was.surface == slot_of(e.w, e.g, bar)
+    let id = e.w.windows[0].id
+    e.w.tick(id, 20.0, 20.0)?
+    let (s, _, _) = e.menu(e.w.clients[0].lent[7])
+    assert e.go() == "" && e.w.seat.keyboard == was && e.w.popups[0].lent
+    // And has it when the window has.
+    let back: scoot_core.Action = .FocusWindowId(scoot_core.WindowId { n: id })
+    e.w.spend_click(back)
+    let _ = e.w.act(back)
+    assert e.go() == "" && !e.w.popups[0].lent && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
 }

@@ -20,15 +20,32 @@ pub struct Lent {
     mods: [u32; 4] = [0; 4]
 }
 
-/// The serials of what client `c` was last sent that way, or none.
-pub fn World.is_lent(w: World, c: u32, serial: u32) -> bool {
-    let (from, to) = (w.clients[c].lent[0], w.clients[c].lent[1])
-    serial != 0 && to != 0 && serial.wrapping_sub(from) <= to.wrapping_sub(from)
+/// Whether client `c` names such input of the last few seconds and may copy for it, though
+/// it has not got the keyboard.
+pub fn World.may_copy(w: World, c: u32, serial: u32) -> bool {
+    let (from, to) = (w.clients[c].copies[0], w.clients[c].copies[1])
+    w.idle.now < w.clients[c].copies_until && serial != 0 && serial.wrapping_sub(from) <= to.wrapping_sub(from)
 }
 
-priv fn World.note_loan(mut w: World, l: Lent, last: u32) {
-    w.clients[l.spot.client].lent = [l.first, last]
-    w.sent_input(l.spot.client, last)
+priv fn World.note_loan(mut w: World, l: Lent, serial: u32) {
+    let c = l.spot.client
+    w.sent_input(c, serial)
+    for i in 1..w.clients[c].lent.len() { w.clients[c].lent[i - 1] = w.clients[c].lent[i] }
+    w.clients[c].lent[w.clients[c].lent.len() - 1] = serial
+    // It may still be at the copying that the last one was for.
+    if w.idle.now >= w.clients[c].copies_until { w.clients[c].copies[0] = l.first }
+    w.clients[c].copies[1] = serial
+    w.clients[c].copies_until = w.idle.now + scoot.tokens.STROKE_LIFE
+}
+
+/// Tells client `c` what there is to paste, which only who has the keyboard knows; false
+/// when it has too much to read still.
+priv fn World.lend_clips(mut w: World, c: u32) -> bool {
+    if w.seat.keyboard.client == c { return true }
+    w.clients[c].borrows = true
+    w.offer_all(c)
+    w.clients[c].borrows = false
+    !w.clients[c].devices.any({ d => d.is_late() })
 }
 
 /// The window, if input can be for it alone.
@@ -77,7 +94,8 @@ pub fn World.lend_keyboard(mut w: World, id: u64, bytes: u64, mods: [u32; 4]) ->
     let c = spot.client
     let n = w.clients[c].keyboards.len()
     if n == 0 { fail Unlent { why: "refused: the program of window ${id} takes no keyboard" } }
-    if !w.has_room_for_keys(c, bytes) { fail Unlent { why: "refused: that is more than the program of window ${id} can be told at once; split the text across several requests, and wait if it is busy" } }
+    // First, as that takes room too.
+    if !w.lend_clips(c) || !w.has_room_for_keys(c, bytes) { fail Unlent { why: "refused: that is more than the program of window ${id} can be told at once; split the text across several requests, and wait if it is busy" } }
     w.touch()
     let old = w.seat.keyboard
     let l = Lent { spot, window: id, shares: old.client == c, here: old == spot, first: w.next_serial() }
@@ -89,12 +107,6 @@ pub fn World.lend_keyboard(mut w: World, id: u64, bytes: u64, mods: [u32; 4]) ->
             let (to, serial) = (w.to(c, w.clients[c].keyboards[k]), w.next_serial())
             scoot.wl_keyboard.send_leave(mut w.clients[c].out, to, serial, w.clients[c].surfaces[old.surface].id)
         }
-    }
-    // It may paste, and has to know what.
-    if !l.shares {
-        w.clients[c].borrows = true
-        w.offer_all(c)
-        w.clients[c].borrows = false
     }
     for k in 0..n {
         let (to, serial) = (w.to(c, w.clients[c].keyboards[k]), w.next_serial())
@@ -182,8 +194,6 @@ pub fn World.lend_pointer(mut w: World, id: u64, time: u32, x: f64, y: f64) -> L
     let i = w.lendable(id)?
     let c = w.windows[i].client
     if w.clients[c].pointers.is_empty() { fail Unlent { why: "refused: the program of window ${id} takes no pointer" } }
-    // So that no number of clicks cuts off a program that is busy; see `has_room_for_keys`.
-    if w.clients[c].out.bytes.len() + AROUND + A_CLICK * w.clients[c].pointers.len() > scoot.wire.MOST { fail Unlent { why: "refused: the program of window ${id} has not read what it was told before; wait, it is busy" } }
     let .Some(h) = w.within(i, x, y) else {
         let g = w.windows[i].geometry
         fail Unlent { why: "refused: nothing of window ${id} takes the pointer there; x and y count from the window's own top left corner, and it is ${g.width()} by ${g.height()}" }
@@ -191,7 +201,9 @@ pub fn World.lend_pointer(mut w: World, id: u64, time: u32, x: f64, y: f64) -> L
     let old = w.seat.pointer
     let shares = old.client == c && w.has_id(old)
     // A hand is at work in the same program: it would lose what it holds.
-    if w.seat.drag is .Some(_) || !w.seat.buttons.is_empty() && (shares || w.seat.press_client == c) || shares && w.tether_at(old, true) is .Some(_) { fail Unlent { why: "refused: the pointer is held in the program of window ${id} just now (a button, a drag or a pointer lock); try again when it is let go" } }
+    if w.seat.drag is .Some(_) || !w.seat.buttons.is_empty() && (shares || w.seat.press_client == c) || shares && w.tether_at(old, true) is .Some(_) { fail Unlent { why: "refused: the pointer is held in the program of window ${id} just now (a button or a pointer lock), or something is dragged; try again when it is let go" } }
+    // So that no number of clicks cuts off a program that is busy; see `has_room_for_keys`.
+    if !w.lend_clips(c) || w.clients[c].out.bytes.len() + AROUND + A_CLICK * w.clients[c].pointers.len() > scoot.wire.MOST { fail Unlent { why: "refused: the program of window ${id} has not read what it was told before; wait, it is busy" } }
     w.touch()
     let l = Lent { spot: h.spot, window: id, shares, here: shares && old == h.spot, first: w.next_serial() }
     if shares && !l.here { leave_pointer(mut w) }
@@ -250,20 +262,30 @@ pub fn World.return_pointer(mut w: World, l: Lent, time: u32) {
 
 // Menus.
 
+/// Whether the keyboard goes to window `id` or a menu of it.
+priv fn World.types_in(w: World, id: u64) -> bool {
+    let at = keyboard_owner(w)
+    if !at.is_some() || id == 0 { return false }
+    if w.popup_of(at.client, at.surface) is .Some(k) { return w.window_above(k) == id }
+    w.window_at(id) is .Some(i) && at == Spot { client: w.windows[i].client, surface: w.windows[i].surface }
+}
+
 /// Whether popup `i`, which asks to hold the input, was opened by such input on a window
-/// that is not in focus. It is up then, and has the keys that are for its window; but
-/// those of the seat stay where they are, and no click elsewhere closes it.
+/// that has not got the keyboard. It is up then, and has the keys that are for its window;
+/// but those of the seat stay where they are, and no click elsewhere closes it.
 fn World.borrows(w: World, i: u64, serial: u32) -> bool {
     let c = w.popups[i].client
     let under = if w.popup_of(c, w.popups[i].parent) is .Some(k) { w.popups[k].lent } else { false }
-    if !under && !w.is_lent(c, serial) { return false }
+    if !under && (serial == 0 || !w.clients[c].lent.any({ x => x == serial })) { return false }
     let id = w.window_above(i)
-    id != 0 && w.layout.focused_window() != .Some(scoot_core.WindowId { n: id })
+    id != 0 && !w.types_in(id)
 }
 
-/// A window with such a menu came into focus: it is a menu like others from now on.
+/// A window with such a menu has the keyboard now: it is a menu like others from now on.
 fn World.own_menus(mut w: World) {
-    if !w.popups.any({ p => p.lent }) { return }
-    let .Some(id) = w.layout.focused_window() else { return }
-    for i in 0..w.popups.len() { if w.popups[i].lent && w.window_above(i) == id.n { w.popups[i].lent = false; w.popups[i].grabs = !(w.popups[i].phase is .Over) } }
+    for i in 0..w.popups.len() {
+        if !w.popups[i].lent || w.guard.is_shut() || !w.types_in(w.window_above(i)) { continue }
+        w.popups[i].lent = false
+        w.popups[i].grabs = !(w.popups[i].phase is .Over)
+    }
 }

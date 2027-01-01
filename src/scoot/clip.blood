@@ -64,6 +64,9 @@ priv fn hears(kind: scoot.wire.Kind, version: u32, which: u64) -> bool {
     }
 }
 
+/// Whether it waits for a selection that only who has the keyboard hears of.
+fn Device.is_late(d: Device) -> bool { !everywhere(d.kind) && (d.owed[0] || d.owed[1]) }
+
 /// Clipboard managers are told whoever has the keyboard.
 priv fn everywhere(kind: scoot.wire.Kind) -> bool { kind is .ZwlrDataControlDeviceV1 | .ExtDataControlDeviceV1 }
 
@@ -142,7 +145,7 @@ pub fn World.pick(mut w: World, c: u32, device: u32, which: u64, source: scoot.w
             w.fail(c, device, if kind is .ExtDataControlDeviceV1 { scoot.ext_data_control_device_v1.ERROR_USED_SOURCE } else { scoot.zwlr_data_control_device_v1.ERROR_USED_SOURCE }, "a source can be used only once")
             return
         }
-    } else if w.seat.keyboard.client != c && !w.is_lent(c, serial) { return }
+    } else if w.seat.keyboard.client != c && !w.may_copy(c, serial) { return }
     let next = if source.id == 0 { Pick {} } else { Pick { client: c, source: source.slot, key: w.clients[c].sources[source.slot].key } }
     if next.key != 0 { w.clients[c].sources[source.slot].used = true }
     let old = w.picks[which]

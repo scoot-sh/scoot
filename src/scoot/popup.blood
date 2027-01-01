@@ -335,6 +335,9 @@ pub fn World.dismiss_menus(mut w: World) {
     while w.menu() is .Some(i) { dismiss(mut w, i) }
 }
 
+/// And those that do not hold the input; see `World.borrows`.
+fn World.dismiss_lent(mut w: World) { for i in 0..w.popups.len() { if w.popups[i].lent { dismiss(mut w, i) } } }
+
 pub fn World.popup_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_popup.Request) {
     let .Some(i) = w.popup_of(c, s) else { return }
     match r {

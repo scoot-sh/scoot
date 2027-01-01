@@ -166,6 +166,7 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     // All keys are up for who loses it.
     w.ime.passed.clear()
     if w.has_id(old) {
+        w.clients[old.client].copies_until = 0
         w.leave_inputs(old.client, true)
         let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
         for i in 0..w.clients[c].keyboards.len() {
@@ -194,7 +195,7 @@ fn World.enter_keyboards(mut w: World) {
 /// Who should have the keyboard: an open menu, a layer surface that insists,
 /// one that was clicked, or the window in focus. A menu that such a layer
 /// surface goes before is closed by now; see `World.yield_menus`.
-priv fn keyboard_owner(w: World) -> Spot {
+fn keyboard_owner(w: World) -> Spot {
     if w.guard.is_shut() { return w.pane_owner() }
     if w.menu() is .Some(i) && w.popups[i].phase is .Shown { return Spot { client: w.popups[i].client, surface: w.popups[i].surface } }
     if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
