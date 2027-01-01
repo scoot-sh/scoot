@@ -3,7 +3,7 @@
 namespace scoot.world
 
 /// How far apart two frames are at most, in one channel, and where.
-priv fn apart(a: Vec<u8>, b: Vec<u8>, width: u64) -> (u64, str) {
+fn apart(a: Vec<u8>, b: Vec<u8>, width: u64) -> (u64, str) {
     let (most, place): (u64, u64) = (0, 0)
     for i in 0..a.len() {
         let d = if a[i] > b[i] { a[i] - b[i] } else { b[i] - a[i] }
@@ -12,7 +12,7 @@ priv fn apart(a: Vec<u8>, b: Vec<u8>, width: u64) -> (u64, str) {
     (most, "${most} at ${place / 4 % width}, ${place / 4 / width}")
 }
 
-priv fn gpu_allowed() -> bool needs { std.sys.Env } { std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) }
+fn gpu_allowed() -> bool needs { std.sys.Env } { std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) }
 
 /// Clients do as they like; the GPU draws what changed, the CPU everything.
 priv fn draws_alike(seed: u64, mut g: scoot.glass.Gpu) -> (u64, str) needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {

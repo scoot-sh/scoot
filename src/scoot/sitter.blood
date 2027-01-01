@@ -1,0 +1,54 @@
+/// The pictures of single windows, drawn for the clients that asked; see `portrait`.
+namespace scoot.server
+
+/// How long a frame may take over them; one is always drawn. Forty windows that are asked
+/// for at once must not hold up a key.
+const SITTING_NS: u64 = 4_000_000
+
+/// Draws the windows that somebody waits for, as many as there is time for.
+// Bounded: n is the number of places for clients, first is one past such a place, and k is
+// below n, so with n of 0 there is no turn.
+fn Server.portray(mut s: Server) needs { Machine, std.Unsafe } {
+    if s.world.lenses == 0 { s.painter.put_easel_away(); return }
+    let from = std.perf.now_ns()
+    let n = s.world.clients.len().to_u32()
+    let first = s.sitter
+    for k in 0..n {
+        let c = (first + k) % n
+        for i in 0u32..s.world.clients[c].lenses.len().to_u32() {
+            if s.world.clients[c].lenses[i].window == 0 || !s.world.lens_due(c, i) { continue }
+            s.portray_one(c, i)
+            // The next client comes first then: nobody is kept waiting by one that asks for ever.
+            if std.perf.now_ns() - from >= s.sitting_ns { s.sitter = c + 1; return }
+        }
+    }
+}
+
+priv fn Server.portray_one(mut s: Server, c: u32, i: u32) needs { Machine, std.Unsafe } {
+    let .Some(window) = s.world.window_at(s.world.clients[c].lenses[i].window) else { return }
+    let .Some(size) = s.world.portrait_room(window) else { return }
+    if s.world.clients[c].lenses[i].told != .Some(size) { s.world.tell_room(c, i, size) }
+    let f = s.world.clients[c].lenses[i].held
+    if f == scoot.world.NONE { return }
+    if !s.world.fits_sitter(c, f, size) { s.world.fail_film(c, f, scoot.world.MISFIT); return }
+    if !s.painter.sit(s.world, window, size) { s.world.fail_film(c, f, scoot.world.UNKNOWN); return }
+    let whole = true
+    for k in 0..s.painter.sitter.len() {
+        let piece = s.painter.sitter[k]
+        if piece.image != 0 && s.gpu.take() is .Some(g) {
+            // Without it, what an earlier window left there would be given out.
+            if !g.has(piece) { s.gpu = .Some(g); whole = false; break }
+            let why = g.lift(mut s.painter, s.world, piece, k == 0)
+            // The canvas goes again when nobody has looked for a while.
+            s.recalled = s.world.idle.now
+            if why.is_empty() { s.gpu = .Some(g) } else { whole = false; s.lose_gpu(move g, why); break }
+        } else if !s.painter.sketch(piece) { whole = false; break }
+    }
+    let news = scoot.world.Damage {}
+    news.add(scoot.world.Rect.sized(0, 0, size.w, size.h))
+    let b = s.world.clients[c].buffers[s.world.clients[c].films[f].buffer]
+    let pool = s.world.clients[c].pools[b.pool]
+    whole = whole && s.painter.write_out(size, news, pool.fd, pool.size, b, !b.alpha)
+    s.painter.rise()
+    if whole { s.world.film_ready(c, i, size, news, scoot.world.Rect {}) } else { s.world.fail_film(c, f, scoot.world.UNKNOWN) }
+}

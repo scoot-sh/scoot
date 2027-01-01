@@ -1,0 +1,106 @@
+/// Pictures of one window alone, in sight or not: what a switcher shows, and who shares a
+/// window. ext-image-copy-capture with a window of the list for its source; `capture` has
+/// the sessions, and the painter's side is in `sitter`.
+namespace scoot.world
+
+/// A source's place with this bit is the number of a window, without it that of an output.
+const OF_WINDOW: u32 = 0x8000_0000
+
+fn World.window_source_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_foreign_toplevel_image_capture_source_manager_v1.Request) {
+    match r {
+        // One that has closed has no number any more, and its session is over at once.
+        .CreateSource { source: new, toplevel_handle } => w.claim(c, new, .ExtImageCaptureSourceV1, v, OF_WINDOW | toplevel_handle.slot)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+/// The output and the window that a source stands for; one of them is 0.
+fn source_at(slot: u32) -> (u64, u64) { if slot & OF_WINDOW != 0 { (0, (slot & ~OF_WINDOW).to_u64()) } else { (slot.to_u64(), 0) } }
+
+/// The output that window `i` has its scale from.
+fn World.studio(w: World, i: u64) -> u64 { w.output_at(w.windows[i].output) ?? 0 }
+
+/// How large the picture of window `i` is, while there is anything on it. What is past the
+/// size of its output is left out: a client may claim to be of any size.
+pub fn World.portrait_room(w: World, i: u64) -> Option<Extent> {
+    let x: view Window = w.windows[i]
+    if !(x.phase is .Shown) || x.surface == NONE || x.geometry.is_empty() || w.outputs.is_empty() { return .None }
+    if w.clients[x.client].surfaces[x.surface].buffer == NONE { return .None }
+    let o = w.studio(i)
+    .Some(Extent { w: w.side(o, x.geometry.width(), w.outputs[o].width), h: w.side(o, x.geometry.height(), w.outputs[o].height) })
+}
+
+priv fn World.side(w: World, o: u64, n: i64, most: i64) -> i64 { std.num.clamp(round(w.pixels(o, n.to_f64())), 1, most) }
+
+/// How many screens' worth of pixels may be read and written for one picture, and how many pieces
+/// drawn: a GPU is waited for at each. What a client can pile up has no end, and everybody waits
+/// meanwhile. One piece alone is always drawn, as it is on the screen.
+const MOST_SCREENS: i64 = 8
+const MOST_PIECES: u64 = 256
+
+/// Its pieces, bottom first, with its upper left corner at (0, 0), from the highest on that
+/// hides all below. Its menus are not among them. False when it is too much to draw.
+pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) -> bool {
+    out.clear()
+    let x: view Window = w.windows[i]
+    let o = w.studio(i)
+    let all = Rect.sized(0, 0, size.w, size.h)
+    add_tree(w, o, x.client, x.surface, round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(w.pixels(o, (0 - x.geometry.y0).to_f64())).to_f64(), Wear { sheet: .Some(all) }, mut out)
+    let most = MOST_SCREENS * w.outputs[o].width * w.outputs[o].height
+    let first = out.len()
+    let pixels: i64 = 0
+    while first > 0 {
+        first -= 1
+        pixels += worth(out[first])
+        let n = out.len() - first
+        if n > 1 && pixels > most || n > MOST_PIECES { out.clear(); return false }
+        if out[first].solid.covers(all) { break }
+    }
+    if first > 0 {
+        for k in first..out.len() { out[k - first] = out[k] }
+        out.truncate(out.len() - first)
+    }
+    true
+}
+
+/// How many pixels drawing a piece takes: of one made smaller, whole rows of its buffer are read.
+priv fn worth(x: Piece) -> i64 {
+    if x.is_plain() { return x.seen.area() }
+    let rows = if x.transform == 0 { std.num.min(x.from.height(), 2 * x.seen.height()) } else { x.from.height() }
+    std.num.max(x.seen.area(), x.from.width() * rows)
+}
+
+/// Surface `s` looks another way from now on, and so does what it is a part of. No deeper than
+/// `MAX_DEPTH`.
+fn World.redrawn(mut w: World, c: u32, s: u32) {
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE { at = w.clients[c].surfaces[at].parent }
+    w.redraws += 1
+    w.clients[c].surfaces[at].news = w.redraws
+}
+
+/// Another one when what is on the window may be another. Asked at every turn for each picture
+/// that is waited for, so it must not look at the window's parts.
+fn World.portrait_view(w: World, i: u64) -> View {
+    let x: view Window = w.windows[i]
+    View { version: w.clients[x.client].surfaces[x.surface].news, x: x.geometry.x0, y: x.geometry.y0 }
+}
+
+/// Whether session `i`, which is of a window, is owed a picture or word of its size. Behind
+/// a lock nobody sees what is on a window: who asks waits until it opens.
+fn World.sitter_due(w: World, c: u32, i: u32) -> bool {
+    let l: view Lens = w.clients[c].lenses[i]
+    if w.guard.is_shut() { return false }
+    let .Some(k) = w.window_at(l.window) else { return false }
+    let .Some(room) = w.portrait_room(k) else { return false }
+    l.told != .Some(room) || l.held != NONE && l.done != .Some(w.view(l))
+}
+
+/// Whether frame `f` is for a picture of that size: one made for the size before may be larger.
+pub fn World.fits_sitter(w: World, c: u32, f: u32, size: Extent) -> bool { w.clients[c].films[f].room == .Some(size) && w.fits(c, f, .Some(size)) }
+
+/// Window `id` is gone, and so is what sessions of it could show.
+fn World.dismiss_sitter(mut w: World, id: u64) {
+    if w.lenses == 0 { return }
+    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if w.clients[c].lenses[i].window == id && w.clients[c].lenses[i].live() { w.stop_lens(c, i) } } }
+}

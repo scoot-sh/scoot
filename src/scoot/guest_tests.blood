@@ -581,6 +581,7 @@ pub const WATCH: u32 = 24
 pub const AWAKE: u32 = 25
 pub const ALBUM: u32 = 26
 pub const CAMERA: u32 = 27
+pub const EASEL: u32 = 47
 pub const TEXTS: u32 = 28
 pub const TYPIST: u32 = 29
 pub const LOCKS: u32 = 30

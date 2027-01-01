@@ -10,12 +10,12 @@ fn expose(mut w: World, version: u64, card: Extent) {
             if !w.lens_due(c, i) { continue }
             if pointer { w.follow(c, i) }
             if !w.lens_due(c, i) { continue }
-            let size = if pointer { card } else { sheet_of(w, w.clients[c].lenses[i].output) }
-            if w.clients[c].lenses[i].told is .None { w.tell_room(c, i, size) }
+            let size = if pointer { card } else { sheet_of(w, w.clients[c].lenses[i]) }
+            if w.clients[c].lenses[i].told is .None || w.clients[c].lenses[i].window != 0 && w.clients[c].lenses[i].told != .Some(size) { w.tell_room(c, i, size) }
             let f = w.clients[c].lenses[i].held
             if f == NONE { continue }
             if pointer && w.clients[c].lenses[i].told != .Some(size) { w.tell_room(c, i, size); w.fail_film(c, f, MISFIT); continue }
-            if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, MISFIT); continue }
+            if !w.fits(c, f, .Some(size)) || w.clients[c].lenses[i].window != 0 && !w.fits_sitter(c, f, size) { w.fail_film(c, f, MISFIT); continue }
             if pointer { w.place_hotspot(c, i, Tip { x: 1, y: size.w }) }
             let all = Damage {}
             all.add(Rect.sized(0, 0, size.w, size.h))
@@ -24,10 +24,10 @@ fn expose(mut w: World, version: u64, card: Extent) {
     }
 }
 
-priv fn sheet_of(w: World, output: u64) -> Extent { if w.output_at(output) is .Some(o) { Extent { w: w.outputs[o].width, h: w.outputs[o].height } } else { Extent {} } }
+priv fn sheet_of(w: World, l: Lens) -> Extent { if w.window_at(l.window) is .Some(k) { w.portrait_room(k) ?? Extent {} } else if w.output_at(l.output) is .Some(o) { Extent { w: w.outputs[o].width, h: w.outputs[o].height } } else { Extent {} } }
 
 /// Whether someone waits for a picture once the painter is at `version`.
-priv fn Stage.due(mut e: Stage, version: u64) -> bool {
+fn Stage.due(mut e: Stage, version: u64) -> bool {
     e.w.outputs[0].version = version
     e.w.any_due()
 }
@@ -38,8 +38,9 @@ fn usual_shot(mut p: Play, mut g: Guest, mut t: std.Tape) {
     match t.pick(9) {
         0 | 1 => if sessions.len() < 6 && !g.ids(.WlOutput).is_empty() {
             let screens = g.ids(.WlOutput)
+            let windows = g.ids(.ExtForeignToplevelHandleV1)
             let source = g.fresh()
-            scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut g.out, ALBUM, source, screens[t.pick(screens.len())])
+            if !windows.is_empty() && t.bool() { scoot.ask.ext_foreign_toplevel_image_capture_source_manager_v1_create_source(mut g.out, EASEL, source, windows[t.pick(windows.len())]) } else { scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut g.out, ALBUM, source, screens[t.pick(screens.len())]) }
             g.say(mut p.w)
             if t.bool() { scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut g.out, CAMERA, g.fresh(), source, t.pick(2).to_u32()) } else {
                 let own = g.fresh()
@@ -54,7 +55,7 @@ fn usual_shot(mut p: Play, mut g: Guest, mut t: std.Tape) {
             scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut g.out, sessions[t.pick(sessions.len())], f)
             g.say(mut p.w)
             let pool = g.fresh()
-            let (w, h): (i32, i32) = if t.bool() { (400i32, 300i32) } else { (8, 8 + t.pick(2).to_i32()) }
+            let (w, h): (i32, i32) = if t.bool() { (400i32, 300i32) } else if t.bool() { (100, 100) } else { (8, 8 + t.pick(2).to_i32()) }
             scoot.ask.wl_shm_create_pool(mut g.out, SHM, pool, descriptor(mut p), w * h * 4)
             g.say(mut p.w)
             let b = g.fresh()
@@ -92,7 +93,7 @@ fn Stage.camera(mut e: Stage, options: u32) -> u32 {
 }
 
 /// A buffer as large as the output.
-priv fn Stage.sheet(mut e: Stage, fd: i32, w: i32, h: i32, format: u32) -> u32 {
+fn Stage.sheet(mut e: Stage, fd: i32, w: i32, h: i32, format: u32) -> u32 {
     let pool = e.g.fresh()
     scoot.ask.wl_shm_create_pool(mut e.g.out, SHM, pool, fd, w * h * 4)
     e.g.say(mut e.w)
@@ -220,7 +221,7 @@ test "sessions and frames have an end" {
 }
 
 /// The pixels of a memory file.
-priv fn drawn_in(fd: i32, n: u64) -> Vec<u8> needs { scoot.sys.Sys } {
+fn drawn_in(fd: i32, n: u64) -> Vec<u8> needs { scoot.sys.Sys } {
     let out: Vec<u8> = Vec.zeroed_u8(n)
     let _ = scoot.sys.Sys.pread(fd, mut out, 0) ?? 0
     out

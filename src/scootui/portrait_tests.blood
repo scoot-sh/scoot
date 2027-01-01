@@ -1,0 +1,157 @@
+/// Small pictures of other programs' windows, from a compositor that is played here.
+namespace scootui.shell
+
+priv struct Sight {
+    sh: Shell
+    c: scootui.pretend.Compositor
+    ends: (i32, i32)
+    /// Of which windows something came, in order.
+    came: Vec<u64> = []
+}
+
+priv fn sight(portrays: bool) -> Sight needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { std.os.Errno, Lost } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    c.portrays = portrays
+    c.start()
+    Sight { sh: Shell.new(ends.0, Wants { portraits: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?, c, ends }
+}
+
+/// Both do what they have to until nothing more is said.
+priv fn Sight.settle(mut s: Sight) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    for _ in 0..12 {
+        s.sh.flush()?
+        s.c.obey()
+        s.c.serve()
+        s.sh.read()?
+        while s.sh.next()? is .Some(news) { if news is .Portrait(w) { s.came.push(w) } }
+    }
+}
+
+priv fn Sight.close(mut s: Sight) needs { std.os.Libc, scootkit.sys.Sys } {
+    s.c.end()
+    std.os.close_quiet(std.os.from_raw(s.ends.0))
+    std.os.close_quiet(std.os.from_raw(s.ends.1))
+}
+
+priv fn color_at(l: scootui.draw.layer.Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
+
+test "a picture keeps its shape, fits, and is never made larger" {
+    for (w, h, is) in [(320i64, 200i64, (160i64, 100i64)), (960, 1080, (89, 100)), (1920, 100, (160, 8)), (160, 100, (160, 100)), (40, 30, (40, 30)), (16000, 1, (160, 1)), (1, 16000, (1, 100)), (161, 100, (160, 99))] {
+        assert fitted(w, h, 160, 100) == is
+    }
+}
+
+test "the number of a window is what its identifier ends with" {
+    for (text, is) in [("0123abcd-7", 7u64), ("a-b-120", 120), ("9", 9), ("a-999999999999999999", 999_999_999_999_999_999)] { assert number_of(std.bytes.of_str(text)) == .Some(is) }
+    for text in ["a-", "", "a-7b", "a7", "a-9999999999999999999"] { assert number_of(std.bytes.of_str(text)) is .None }
+}
+
+test "each pixel of a small picture is the mean of those it stands for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let s = sight(true)?
+        s.c.seat_one(7, 320, 200, 0xff204060)
+        // The third pixel is half of one color and half of the other.
+        s.c.seat_one(8, 10, 400, 0xff204060)
+        s.sh.portray([7, 8], 160, 100)
+        s.settle()?
+        s.came.sort()
+        assert s.came == [7u64, 8] && s.c.wrong == ""
+        let .Some(a) = s.sh.portrait(7) else { return std.r#test.fail_msg("no picture") }
+        assert (a.width, a.height) == (160, 100)
+        for y in [0i64, 50, 99] { assert color_at(a, 0, y) == 0xff204060 && color_at(a, 79, y) == 0xff204060 && color_at(a, 80, y) == 0xffdfbf9f && color_at(a, 159, y) == 0xffdfbf9f }
+        // It is given once.
+        assert s.sh.portrait(7) is .None
+        let .Some(b) = s.sh.portrait(8) else { return std.r#test.fail_msg("no picture") }
+        assert (b.width, b.height) == (3, 100)
+        // 3, 3 and 4 of its ten columns.
+        assert color_at(b, 0, 9) == 0xff204060 && color_at(b, 2, 9) == 0xffdfbf9f
+        let middle = color_at(b, 1, 9)
+        assert middle >> 24 == 0xff && middle > 0xff204060 && middle < 0xffdfbf9f
+        s.close()
+    }
+}
+
+test "of windows nothing is heard while no picture is wanted" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let s = sight(true)?
+        s.c.seat_one(7, 320, 200, 0xff204060)
+        s.settle()?
+        assert s.sh.can_portray() && s.c.lists() == 0 && s.c.is_alone() && s.sh.portrays_at() is .None
+        for round in 1..4u64 {
+            s.sh.portray([7], 160, 100)
+            s.settle()?
+            assert s.c.lists() == round && s.c.given() == round && !s.c.is_alone()
+            s.sh.portray([], 0, 0)
+            s.settle()?
+            assert s.c.is_alone() && s.sh.portrays_at() is .None
+        }
+        // It ends while its first picture is on its way.
+        s.sh.portray([7], 160, 100)
+        s.sh.flush()?
+        s.c.obey()
+        s.sh.portray([], 0, 0)
+        s.settle()?
+        assert s.c.is_alone() && s.c.wrong == ""
+        s.close()
+    }
+}
+
+test "another picture comes when there is something new, and not before its time" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let s = sight(true)?
+        s.c.seat_one(7, 320, 200, 0xff204060)
+        s.sh.portray([7], 160, 100)
+        s.settle()?
+        let .Some(at) = s.sh.portrays_at() else { return std.r#test.fail_msg("it asks for no other") }
+        assert at > std.sys.Clock.now() && at <= std.sys.Clock.now() + PORTRAIT_NS
+        s.c.seat_one(7, 320, 200, 0xff000000)
+        s.sh.portray_due(at - 1)
+        s.settle()?
+        assert s.c.given() == 1
+        s.sh.portray_due(at)
+        s.settle()?
+        assert s.c.given() == 2 && s.came == [7u64, 7]
+        let .Some(p) = s.sh.portrait(7) else { return std.r#test.fail_msg("no picture") }
+        assert color_at(p, 0, 0) == 0xff000000
+        // The next waits at the compositor; nobody wakes for it.
+        s.sh.portray_due(at + 2 * PORTRAIT_NS)
+        s.settle()?
+        assert s.c.given() == 2 && s.sh.portrays_at() is .None
+        // The window gets another size meanwhile.
+        s.c.seat_one(7, 100, 400, 0xff102030)
+        s.settle()?
+        let .Some(p) = s.sh.portrait(7) else { return std.r#test.fail_msg("no picture of the other size") }
+        assert (p.width, p.height) == (25, 100) && color_at(p, 0, 0) == 0xff102030 && s.c.wrong == ""
+        s.close()
+    }
+}
+
+test "a window that closes, or was never there, is waited for no longer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let s = sight(true)?
+        s.c.seat_one(7, 320, 200, 0xff204060)
+        s.sh.portray([7, 9], 160, 100)
+        s.sh.flush()?
+        s.c.obey()
+        s.c.leave_seat(7)
+        s.settle()?
+        assert s.came == [7u64] && s.sh.portrait(7) is .None && s.c.wrong == ""
+        // The other opens later.
+        s.c.seat_one(9, 40, 30, 0xff204060)
+        s.settle()?
+        assert s.came == [7u64, 9] && s.sh.portrait(9) is .Some(_)
+        s.close()
+    }
+}
+
+test "without the means to there are no pictures, and nothing is asked" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let s = sight(false)?
+        s.c.seat_one(7, 320, 200, 0xff204060)
+        s.sh.portray([7], 160, 100)
+        s.settle()?
+        assert !s.sh.can_portray() && s.came.is_empty() && s.c.lists() == 0 && s.c.wrong == ""
+        s.close()
+    }
+}

@@ -6,17 +6,10 @@
 // a 1 px staircase with none (rounded.rs; windowCorners).
 import { computed } from "vue"
 import type { WindowModel } from "../state"
-import { rgba, splitAlpha } from "../tokens/color"
+import { splitAlpha } from "../tokens/color"
 import { clampRadius, clampRing, staircaseClip, windowCorners, type Rect } from "./layout"
 import { cornerShape, useTheme } from "./theme"
-import Terminal from "./clients/Terminal.vue"
-import Editor from "./clients/Editor.vue"
-import Browser from "./clients/Browser.vue"
-import Btop from "./clients/Btop.vue"
-import Files from "./clients/Files.vue"
-import Music from "./clients/Music.vue"
-import Chat from "./clients/Chat.vue"
-import { mix } from "../tokens/color"
+import { appVars, clientOf } from "./client"
 import { OUTPUTS, state } from "../state"
 import { tintedRing } from "../tokens/app-color"
 import { injectWallpaper } from "./wallpaper"
@@ -117,48 +110,20 @@ const glass = computed(() => {
   }
 })
 
-// App panels (GTK headerbars, sidebars, content) as the client paints them:
-// opaque natively, translucent under window glass.
-const appVars = computed(() => {
-  const th = t.value
-  const p = th.r.palette
-  const a = glass.value ? (th.lab["window-glass-alpha"] ?? 0.8) : 1
-  const panel = mix(p.surface, p.foreground, th.r.polarity === "light" ? 8 : 10)
-  return {
-    "--app-bg": rgba(p.background, a),
-    "--app-panel": rgba(panel, glass.value ? Math.max(0.3, a - 0.08) : 1),
-  }
-})
+const panels = computed(() => appVars(t.value, glass.value ? (t.value.lab["window-glass-alpha"] ?? 0.8) : null))
 
 const dim = computed(() => {
   const th = t.value
   return !props.focused && th.fx("focus-dim") ? (th.lab["unfocused-dim"] ?? 0) : 0
 })
 
-const client = computed(() => {
-  switch (props.model.kind) {
-    case "editor":
-      return Editor
-    case "browser":
-      return Browser
-    case "btop":
-      return Btop
-    case "files":
-      return Files
-    case "music":
-      return Music
-    case "chat":
-      return Chat
-    default:
-      return Terminal
-  }
-})
+const client = computed(() => clientOf(props.model.kind))
 </script>
 
 <template>
   <div class="window" :style="frame" :data-focused="focused || undefined" :data-kind="model.kind">
     <div v-if="gradientRing" class="gradient-ring" :style="gradientRing" />
-    <div class="content" :style="[clip, appVars]">
+    <div class="content" :style="[clip, panels]">
       <div v-if="glass" class="glass" :style="glass" />
       <component :is="client" :kind="model.kind" :focused="focused" :w="rect.w" :h="rect.h" :title="model.title" />
       <div v-if="dim" class="dim" :style="{ background: `rgb(0 0 0 / ${dim})` }" />
@@ -183,6 +148,7 @@ const client = computed(() => {
   position: absolute;
 }
 .content {
+  isolation: isolate;
   position: absolute;
   inset: 0;
 }

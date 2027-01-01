@@ -1,0 +1,69 @@
+/// The pictures of windows on the switcher's cards: asked for while it is in sight, and
+/// for the cards in sight alone.
+namespace scootlaunch.switcher
+
+/// Wants those of the cards in sight, in the size that is free on them. Costs nothing when
+/// that is so already.
+fn App.portray(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    if a.id == 0 || a.waits || !sh.can_portray() { return }
+    let .Some(size) = sh.size(a.id) else { return }
+    let box = (px(scootlaunch.cards.SHOT_W, size.scale120), px(scootlaunch.cards.SHOT_H, size.scale120))
+    if box != (a.shot_w, a.shot_h) { a.forget_shots(true); a.shot_w = box.0; a.shot_h = box.1; a.stale = .All }
+    let ids: [u64; 8] = [0; 8]
+    let n = std.num.min(a.range.to - a.range.from, 8)
+    for i in 0..n { ids[i] = a.cards.all[a.range.from + i].id }
+    sh.portray(ids[..n], box.0, box.1)
+    if a.pictures_seen == a.cards.cycle { return }
+    a.pictures_seen = a.cards.cycle
+    a.holds = .Some(std.sys.Clock.now() + HOLD_NS)
+}
+
+/// When to look again though nobody says anything.
+fn App.next_look(a: App, sh: scootui.shell.Shell) -> Option<u64> {
+    match (sh.portrays_at(), a.holds) {
+        (.Some(x), .Some(y)) => .Some(std.num.min(x, y))
+        (.Some(x), .None) => .Some(x)
+        (.None, y) => y
+    }
+}
+
+fn App.shot_of(a: App, window: u64) -> Option<u64> { a.shots.find_index({ s => s.window == window }) }
+
+/// Whether nothing more is to come for a card in sight.
+fn App.has_all(a: App) -> bool {
+    for i in a.range.from..a.range.to { if a.shot_of(a.cards.all[i].id) is .None { return false } }
+    true
+}
+
+fn App.take_shot(mut a: App, window: u64, move picture: Option<scootui.draw.layer.Layer>) needs { secret.line.Pages, scootkit.sys.Sys } {
+    if a.id == 0 { return }
+    for i in a.range.from..a.range.to { if a.cards.all[i].id == window { a.fresh |= 1u32 << (i - a.range.from).to_u32() } }
+    let new = Shot { window, picture: move picture }
+    if a.shot_of(window) is .Some(k) { let_go(std.mem.replace(mut a.shots[k], move new)) } else { a.shots.push(move new) }
+}
+
+priv fn let_go(move s: Shot) needs { secret.line.Pages, scootkit.sys.Sys } { if s.picture is .Some(p) { scootui.draw.release.layer(p) } }
+
+/// Lets go of those of windows that are gone, or of all.
+fn App.forget_shots(mut a: App, all: bool) needs { secret.line.Pages, scootkit.sys.Sys } {
+    let i = a.shots.len()
+    while i > 0 {
+        i -= 1
+        if !all && a.cards.all.any({ c => c.id == a.shots[i].window }) { continue }
+        if a.shots.try_remove(i) is .Some(s) { let_go(s) }
+    }
+}
+
+/// Paints the picture of window `i` in the middle of `room`; where it is, if there is one.
+fn App.paint_shot(mut a: App, i: u64, room: scootui.draw.geom.Rect, scale120: i64) -> Option<scootui.draw.geom.Rect> {
+    let .Some(k) = a.shot_of(a.cards.all[i].id) else { return .None }
+    let .Some(p) = a.shots[k].picture else { return .None }
+    let at = scootui.draw.geom.Rect { x: room.x + scootui.draw.geom.less(room.w, p.width) / 2, y: room.y + scootui.draw.geom.less(room.h, p.height) / 2, w: p.width, h: p.height }
+    let radius = px(SHOT_RADIUS, scale120)
+    a.band.cut_layer(p, at.x, at.y, radius)
+    // A window as dark as the card would have no end.
+    a.band.stroke(scootui.draw.layer.rounded(at, radius), px(1, scale120), scootui.draw.layer.Ink { color: a.look.foreground, alpha: 36 })
+    .Some(at)
+}
+
+const SHOT_RADIUS: i64 = 6

@@ -671,8 +671,10 @@ history and the keys, and `scootlaunch --switcher` draws what it says
 `src/scootlaunch/cards.blood` and `switcher.blood`). It is the
 launcher's panel, so the two read as one family in every look: the same
 fill, 2 px `focus` border, radius and shadow, centered on the output. One
-136 px card per window, most recent first, the previous window selected: the
-app's letter tile (or icon) in its color, the title cut with an ellipsis, and
+180 by 174 px card per window, most recent first, the previous window selected:
+a picture of the window that fits 160 by 100 px, its corners cut at 6 px under a
+hairline of the ink, with the app's letter tile (or icon) at 32 px in its lower
+left corner (at 56 px in the middle while there is no picture), the title cut with an ellipsis, and
 under it what only scoot can show, where the window sits: its workspace
 number and one bar per column of that strip, its own lit in the app's
 color, the bar's minimap in miniature. The selected card lifts 20/255 toward

@@ -1,7 +1,7 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 44
+const GLOBALS: u32 = 45
 const GESTURES: u32 = 40
 /// See `World.offers`.
 const FAR_POINTERS: u32 = 41
@@ -59,6 +59,7 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         42 => ("zwp_virtual_keyboard_manager_v1", 1, .ZwpVirtualKeyboardManagerV1)
         43 => ("zwp_linux_dmabuf_v1", 6, .ZwpLinuxDmabufV1)
         44 => ("wp_linux_drm_syncobj_manager_v1", 1, .WpLinuxDrmSyncobjManagerV1)
+        45 => ("ext_foreign_toplevel_image_capture_source_manager_v1", 1, .ExtForeignToplevelImageCaptureSourceManagerV1)
         FOR_X => ("xwayland_shell_v1", 1, .XwaylandShellV1)
         _ => ("zwp_xwayland_keyboard_grab_manager_v1", 1, .ZwpXwaylandKeyboardGrabManagerV1)
     }

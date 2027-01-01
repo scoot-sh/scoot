@@ -90,8 +90,10 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
     let filmed = s.world.any_due()
     s.world.settle()
     s.world.advance(now)
+    // Before the frame: should the GPU fail here, all of that is drawn without it.
+    s.portray()
     if s.world.changed { s.paint() }
-    if s.world.any_due() { s.recall() } else { s.let_go_of_frames(now) }
+    if s.world.is_due(false) { s.recall() } else { s.let_go_of_frames(now) }
     s.painter.shoot(mut s.world, mut s.shapes)
     let .Some(t) = s.tty.take() else { return }
     for i in 0..t.heads.len() {

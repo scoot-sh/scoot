@@ -1,0 +1,183 @@
+/// Pictures of single windows through the whole server, by a client on a socket.
+namespace scoot.server
+
+/// A client that has the list of windows, and for each a session: what it has in hand.
+priv struct Sketcher { fd: i32, files: Vec<i32>, pixels: u64 }
+
+priv fn House.sketcher(mut h: House) -> Sketcher needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let fd = h.call()?
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_get_registry(mut o, 1, 2)
+    scoot.ask.wl_registry_bind(mut o, 2, 7, b"ext_foreign_toplevel_list_v1", 1, 3)
+    scoot.ask.wl_registry_bind(mut o, 2, 45, b"ext_foreign_toplevel_image_capture_source_manager_v1", 1, 4)
+    scoot.ask.wl_registry_bind(mut o, 2, 25, b"ext_image_copy_capture_manager_v1", 1, 5)
+    scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 6)
+    say(fd, o)
+    h.run()
+    Sketcher { fd, files: [], pixels: 0 }
+}
+
+/// Asks for a picture of each window there is, all of `side` by `side`.
+priv fn House.sketch(mut h: House, mut s: Sketcher, side: i32, format: u32) needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let fd = s.fd
+    s.pixels = (side * side).to_u64()
+    let (m, n) = (scoot.sys.Message.new(), h.server.world.windows.len().to_u32())
+    for k in 0..n {
+        let file = scoot.sys.sealed_not((side * side * 4).to_i64())?
+        s.files.push(file)
+        let (at, q) = (7 + k * 5, scoot.wire.Out {})
+        scoot.ask.wl_shm_create_pool(mut q, 6, at, 0, side * side * 4)
+        tell(mut m, fd, q.bytes, 0, file)
+        let r = scoot.wire.Out {}
+        scoot.ask.wl_shm_pool_create_buffer(mut r, at, at + 1, 0, side, side, side * 4, format)
+        scoot.ask.ext_foreign_toplevel_image_capture_source_manager_v1_create_source(mut r, 4, at + 2, scoot.wire.SERVER + k)
+        scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut r, 5, at + 3, at + 2, 0)
+        scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut r, at + 3, at + 4)
+        scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut r, at + 4, at + 1)
+        scoot.ask.ext_image_copy_capture_frame_v1_capture(mut r, at + 4)
+        say(fd, r)
+    }
+}
+
+/// The one color of picture `k`, or 0.
+priv fn Sketcher.color(s: Sketcher, k: u64) -> u32 needs { scoot.sys.Sys, std.os.Libc } {
+    let all: Vec<u8> = Vec.zeroed_u8(s.pixels * 4)
+    let _ = scoot.sys.Sys.pread(s.files[k], mut all, 0) ?? 0
+    let first = std.bytes.load_u32_le(all, 0)
+    for i in 0..s.pixels { if std.bytes.load_u32_le(all, i * 4) != first { return 0 } }
+    first
+}
+
+priv fn Sketcher.close(s: Sketcher) needs { scoot.sys.Sys, std.os.Libc } {
+    scoot.sys.close(s.fd)
+    for f in s.files { scoot.sys.close(f) }
+}
+
+test "each window is drawn by itself, in sight or not, and the screen stays as it is" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        alone()?
+    } }
+}
+
+priv fn alone() needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    let colors: [u32; 3] = [0xff0000, 0x00ff00, 0x0000ff]
+    let guests: Vec<(i32, i32)> = []
+    // On a screen of 200 by 100 they do not all find room.
+    for c in colors { guests.push(h.guest(c)?) }
+    let before = h.server.painter.frame.clone()
+    let s = h.sketcher()?
+    h.sketch(mut s, 100, 1)?
+    h.run()
+    for k in 0u64..3 { assert s.color(k) == 0xff00_0000 | colors[k] }
+    assert h.server.painter.frame == before && h.server.painter.width == 200 && h.server.painter.easel.len() == 40_000
+    // Gone with who asked.
+    s.close()
+    h.run()
+    assert h.server.world.lenses == 0 && h.server.painter.easel.is_empty()
+    for g in guests { scoot.sys.close(g.0); scoot.sys.close(g.1) }
+    h.close()
+}
+
+test "with no time left one window is drawn a turn, and each comes to it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        in_turn()?
+    } }
+}
+
+priv fn in_turn() needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    h.server.sitting_ns = 0
+    let guests: Vec<(i32, i32)> = []
+    for c in [0xff0000u32, 0x00ff00] { guests.push(h.guest(c)?) }
+    let (a, b) = (h.sketcher()?, h.sketcher()?)
+    h.sketch(mut a, 100, 1)?
+    h.sketch(mut b, 100, 1)?
+    let most: u64 = 0
+    let done: u64 = 0
+    for _ in 0..12 {
+        h.server.pace = scoot.pace.Pace.new()
+        let _ = h.server.turn(mut h.turn, h.ready)
+        let now: u64 = 0
+        for k in 0u64..2 { for s in [a.color(k), b.color(k)] { if s != 0 { now += 1 } } }
+        most = std.num.max(most, now - done)
+        done = now
+        // Neither client waits for all of the other's.
+        if done == 2 { assert (a.color(0) != 0) == (b.color(0) != 0) }
+    }
+    assert most == 1 && done == 4
+    a.close()
+    b.close()
+    for g in guests { scoot.sys.close(g.0); scoot.sys.close(g.1) }
+    h.close()
+}
+
+test "a window of a pile of parts has a picture while that costs little, and holds nobody up when it costs much" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // Each hides all below it; then none of them does.
+        piled(0, true)?
+        piled(1, false)?
+    } }
+}
+
+priv fn piled(off: i32, comes: bool) needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    let g = h.guest(0xff0000)?
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_registry_bind(mut o, 2, 2, b"wl_subcompositor", 1, 13)
+    for k in 0u32..40 {
+        let part = 14 + 2 * k
+        scoot.ask.wl_compositor_create_surface(mut o, 3, part)
+        scoot.ask.wl_subcompositor_get_subsurface(mut o, 13, part + 1, part, 10)
+        scoot.ask.wl_subsurface_set_position(mut o, part + 1, off, off)
+        scoot.ask.wl_surface_attach(mut o, part, 9, 0, 0)
+        scoot.ask.wl_surface_commit(mut o, part)
+    }
+    // Parts that stick out would make it larger.
+    scoot.ask.xdg_surface_set_window_geometry(mut o, 11, 0, 0, 100, 100)
+    scoot.ask.wl_surface_commit(mut o, 10)
+    say(g.0, o)
+    h.run()
+    let before = h.server.painter.frame.clone()
+    let s = h.sketcher()?
+    h.sketch(mut s, 100, 1)?
+    h.run()
+    assert (s.color(0) != 0) == comes && h.server.painter.frame == before
+    assert h.server.world.clients[h.server.world.windows[0].client].surfaces.len() > 40
+    // It is refused, not waited for.
+    assert !h.server.world.any_due()
+    s.close()
+    scoot.sys.close(g.0)
+    scoot.sys.close(g.1)
+    h.close()
+}
+
+test "a picture of a window says when it was made, also after a rest" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        timed()?
+    } }
+}
+
+priv fn timed() needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    let g = h.guest(0xff0000)?
+    let s = h.sketcher()?
+    h.run()
+    std.sys.Clock.sleep(std.time.millis(200))
+    let from = std.sys.Clock.now()
+    h.sketch(mut s, 100, 1)?
+    h.run()
+    let all = heard(s.fd) ?? []
+    let (at, told) = (0u64, 0u64)
+    while at + 8 <= all.len() {
+        // The frame's word of its time: two halves of the seconds, and the rest.
+        if std.bytes.load_u32_le(all, at) == 11 && std.bytes.load_u32_le(all, at + 4) & 0xffff == 2 { told = (std.bytes.load_u32_le(all, at + 8).to_u64() << 32 | std.bytes.load_u32_le(all, at + 12).to_u64()) * 1_000_000_000 + std.bytes.load_u32_le(all, at + 16).to_u64() }
+        at += (std.bytes.load_u32_le(all, at + 4) >> 16).to_u64()
+    }
+    // To the beat of the screen.
+    assert told + 50_000_000 > from && told <= std.sys.Clock.now() + 50_000_000
+    s.close()
+    scoot.sys.close(g.0)
+    scoot.sys.close(g.1)
+    h.close()
+}

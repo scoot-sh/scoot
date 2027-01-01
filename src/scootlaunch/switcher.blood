@@ -3,7 +3,7 @@
 namespace scootlaunch.switcher
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Feed }
+priv enum Source { Wire, Feed, Again }
 
 priv const LEFT: u32 = 272
 /// How long the list of programs is believed.
@@ -12,6 +12,9 @@ priv const FRESH_NS: u64 = 60_000_000_000
 /// it back is a fifth to a third of the work of closing. A larger one would cost more memory
 /// at rest than that is worth.
 priv const KEPT: u64 = 524_288
+/// How long it waits with its first picture for those of the windows, so that they do not
+/// come in one by one a moment later. Most are there in half that time.
+priv const HOLD_NS: u64 = 80_000_000
 
 struct App {
     look: scootlaunch.look.Look
@@ -40,7 +43,20 @@ struct App {
     band: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
     x: i64 = -1
     y: i64 = -1
+    /// The pictures of windows that came since it opened, and the size that they fit in.
+    shots: Vec<Shot> = []
+    shot_w: i64 = 0
+    shot_h: i64 = 0
+    /// Cards to paint anew for one that came, by their place from the first in sight on.
+    fresh: u32 = 0
+    /// The round that the wait below was for.
+    pictures_seen: u64 = 0
+    /// Until when nothing is shown because pictures are on their way.
+    holds: Option<u64> = .None
 }
+
+/// The picture of a window, unless there is none to be had.
+struct Shot { window: u64, picture: Option<scootui.draw.layer.Layer> }
 
 @derive(Copy, Eq)
 enum Stale { Nothing, Choice, All }
@@ -63,7 +79,7 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, s
         let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight }, mut reach)?
         if note != "" { scootlaunch.start.warn(note) }
         let wire = scootui.shell.connect() catch { scootui.shell.Lost { why } => { scootlaunch.start.warn("cannot reach the Wayland display: ${why}"); return 1 } }
-        let sh = scootui.shell.Shell.new(wire, scootui.shell.Wants { layers: true, pointer: true }, scootui.keyboard.Keyboard.sparing("C", false))?
+        let sh = scootui.shell.Shell.new(wire, scootui.shell.Wants { layers: true, pointer: true, portraits: true }, scootui.keyboard.Keyboard.sparing("C", false))?
         if !sh.can_draw() || !sh.can_layer() { scootlaunch.start.warn("--switcher needs wl_compositor, wl_shm and zwlr_layer_shell_v1"); return 1 }
         let app = App.new(move look, move text, a.has(.Lenient), move reach)
         app.drive(mut sh, mut feed, socket)?
@@ -101,8 +117,12 @@ fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed
         turn.clear()
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
         turn.on(feed.socket, scootkit.turn.IN, .Feed)
-        turn.wait(std.sys.Clock.now())
-        while turn.next() is .Some((who, _)) { match who { .Wire => sh.read()?, .Feed => feed.read() } }
+        let now = std.sys.Clock.now()
+        turn.expect(.Again, a.next_look(sh), now)
+        turn.wait(now)
+        while turn.next() is .Some((who, _)) { match who { .Wire => sh.read()?, .Feed => feed.read(), .Again => {} } }
+        let now = std.sys.Clock.now()
+        while turn.due(now) is .Some(_) { sh.portray_due(now) }
     }
 }
 
@@ -115,6 +135,7 @@ fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs
         .Show => {
             a.place(mut sh)
             if a.stale == .Nothing { a.was = was }
+            if s.windows is .Some(_) { a.forget_shots(false) }
             a.stale = if moved && a.range == range && a.stale != .All && a.id != 0 { .Choice } else { .All }
         }
     }
@@ -146,6 +167,7 @@ fn App.place(mut a: App, mut sh: scootui.shell.Shell) {
 
 fn App.hide(mut a: App, mut sh: scootui.shell.Shell) needs { secret.line.Pages, scootkit.sys.Sys } {
     if a.id != 0 { sh.close(a.id) }
+    sh.portray([], 0, 0)
     a.gone()
 }
 
@@ -155,13 +177,17 @@ fn App.gone(mut a: App) needs { secret.line.Pages, scootkit.sys.Sys } {
     a.id = 0
     a.stale = .Nothing
     a.x = -1
+    a.holds = .None
+    a.fresh = 0
+    a.forget_shots(true)
     if a.band.pixels.len() > KEPT { scootui.draw.release.layer(std.mem.replace(mut a.band, scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 })) }
 }
 
 fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock, secret.line.Pages, scootkit.sys.Sys } {
     match news {
         .Sized(id) if id == a.id => { a.waits = false; a.stale = .All }
-        .Closed(id) if id == a.id => a.gone()
+        .Closed(id) if id == a.id => { a.gone(); sh.portray([], 0, 0) }
+        .Portrait(window) => a.take_shot(window, sh.portrait(window))
         .Pointer { surface, x, y, .. } if surface == a.id => { a.x = x / 256; a.y = y / 256 }
         .PointerLeft => { a.x = -1 }
         .Button { button: LEFT, down: true } => if a.x >= 0 && scootlaunch.cards.at(a.x, a.y, a.range.to - a.range.from) is .Some(i) && a.range.from + i < a.cards.all.len() {
@@ -172,11 +198,15 @@ fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, so
 }
 
 /// Paints what is to be painted, once the compositor is ready for it.
-fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
-    if a.id == 0 || a.stale == .Nothing || a.waits || !sh.may(a.id) { return }
+fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env, secret.line.Pages } fails { scootui.shell.Lost } {
+    a.portray(mut sh)
+    if a.holds is .Some(until) && !a.has_all() && std.sys.Clock.now() < until { return }
+    a.holds = .None
+    if a.id == 0 || a.stale == .Nothing && a.fresh == 0 || a.waits || !sh.may(a.id) { return }
     let .Some(size) = sh.size(a.id) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
-    let changed = if a.stale == .All { all } else { a.strip(a.was, size).union(a.strip(a.cards.chosen, size)) }
+    let changed = if a.stale == .All { all } else if a.stale == .Choice { a.strip(a.was, size).union(a.strip(a.cards.chosen, size)) } else { scootui.draw.geom.NONE }
+    for i in a.range.from..a.range.to { if a.fresh >> (i - a.range.from).to_u32() & 1 != 0 { changed = changed.union(a.strip(i, size)) } }
     let .Some(owed) = sh.open(a.id, changed, false)? else { return }
     for i in a.range.from..a.range.to {
         // Of what lies between the two cards nothing changed.
@@ -188,6 +218,7 @@ fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, std.
     }
     sh.show(a.id)
     a.stale = .Nothing
+    a.fresh = 0
 }
 
 priv fn px(n: i64, scale120: i64) -> i64 { scootlaunch.layout.scaled(n, scale120) }
@@ -195,9 +226,8 @@ priv fn px(n: i64, scale120: i64) -> i64 { scootlaunch.layout.scaled(n, scale120
 /// Card `i` of all, across the panel; nowhere when it is not in sight.
 priv fn App.card(a: App, i: u64, scale120: i64) -> scootui.draw.geom.Rect {
     if i < a.range.from || i >= a.range.to { return scootui.draw.geom.NONE }
-    let side = px(scootlaunch.cards.SIDE, scale120)
-    let x = scootlaunch.cards.PAD + (i - a.range.from).to_i64() * (scootlaunch.cards.SIDE + scootlaunch.cards.GAP)
-    scootui.draw.geom.Rect { x: px(x, scale120), y: px(scootlaunch.cards.PAD, scale120), w: side, h: side }
+    let x = scootlaunch.cards.PAD + (i - a.range.from).to_i64() * (scootlaunch.cards.WIDTH + scootlaunch.cards.GAP)
+    scootui.draw.geom.Rect { x: px(x, scale120), y: px(scootlaunch.cards.PAD, scale120), w: px(scootlaunch.cards.WIDTH, scale120), h: px(scootlaunch.cards.HEIGHT, scale120) }
 }
 
 /// The panel's columns from card `i` to the next, or to its ends.
@@ -228,7 +258,7 @@ fn App.paint(mut a: App, i: u64, at: scootui.draw.geom.Rect, size: scootui.shell
 
 priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120: i64, lifted: scootui.draw.panel.Skin) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     let own = a.pictures.color(a.look, a.cards.all[i].hue)
-    let inset = px(10, scale120)
+    let inset = px(scootlaunch.cards.INSET, scale120)
     if i == a.cards.chosen {
         let shape = scootui.draw.layer.rounded(at, px(scootui.draw.measure.ROW_RADIUS, scale120))
         a.band.fill(shape, scootui.draw.layer.solid(lifted.selection))
@@ -238,8 +268,11 @@ priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120:
         }
         a.band.stroke(shape, px(2, scale120), scootui.draw.layer.solid(a.cards.all[i].ring ?? a.look.focus))
     }
-    let side = px(56, scale120)
-    let picture = scootui.draw.geom.Rect { x: at.x + scootui.draw.geom.less(at.w, side) / 2, y: at.y + px(18, scale120), w: side, h: side }
+    let shot = scootui.draw.geom.Rect { x: at.x + inset, y: at.y + inset, w: px(scootlaunch.cards.SHOT_W, scale120), h: px(scootlaunch.cards.SHOT_H, scale120) }
+    let seen = a.paint_shot(i, shot, scale120)
+    // The program's picture: on a corner of the window's, or in its place.
+    let side = px(if seen is .Some(_) { 32 } else { 56 }, scale120)
+    let picture = if seen is .Some(s) { scootui.draw.geom.Rect { x: s.x + px(4, scale120), y: s.bottom() - px(4, scale120) - side, w: side, h: side } } else { scootui.draw.geom.Rect { x: shot.x + scootui.draw.geom.less(shot.w, side) / 2, y: shot.y + scootui.draw.geom.less(shot.h, side) / 2, w: side, h: side } }
     a.words.clear()
     a.words.push_str(a.cards.all[i].name)
     a.pictures.put(mut a.band, mut a.text, a.look, picture, a.cards.all[i].icon, a.words, own, (a.look.accent, a.skin.on_accent))
@@ -248,7 +281,7 @@ priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120:
     let run = scootui.draw.text.Run { em: std.f32.clamp(a.look.font_size * factor, 1.0, 512.0), weight: a.look.weight }
     let room = scootui.draw.geom.Rect { x: at.x + inset, y: 0, w: scootui.draw.geom.less(at.w, 2 * inset), h: a.band.height }
     let line = (run.em * 1.5).round().to_i64()
-    let top = picture.bottom() + px(10, scale120)
+    let top = shot.bottom() + px(10, scale120)
     a.words.clear()
     a.words.push_str(a.cards.all[i].title)
     let long = a.text.measure(a.words, run) > room.w

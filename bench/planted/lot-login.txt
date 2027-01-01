@@ -542,10 +542,10 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
 
 <<<< scoot/server.blood  # who films gets the frame from before the lock
     if s.world.changed { s.paint() }
-    if s.world.any_due() { s.recall() }
+    if s.world.is_due(false) { s.recall() }
 ====
-    if s.world.changed && !s.world.any_due() { s.paint() }
-    if s.world.any_due() { s.recall() }
+    if s.world.changed && !s.world.is_due(false) { s.paint() }
+    if s.world.is_due(false) { s.recall() }
 >>>>
 
 <<<< scoot/locker.blood  # a key of a virtual keyboard stays down when the session is shut without a locker
@@ -555,10 +555,10 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
 
 <<<< scoot/stage.blood  # on a screen too, who films gets the frame from before the lock
     if s.world.changed { s.paint() }
-    if s.world.any_due() { s.recall() }
+    if s.world.is_due(false) { s.recall() }
 ====
-    if s.world.changed && !s.world.any_due() { s.paint() }
-    if s.world.any_due() { s.recall() }
+    if s.world.changed && !s.world.is_due(false) { s.paint() }
+    if s.world.is_due(false) { s.recall() }
 >>>>
 
 <<<< scootlock/lock.blood  # a screen reader is told the password at Enter

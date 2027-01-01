@@ -11,18 +11,21 @@
 namespace scootui.pretend
 
 @derive(Copy, Eq)
-enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, WindowBase, WindowSurface, Window, Place, PopSurface, Popup, Spaces, Windows, Quiet }
+enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, WindowBase, WindowSurface, Window, Place, PopSurface, Popup, Spaces, Windows, Titles, Sources, Camera, Source, Sitting, Shot, Quiet }
 
 /// What it offers, by number from 1 on.
-priv const OFFERS: [(str, u32, Is); 16] = [
+priv const OFFERS: [(str, u32, Is); 19] = [
     ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Subs), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
     ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
     ("ext_session_lock_manager_v1", 1, .Locks), ("zwlr_output_power_manager_v1", 1, .Powers), ("wp_presentation", 1, .Times),
     ("xdg_wm_base", 1, .WindowBase),
     ("ext_workspace_manager_v1", 1, .Spaces), ("zwlr_foreign_toplevel_manager_v1", 3, .Windows),
+    ("ext_foreign_toplevel_list_v1", 1, .Titles), ("ext_foreign_toplevel_image_capture_source_manager_v1", 1, .Sources), ("ext_image_copy_capture_manager_v1", 1, .Camera),
 ]
 /// Only the first ones, but for an app that wants to know all of its desktop.
 priv const PLAIN: u64 = 14
+/// And those before the ones that make pictures of windows.
+priv const TELLING: u64 = 16
 /// Outputs have numbers from here on.
 priv const OUTPUTS: u32 = 100
 
@@ -34,6 +37,8 @@ priv struct Held {
     /// Its alpha means nothing.
     solid: bool = false
     busy: bool = false
+    /// It is for a picture of a window.
+    sits: bool = false
     /// What was in it when it was shown.
     then: Vec<u8> = []
 }
@@ -192,6 +197,9 @@ pub struct Compositor {
     pub spaces: u32 = 0
     pub windows: u32 = 0
     pub asked: Vec<(u32, u32)> = []
+    /// It gives pictures of the windows it has (`seat_one`).
+    pub portrays: bool = false
+    studio: Studio = Studio {}
     /// Where on `over` it is; from the lower edge if that is the one that stays.
     hand_x: i64 = 0
     hand_y: i64 = 0
@@ -222,6 +230,8 @@ pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
     let c = Compositor { wire: scootkit.wire.Wire.new(socket), things: [.Free, .Display], scale: o.scale, seat: o.seat, tight: o.tight }
     c.wire.keep()
     c.two_layouts = o.two_layouts
+    c.portrays = o.portrays
+    for s in o.studio.sitters { c.seat_one(s.window, s.width, s.height, s.color) }
     for m in o.outputs { c.plug(m.name, m.width, m.height) }
     for f in o.faces { for m in o.outputs { if m.number == f.output { c.homes.push((f.name.clone(), m.name.clone())) } } }
     c
@@ -229,7 +239,8 @@ pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
 
 /// Says what there is, and answers the round trip that every app starts with.
 pub fn Compositor.start(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
-    for i in 0..if c.tells { OFFERS.len() } else { PLAIN } {
+    for i in 0..OFFERS.len() {
+        if if i < PLAIN { false } else if i < TELLING { !c.tells } else { !c.portrays } { continue }
         if OFFERS[i].0 != c.lacks { c.offer(i.to_u32() + 1, OFFERS[i].0, if OFFERS[i].2 == .Seat { c.seat } else { OFFERS[i].1 }) }
     }
     for o in c.outputs { c.offer(o.number, "wl_output", 4) }
@@ -369,7 +380,7 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
     // A word that is not there is nobody's number.
     for i: u64 in 0..6 { w[i] = if i < (e.to - e.from) / 4 { c.wire.word(e, i) } else { 0xdeadbeef } }
     let id = e.object
-    if id >= 0xff000000 { return c.asked.push((id, e.opcode)) }
+    if id >= 0xff000000 { if c.handle_asked(id, e.opcode) { return }; return c.asked.push((id, e.opcode)) }
     let what = if id.to_u64() < c.things.len() { c.things[id.to_u64()] } else { Is.Free }
     match what {
         .Display => if e.opcode == 0 {
@@ -434,6 +445,12 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .WindowBase => if e.opcode == 2 { c.window_made(w[0], w[1]) } else if e.opcode == 1 { c.made(w[0], .Place); c.hung.push(Place { id: w[0] }) }
         .Spaces => if e.opcode == 1 { if c.spaces == id { c.spaces = 0 }; c.say(id, 3, []); c.things[id.to_u64()] = .Quiet }
         .Windows => if e.opcode == 0 { c.windows = 0; c.say(id, 1, []); c.things[id.to_u64()] = .Quiet }
+        .Titles => c.titles_asked(id, e.opcode)
+        .Sources => if e.opcode == 0 { c.source_made(w[0], w[1]) }
+        .Camera => if e.opcode == 0 { c.sitting_made(w[0], w[1]) }
+        .Source => c.source_ended(id)
+        .Sitting => c.sitting_asked(id, e.opcode, w[0])
+        .Shot => c.shot_asked(id, e.opcode, w[0])
         .Place => c.placed(id, e.opcode, w)
         .PopSurface => c.pop_surface(id, e.opcode, w)
         .Popup => c.pop_asked(id, e.opcode)
@@ -491,6 +508,7 @@ priv fn Compositor.bind(mut c: Compositor, number: u32, id: u32) {
         if what == .Seat { c.say(id, 0, [3]) }
         if what == .Spaces { c.spaces = id }
         if what == .Windows { c.windows = id }
+        if what == .Titles { c.list_bound(id) }
         return
     }
     c.made(id, .Output)
@@ -702,8 +720,9 @@ priv fn Compositor.frame(mut c: Compositor, n: u64) {
 }
 
 /// Some of what is owed, or all of it.
-priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { std.os.Libc } {
+priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { std.os.Libc, scootkit.sys.Sys } {
     c.time += 1
+    for i in 0..c.studio.sittings.len() { if often(mut t, all, 3) { c.serve_sitting(i) } }
     if c.lock_owed && often(mut t, all, 4) {
         c.lock_owed = false
         c.locked = true
@@ -716,7 +735,8 @@ priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { st
         if c.faces[n].frames.len() > 0 && often(mut t, all, 3) { c.frame(n) }
     }
     // More than two to draw in and two on their way out is no app's right, whatever we do.
-    if c.held.len() > 4 * c.faces.len() { c.fail("${c.held.len()} buffers for ${c.faces.len()} surfaces") }
+    let many = c.held.count({ h => !h.sits })
+    if many > 4 * c.faces.len() { c.fail("${many} buffers for ${c.faces.len()} surfaces") }
     for k in 0..c.held.len() { if c.held[k].busy && !c.hoards && !c.needs(c.held[k].id) && often(mut t, all, 3) { c.release(k) } }
     while c.tokens.len() > 0 && often(mut t, all, 3) {
         let .Some(id) = c.tokens.try_pop() else { break }
@@ -741,7 +761,7 @@ pub fn Compositor.serve(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys
 }
 
 /// Whether it owes nobody anything.
-pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.lock_owed && !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && c.tokens.len() == 0 }
+pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.lock_owed && !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && !c.owes_sittings() && c.tokens.len() == 0 }
 
 /// The pointer goes to a place of surface `id`, in its own pixels; 0 is nowhere.
 pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {

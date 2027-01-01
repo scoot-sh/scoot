@@ -1,0 +1,172 @@
+/// The windows that the pretended compositor has, and pictures of them for an app that asks.
+namespace scootui.pretend
+
+/// A window of some program: its left half is in one color, the rest in another.
+pub struct Sitter {
+    pub window: u64
+    pub width: i64
+    pub height: i64
+    pub color: u32
+    /// Another number when something new is on it.
+    version: u64 = 1
+}
+
+/// A session of a window; its frame, once there is one, and the buffer for that.
+struct Sitting { id: u32, window: u64, over: bool = false, told_w: i64 = 0, told_h: i64 = 0, frame: u32 = 0, buffer: u32 = 0, waits: bool = false, had: u64 = 0 }
+
+/// What it knows of who asks.
+struct Studio {
+    sitters: Vec<Sitter> = []
+    titles: u32 = 0
+    handles: Vec<(u32, u64)> = []
+    /// The next handle's number, and how often a list was asked for.
+    next: u32 = 0xff00_0000
+    sources: Vec<(u32, u64)> = []
+    sittings: Vec<Sitting> = []
+    versions: u64 = 1
+    lists: u64 = 0
+    given: u64 = 0
+}
+
+/// How many pictures of windows it has given, and how many lists of windows it was asked for.
+pub fn Compositor.given(c: Compositor) -> u64 { c.studio.given }
+pub fn Compositor.lists(c: Compositor) -> u64 { c.studio.lists }
+
+/// Whether the app has nothing more of windows: no list, no session, no handle.
+pub fn Compositor.is_alone(c: Compositor) -> bool { c.studio.titles == 0 && c.studio.handles.is_empty() && c.studio.sources.is_empty() && c.studio.sittings.is_empty() && !c.held.any({ h => h.sits }) }
+
+/// There is a window of that size and color, or what there is of it is another now.
+pub fn Compositor.seat_one(mut c: Compositor, window: u64, width: i64, height: i64, color: u32) {
+    c.studio.versions += 1
+    let new = Sitter { window, width, height, color, version: c.studio.versions }
+    if c.studio.sitters.find_index({ s => s.window == window }) is .Some(i) { c.studio.sitters[i] = new; return }
+    c.studio.sitters.push(new)
+    if c.studio.titles != 0 { c.name_one(window) }
+}
+
+/// The window closes.
+pub fn Compositor.leave_seat(mut c: Compositor, window: u64) {
+    c.studio.sitters.retain({ s => s.window != window })
+    for (handle, of) in c.studio.handles { if of == window { c.say(handle, 0, []) } }
+    for i in 0..c.studio.sittings.len() { if c.studio.sittings[i].window == window { c.stop_sitting(i) } }
+}
+
+priv fn Compositor.stop_sitting(mut c: Compositor, i: u64) {
+    if c.studio.sittings[i].over { return }
+    c.studio.sittings[i].over = true
+    if c.studio.sittings[i].waits { c.studio.sittings[i].waits = false; c.say(c.studio.sittings[i].frame, 4, [2]) }
+    c.say(c.studio.sittings[i].id, 5, [])
+}
+
+priv fn Compositor.name_one(mut c: Compositor, window: u64) {
+    let handle = c.studio.next
+    c.studio.next += 1
+    c.studio.handles.push((handle, window))
+    c.say(c.studio.titles, 0, [handle])
+    for (opcode, text) in [(2u32, "A title"), (3, "app"), (4, "0123abcd-${window}")] {
+        c.wire.begin(handle, opcode)
+        c.wire.text(std.bytes.of_str(text))
+        c.wire.end()
+    }
+    c.say(handle, 1, [])
+}
+
+fn Compositor.list_bound(mut c: Compositor, id: u32) {
+    if c.studio.titles != 0 { c.fail("two lists of windows") }
+    c.studio.titles = id
+    c.studio.lists += 1
+    for i in 0..c.studio.sitters.len() { c.name_one(c.studio.sitters[i].window) }
+}
+
+fn Compositor.titles_asked(mut c: Compositor, id: u32, opcode: u32) {
+    if opcode == 1 { return c.freed(id) }
+    if c.studio.titles != id { c.fail("a list is stopped twice") }
+    c.studio.titles = 0
+    c.say(id, 1, [])
+}
+
+/// Whether `id` was a handle of that list; it is let go of.
+fn Compositor.handle_asked(mut c: Compositor, id: u32, opcode: u32) -> bool {
+    let .Some(i) = c.studio.handles.find_index({ h => h.0 == id }) else { return false }
+    if opcode == 0 { let _ = c.studio.handles.try_remove(i) }
+    true
+}
+
+fn Compositor.source_made(mut c: Compositor, id: u32, handle: u32) {
+    c.made(id, .Source)
+    let .Some(i) = c.studio.handles.find_index({ h => h.0 == handle }) else { return c.fail("a picture of a window it let go of") }
+    c.studio.sources.push((id, c.studio.handles[i].1))
+}
+
+fn Compositor.source_ended(mut c: Compositor, id: u32) {
+    c.studio.sources.retain({ s => s.0 != id })
+    c.freed(id)
+}
+
+fn Compositor.sitting_made(mut c: Compositor, id: u32, source: u32) {
+    c.made(id, .Sitting)
+    let .Some(i) = c.studio.sources.find_index({ s => s.0 == source }) else { return c.fail("a session of nothing") }
+    c.studio.sittings.push(Sitting { id, window: c.studio.sources[i].1 })
+    if !c.studio.sitters.any({ s => s.window == c.studio.sources[i].1 }) { c.stop_sitting(c.studio.sittings.len() - 1) }
+}
+
+fn Compositor.sitting_asked(mut c: Compositor, id: u32, opcode: u32, frame: u32) {
+    let .Some(i) = c.studio.sittings.find_index({ s => s.id == id }) else { return }
+    if opcode == 1 {
+        if c.studio.sittings[i].frame != 0 { c.fail("a session goes before its frame") }
+        let _ = c.studio.sittings.try_remove(i)
+        return c.freed(id)
+    }
+    c.made(frame, .Shot)
+    if c.studio.sittings[i].frame != 0 { c.fail("a second frame of one session") }
+    c.studio.sittings[i].frame = frame
+}
+
+fn Compositor.shot_asked(mut c: Compositor, id: u32, opcode: u32, buffer: u32) {
+    let .Some(i) = c.studio.sittings.find_index({ s => s.frame == id }) else { return c.fail("a frame of no session") }
+    match opcode {
+        0 => { c.studio.sittings[i].frame = 0; c.studio.sittings[i].waits = false; c.freed(id) }
+        1 => { c.studio.sittings[i].buffer = buffer; for h in mut c.held { if h.id == buffer { h.sits = true } } }
+        3 => if c.studio.sittings[i].over { c.say(id, 4, [2]) } else { c.studio.sittings[i].waits = true }
+        _ => {}
+    }
+}
+
+/// Whether session `i` is owed something.
+priv fn Compositor.owes_sitting(c: Compositor, i: u64) -> bool {
+    let s: view Sitting = c.studio.sittings[i]
+    let .Some(k) = c.studio.sitters.find_index({ x => x.window == s.window }) else { return false }
+    let x: view Sitter = c.studio.sitters[k]
+    !s.over && ((s.told_w, s.told_h) != (x.width, x.height) || s.waits && s.had != x.version)
+}
+
+fn Compositor.owes_sittings(c: Compositor) -> bool { for i in 0..c.studio.sittings.len() { if c.owes_sitting(i) { return true } }; false }
+
+/// Tells session `i` the size of its window, and gives it the picture that it waits for.
+fn Compositor.serve_sitting(mut c: Compositor, i: u64) needs { scootkit.sys.Sys } {
+    if !c.owes_sitting(i) { return }
+    let .Some(k) = c.studio.sitters.find_index({ x => x.window == c.studio.sittings[i].window }) else { return }
+    let (w, h, color, version, id) = (c.studio.sitters[k].width, c.studio.sitters[k].height, c.studio.sitters[k].color, c.studio.sitters[k].version, c.studio.sittings[i].id)
+    if (c.studio.sittings[i].told_w, c.studio.sittings[i].told_h) != (w, h) {
+        c.studio.sittings[i].told_w = w
+        c.studio.sittings[i].told_h = h
+        c.say(id, 0, [w.to_u32(), h.to_u32()])
+        c.say(id, 1, [1])
+        c.say(id, 1, [0])
+        c.say(id, 4, [])
+    }
+    if !c.studio.sittings[i].waits { return }
+    c.studio.sittings[i].waits = false
+    let (frame, buffer) = (c.studio.sittings[i].frame, c.studio.sittings[i].buffer)
+    let .Some(b) = c.held.find_index({ x => x.id == buffer }) else { return c.fail("a picture into nothing") }
+    if (c.held[b].width, c.held[b].height) != (w, h) { return c.say(frame, 4, [1]) }
+    let row: Vec<u8> = []
+    for x in 0..w { row.push_u32_le(if x < w / 2 { color } else { color ^ 0xffffff }) }
+    for y in 0..h { let _ = scootkit.sys.pwrite(c.held[b].file, row, (y * w * 4).to_u64()) ?? 0 }
+    c.studio.sittings[i].had = version
+    c.studio.given += 1
+    c.say(frame, 0, [0])
+    c.say(frame, 1, [0, 0, w.to_u32(), h.to_u32()])
+    c.say(frame, 2, [0, 0, 0])
+    c.say(frame, 3, [])
+}

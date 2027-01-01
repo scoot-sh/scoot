@@ -8,17 +8,22 @@ import {
   CARD_W,
   GAP,
   ICON,
-  ICON_TOP,
+  ICON_INSET,
   LIFT,
   MAX_BARS,
   MAX_CARDS,
   PAD,
   RING,
+  SHOT_H,
+  SHOT_LINE,
+  SHOT_RADIUS,
+  SHOT_W,
   SHOW_DELAY_MS,
   TITLE_INSET,
   bars,
   cardWash,
   fit,
+  fitted,
   lifted,
   panelSize,
   windowRange,
@@ -31,17 +36,22 @@ import { launchLook, resolveLook } from "../src/tokens/resolve"
 
 const cards = "scootlaunch/cards.blood"
 const paint = "scootlaunch/switcher.blood"
+const shots = "scootlaunch/shots.blood"
 
 describe("the window switcher tokens (twin of src/scootlaunch/cards.blood and switcher.blood)", () => {
   it("keeps the switcher's numbers", () => {
     expect(MAX_CARDS).toBe(constant(cards, "MOST"))
-    expect(CARD_W).toBe(constant(cards, "SIDE"))
-    expect(CARD_H).toBe(constant(cards, "SIDE"))
+    expect(CARD_W).toBe(constant(cards, "WIDTH"))
+    expect(CARD_H).toBe(constant(cards, "HEIGHT"))
+    expect(SHOT_W).toBe(constant(cards, "SHOT_W"))
+    expect(SHOT_H).toBe(constant(cards, "SHOT_H"))
+    expect(SHOT_RADIUS).toBe(constant(shots, "SHOT_RADIUS"))
+    expect(SHOT_LINE).toBe(drawn(shots, "Ink { color: a.look.foreground, alpha: # }"))
     expect(MAX_BARS).toBe(constant(cards, "BARS"))
     expect(native(cards)).toContain("pub const PAD: i64 = scootui.draw.measure.PAD\npub const GAP: i64 = scootui.draw.measure.STEP\n")
-    expect(ICON).toBe(drawn(paint, "let side = px(#, scale120)"))
-    expect(ICON_TOP).toBe(drawn(paint, "y: at.y + px(#, scale120), w: side"))
-    expect(TITLE_INSET).toBe(drawn(paint, "let inset = px(#, scale120)"))
+    expect(ICON).toBe(drawn(paint, "let side = px(if seen is .Some(_) { # } else { 56 }, scale120)"))
+    expect(ICON_INSET).toBe(drawn(paint, "x: s.x + px(#, scale120), y: s.bottom() - px(4, scale120) - side"))
+    expect(TITLE_INSET).toBe(constant(cards, "INSET"))
     const bar = "let (w, h, between, gap) = (px(8, scale120), px(4, scale120), px(3, scale120), "
     expect(BAR_W).toBe(drawn(paint, bar.replace("8", "#")))
     expect(BAR_H).toBe(drawn(paint, bar.replace("4", "#")))
@@ -58,6 +68,11 @@ describe("the window switcher tokens (twin of src/scootlaunch/cards.blood and sw
     expect(fit(1920)).toBeGreaterThanOrEqual(MAX_CARDS)
     expect(panelSize(1)).toEqual({ w: 2 * PAD + CARD_W, h: 2 * PAD + CARD_H })
     expect(panelSize(fit(800)).w).toBeLessThanOrEqual(800)
+    expect(fitted(1600, 1000)).toEqual({ w: 160, h: 100 })
+    expect(fitted(958, 1012)).toEqual({ w: 95, h: 100 })
+    expect(fitted(1900, 500)).toEqual({ w: 160, h: 42 })
+    expect(fitted(40, 30)).toEqual({ w: 40, h: 30 })
+    expect(fitted(9000, 3)).toEqual({ w: 160, h: 1 })
     expect(windowRange(20, 0, 99)).toEqual([0, MAX_CARDS])
     expect(windowRange(20, 10, 99)).toEqual([10 - Math.floor(MAX_CARDS / 2), 10 - Math.floor(MAX_CARDS / 2) + MAX_CARDS])
     expect(windowRange(20, 19, 99)).toEqual([20 - MAX_CARDS, 20])

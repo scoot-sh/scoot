@@ -97,9 +97,8 @@ What to know before pointing wayvnc at a session:
   cannot leave a key or button stuck. The same happens on a VT switch away.
 - **Buttons past the fifth are dropped.** A malformed axis, or a key before
   any keymap, disconnects only the client that sent it.
-- **No transient seats, no per-window capture.** wayvnc's
-  `--transient-seat` and single-window modes are not supported; run it
-  against an output (or `-a`).
+- **No transient seats.** wayvnc's `--transient-seat` is not supported; run
+  it without.
 
 Troubleshooting, by symptom:
 
