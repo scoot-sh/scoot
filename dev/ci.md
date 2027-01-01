@@ -220,8 +220,8 @@ step of it can fail the job.
   which failed, and which **failed, but were not picked**; those are a warning on the run too.
   The artifacts `bloodtest-audit-1` and `-2` have the same as JSON, with every pick.
   How long the picked ones alone take it no longer says: the groups run side by side.
-- **How to read it:** "cannot be told" is no pass: the log named no package, only a part of one
-  was picked, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
+- **How to read it:** "cannot be told" is no pass: the log named no package, or one that
+  bloodtest does not know, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
   everything was picked neither.
   The stronger proof is `bench/bloodtest-plants.py`: it plants every bug of
   `bench/planted` and asks whether the test that notices it is picked

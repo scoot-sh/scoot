@@ -13,8 +13,6 @@ import json, os, re, subprocess, sys
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE); BLOOD = os.path.join(TOP, "src")
-# It has a manifest for a build beside a checkout of Rust's sources, and no test.
-NOT = "bench/probes/lock-pixels-rust"
 # What blood-test says at the end of each group.
 GROUP = re.compile(r"^([a-z0-9_-]+), \d+ s: (.*)$")
 PLACE = re.compile(r"\(([\w./-]+\.blood):\d+\)")
@@ -24,7 +22,7 @@ BAD = re.compile(r"\b(?:blood failure: |timeout cases=|timed out|refused )")
 def ask(*words):
     r = subprocess.run([os.environ.get("BLOODTEST") or "bloodtest", "list", "--json", *words, "src/", "bench/"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     if r.returncode: sys.exit(2)
-    return {x["key"]: x for x in json.loads(r.stdout)["run"] if not x["path"].startswith(NOT)}
+    return {x["key"]: x for x in json.loads(r.stdout)["run"]}
 
 
 def picks(base, out):
@@ -79,16 +77,15 @@ def failures(log, groups):
 def judge(picked, all, groups, failed):
     """(missed, unsure): packages that failed and were not picked, and what cannot be told, in words."""
     missed = []; unsure = []
-    parts = lambda p: [k for k, path in all.items() if path == folder(p)]
+    # bloodtest runs a package as one.
+    keys = {path: k for k, path in all.items()}; passed_over = lambda p: keys.get(folder(p)) not in picked
     for group, packages in failed.items():
         if not packages:
-            left = sorted(p for p in groups[group] if not set(parts(p)) <= set(picked))
+            left = sorted(p for p in groups[group] if passed_over(p))
             if left: unsure.append(f"`{group}` failed and does not name a package; not picked of it: {', '.join(left)}")
         for p in sorted(packages):
-            of = parts(p); got = [k for k in of if k in picked]
-            if not of: unsure.append(f"`{p}` failed, which bloodtest does not know")
-            elif not got: missed.append(p)
-            elif got != of: unsure.append(f"`{p}` failed, of which only a part was picked: {', '.join(got)}")
+            if folder(p) not in keys: unsure.append(f"`{p}` failed, which bloodtest does not know")
+            elif passed_over(p): missed.append(p)
     return missed, unsure
 
 

@@ -36,3 +36,7 @@ data   nix/{modules,scootgreet-test-looks,test-look-packs,test-look-retired,test
 data   nix/{design-lab,docs-site,promo,redpen,tests}.nix -> lab/** scripts/** packaging/**
 data   formal/**/*.sh                       -> formal/** lab/** scripts/** packaging/**
 data   site/config-keys/**                  -> src/scootlock/**
+# The tests of Blood look for files from src/, where scripts/blood-test starts them.
+runs   {src,bench}/**                       -> src
+# Built beside a checkout of Rust's sources, and has no test.
+skip   bench/probes/lock-pixels-rust/**

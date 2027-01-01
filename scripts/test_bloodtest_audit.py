@@ -32,7 +32,7 @@ TIMED_OUT = ("query-v2 test scope=reaching\ngreet.the login screen shows no cloc
              + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
 GROUPS = {"bar": {"scootbar"}, "ui": {"scootui", "scootlaunch", "scoot-greet"}, "scoot-1": {"scoot"}}
 ALL = {"blood test src/scootbar": "src/scootbar", "blood test src/scootui": "src/scootui", "blood test src/scootlaunch": "src/scootlaunch",
-       "blood test src/scoot-greet": "src/scoot-greet", "blood test src/scoot (1 of 2)": "src/scoot", "blood test src/scoot (2 of 2)": "src/scoot"}
+       "blood test src/scoot-greet": "src/scoot-greet", "blood test src/scoot": "src/scoot"}
 
 
 class Judged(unittest.TestCase):
@@ -51,11 +51,14 @@ class Judged(unittest.TestCase):
                 self.assertEqual(self.judge(log, f"blood test src/{package}")[1:], ([package], []))
                 self.assertEqual(self.judge(log, "blood test src/scootui", "blood test src/scootbar")[1:], ([], []))
 
-    def test_a_package_in_parts_is_missed_only_when_none_was_picked(self):
+    def test_a_package_that_bloodtest_does_not_know_is_not_judged(self):
         log = f"blood failure: x (src/scoot/a_tests.blood:3)\nscoot-1, 9 s: {BAD}\n"
-        one, two = "blood test src/scoot (1 of 2)", "blood test src/scoot (2 of 2)"
-        self.assertEqual(self.judge(log, one, two)[1:], (["scoot"], []))
-        _, missed, unsure = self.judge(log, one)
+        self.assertEqual(self.judge(log, "blood test src/scoot")[1:], (["scoot"], []))
+        missed, unsure = audit.judge({}, {k: v for k, v in ALL.items() if v != "src/scoot"}, GROUPS, audit.failures(log, GROUPS))
+        self.assertEqual((missed, len(unsure)), ([], 1))
+        # Nor is it silent when the group does not say who failed.
+        known = {k: v for k, v in ALL.items() if v != "src/scoot"}
+        missed, unsure = audit.judge(known, known, GROUPS, {"scoot-1": set()})
         self.assertEqual((missed, len(unsure)), ([], 1))
 
     def test_a_refusal_names_no_file_but_a_test(self):
