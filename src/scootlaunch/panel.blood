@@ -26,6 +26,8 @@ priv const ERROR_NS: u64 = 2_000_000_000
 priv const FRAME_NS: u64 = 8_000_000
 /// What a fade may take beyond its time.
 priv const SLACK_NS: u64 = 100_000_000
+/// How long scoot may take to say whether anything is to move.
+priv const STILL_MS: i32 = 50
 priv const LEFT: u32 = 272
 
 pub struct No { pub why: str }
@@ -83,6 +85,9 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     for n in loaded.notes { scootlaunch.start.warn(n) }
     let look = loaded.look.clone()
     look.options(a)
+    // Answered while the rest is read.
+    let still = scootkit.control.Stillness.new()
+    if look.motion.moves() { still.ask(0) }
     let places = scootlaunch.files.Places.of(a.has(.Lenient))
     for n in places.leave_silent(mut reach) { scootlaunch.start.warn(n) }
     let entries: Vec<scootlaunch.entry.Entry> = []
@@ -128,6 +133,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     if note != "" { scootlaunch.start.warn(note) }
     hint = begun.hint(hint, bare)
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
+    if still.settle(STILL_MS) { look.motion.kind = .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
     let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()) }
     app.panel.nothing = if bare { "" } else { nothing }

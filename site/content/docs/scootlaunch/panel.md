@@ -386,9 +386,10 @@ With a motion set, the panel moves three ways:
 - **Selection.** The highlight slides to the new row when the selection
   moves. Typing, which reorders the rows, snaps it.
 
-An open panel at rest costs nothing. scoot has no reduced-motion setting
-yet. To turn the panel's motion off, set `motion = "none"` in the look or in
-`[apps.scootlaunch]`, then `scoot look apply`; the next open reads it.
+An open panel at rest costs nothing. To turn motion off everywhere, set
+[`[accessibility] reduce-motion`](../scoot/configure.md#reduced-motion) in
+scoot's config. For the panel alone, set `motion = "none"` in the look's
+`[apps.scootlaunch]`, then `scoot look apply`. The next open reads either.
 
 `afterglow`, the default look, sets a `deep` shadow and a 240 ms spring.
 A look with `motion = "none"` and `shadow = "none"` opens flat and still.

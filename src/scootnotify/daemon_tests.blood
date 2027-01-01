@@ -313,6 +313,40 @@ test "less transparency lasts as long as scoot asks for it" {
     }
 }
 
+test "nothing is on its way while scoot asks for no motion, whatever look comes meanwhile" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {}, "afterglow")?
+                let scoot = scootkit.control.Server.claim("scoot", std.os.env("SCOOT_SOCKET") ?? "")?
+                r.h.listen()
+                r.letters(1)?
+                // One is on its way when scoot says so.
+                r.h.s.post(Arrival { note: Note { app: "mail", summary: "Another" } }, mut r.h.link.conn, r.now())
+                r.pass(48)?
+                assert r.h.screen[0].moves.movers.len() > 0
+                scoot.says("", "{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":true}")
+                r.pass(32)?
+                for again in [false, true] {
+                    if again { r.h.screen[0].follow(Config {}, .Some(worn("afterglow")?), r.gap, std.sys.Clock.now(), mut r.h.disks.reach) }
+                    r.h.s.post(Arrival { note: Note { app: "mail", summary: "At once" } }, mut r.h.link.conn, r.now())
+                    r.pass(48)?
+                    r.h.s.desk.close(0, .Dismissed)
+                    r.h.s.tell(mut r.h.link.conn, r.now())
+                    r.pass(48)?
+                    let s = r.h.screen[0]
+                    assert s.still && !s.frost.reduce && s.moves.movers.len() == 0 && s.moves.leavers.len() == 0 && !s.pane.view.glide.on()
+                }
+                scoot.release()
+                r.pass(48)?
+                assert !r.h.screen[0].still && r.h.screen[0].pane.view.glide.on() && r.h.screen[0].closet.look.curve == r.h.screen[0].curve
+                r.close()
+            }
+        }?
+    }
+}
+
 test "whoever asks learns where every card is" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>

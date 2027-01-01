@@ -47,6 +47,8 @@ pub struct Bar {
     /// What is still to be said of the user's file, once there is a bar to say it.
     owed: Option<scootbar.config.Wrong> = .None
     disks: scootkit.disks.Disks
+    /// Whether nothing is to move by itself.
+    still: scootkit.control.Stillness = scootkit.control.Stillness.new()
 }
 
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
@@ -66,6 +68,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     }
     let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server, owed: fresh.wrong, disks }
     b.open_modules()
+    b.still.ask(std.sys.Clock.now())
     let ended: Option<str> = try {
         if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
         b.turn()?
@@ -75,6 +78,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         Stopped { why } => .Some(why)
     }
     b.disks.close()
+    b.still.close()
     b.server.release()
     b.modules.close()
     b.modules.home.close()
@@ -138,6 +142,8 @@ priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.
     if b.disks.waits() && b.disks.bell() >= 0 { b.waits.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
     if b.disks.waits() && b.disks.bell() < 0 { b.waits.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { b.waits.still(.Disk) }
     if b.pointer.due() is .Some(at) { b.waits.wake(.Roll, at) } else { b.waits.still(.Roll) }
+    if b.still.fd() >= 0 { b.waits.on(b.still.fd(), scootkit.turn.IN, .Still) }
+    if b.still.wakes() is .Some(at) { b.waits.wake(.Still, at) } else { b.waits.still(.Still) }
 }
 
 /// Acts on what `who` has to say; `how` is what `poll` found.
@@ -151,7 +157,7 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
             b.modules.hear(part, how, b.config, mut b.disks.reach)
             b.pops.stale = true
         }
-        .Fade => b.fade()
+        .Fade => b.fade(std.sys.Clock.now())
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
         .Pops | .Frame | .Stalled => {}
@@ -159,6 +165,11 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
         .Door => b.server.accept()
         .Disk => b.hear_disks()
         .Roll => b.roll()
+        // What is open is dressed anew, and a look on its way in is there.
+        .Still => if b.still.hear(std.sys.Clock.now()) {
+            if b.still.on { b.fade(std.u64.MAX) }
+            b.settle_pops(true)
+        }
     }
 }
 

@@ -44,7 +44,7 @@ $ scoot msg subscribe switcher
 {"type":"switcher","cycle":1,"open":false,"visible":false,"committed":4}
 $ scoot msg subscribe accessibility
 {"type":"subscribed","events":["accessibility"]}
-{"type":"accessibility","reduce_transparency":false}
+{"type":"accessibility","reduce_transparency":false,"reduce_motion":false}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
 {"type":"lock_changed","locked":true}
@@ -191,12 +191,13 @@ output sends nothing here.
 **`accessibility`**: the session's
 [`[accessibility]`](../scoot/configure.md#accessibility) settings, as one
 snapshot. A subscription starts with the current snapshot; after that
-one comes only when a reload changes a value. scootnotify subscribes to
-turn its frosted and translucent surfaces opaque.
+one comes only when a reload changes a value. scoot's own apps follow it,
+and a widget of yours can too.
 
 | Field | Meaning |
 | --- | --- |
 | `reduce_transparency` | `[accessibility] reduce-transparency`: frosted and translucent floating surfaces draw opaque. |
+| `reduce_motion` | `[accessibility] reduce-motion`: nothing moves or fades by itself; draw the end state at once. |
 
 Read a missing key as `false`; fields may be added. A scoot too old for
 this kind answers the subscription with an error, which a client should

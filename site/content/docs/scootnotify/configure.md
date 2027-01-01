@@ -912,7 +912,9 @@ the meta line and the body keep their weight.
 
 A look can make cards move: a new card slides, fades, grows or drops in,
 a closed card fades out, and the cards beside it spring into the space
-it left. Motion is off by default.
+it left. Motion is off by default, and
+[`[accessibility] reduce-motion`](../scoot/configure.md#reduced-motion) in
+scoot's config turns it off whatever the look says.
 
 ```toml title="look.toml"
 [effects]

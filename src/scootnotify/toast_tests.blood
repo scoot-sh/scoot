@@ -48,7 +48,7 @@ test "a toast is as wide as its words, within limits" {
 }
 
 test "scoot tells of less transparency, and what is lost is known" {
-    assert read_told("{\"type\":\"accessibility\",\"reduce_transparency\":true}") == .Reduce(true) && read_told("{\"type\":\"accessibility\",\"reduce_transparency\":false}") == .Reduce(false)
+    assert read_told("{\"type\":\"accessibility\",\"reduce_transparency\":true}") == .Reduce(Less { glass: true }) && read_told("{\"type\":\"accessibility\",\"reduce_transparency\":false}") == .Reduce(Less {}) && read_told("{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":true}") == .Reduce(Less { motion: true })
     for bad in ["{\"type\":\"accessibility\"}", "{\"type\":\"accessibility\",\"reduce_transparency\":1}", "{\"type\":\"accessibility\",\"reduce_transparency\":null}"] { assert read_told(bad) == .Other }
     // An older scoot knows no toasts: once more without them, and then no more.
     let (left, _) = Hearing.Both.lost(true)

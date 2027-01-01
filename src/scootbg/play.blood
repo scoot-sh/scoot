@@ -32,9 +32,15 @@ priv fn Daemon.source(b: Daemon, n: u64, c: Content, size: Size) -> Option<(str,
     }
 }
 
-/// Begins `drawn`'s way in on output `n`. False when it is to come at once:
-/// nothing shows there yet, or what does was drawn for another size.
+/// Takes in whether anything may move. What is on its way in is there at once if not.
+pub fn Daemon.hear_still(mut b: Daemon, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.still.hear(now) && b.still.on { for n in 0..b.heads.len() { b.leave(n) } }
+}
+
+/// Begins `drawn`'s way in on output `n`. False when it is to come at once: nothing
+/// may move or shows there yet, or what does was drawn for another size.
 pub fn Daemon.enter(mut b: Daemon, n: u64, drawn: Drawn) -> bool needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    if b.still.on { return false }
     let .Some(e) = b.heads[n].entrance else { return false }
     let .Some(before) = b.heads[n].screen.drawn else { return false }
     let .Some(size) = b.heads[n].screen.pixels() else { return false }

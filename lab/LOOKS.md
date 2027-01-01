@@ -173,6 +173,10 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   or the lift would take `dim` under (measured over the photo set; record
   in `dev/benches/frosted-backdrops/`). `[accessibility] reduce-transparency`
   in scoot's config makes every one opaque.
+- **Motion is the look's, stillness the user's.** A look sets
+  `[effects] motion`; `[accessibility] reduce-motion` in scoot's config wins
+  over it on every surface of the session. The look's tokens do not change,
+  so a look must read as well at rest as it does moving.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
   concentric nested radii (`gap:concentric-radii`, free).
@@ -653,7 +657,8 @@ moves as the kit's does on the look's curve (spring with its
 `motion-bounce`, else ease-out): it lifts as it activates, turns its
 spinner once a check has run 300 ms and shakes on a failure; a look with no
 `[effects] motion` or `motion = "none"` is
-reduced motion there, as natively, where `greet.toml` carries the curve.
+reduced motion there, as natively, where `greet.toml` carries the curve; so is
+`[accessibility] reduce-motion` in scoot's config.
 Nothing from the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output, login, picture })`
 draws each field state, the avatar with or without a picture, (`lockoutSeconds: 0` is a lockout that has run out:
 "You can try again now.") and the clock-only view of other outputs.

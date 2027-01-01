@@ -49,7 +49,7 @@ def talk(w):
         r = w.ask(type=name); take(name, r); take('ok', r)
     w.ask(type='shortcut_register', app_id='org.a', shortcut_id='one', trigger='super+x', description='Words'); w.ask(type='shortcut_bind', app_id='org.a', shortcut_id='one', combo='super+F9'); w.ask(type='key', keys='super+F9'); take('shortcuts', w.ask(type='shortcuts'))
     w.act('switcher', 'next'); take('switcher', w.ask(type='switcher')); w.act('switcher', 'commit'); w.ask(type='toast', source='volume', value=40, max=100, muted=True); w.act('move-window-to-workspace', 'down')
-    open(w.dir + '/config/scoot/config.toml', 'a').write('[layout]\ngap = 3\n[accessibility]\nreduce-transparency = true\n'); r = w.ask(type='reload'); take('reload', r)
+    open(w.dir + '/config/scoot/config.toml', 'a').write('[layout]\ngap = 3\n[accessibility]\nreduce-transparency = true\nreduce-motion = true\n'); r = w.ask(type='reload'); take('reload', r)
     c.gone or c.sync(); m = c.bind('ext_session_lock_manager_v1'); l = m.lock(); c.sync(); l.unlock_and_destroy(); c.sync()
     if hasattr(w, 'plug'): w.replug('+'); w.move(300, 300); w.replug('-')
     for e in ear.heard(): take(e['type'], e)
