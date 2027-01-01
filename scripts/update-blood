@@ -124,9 +124,9 @@ nix develop .#blood -c sh -euc '
 # one when it is given a wrong one; only Linux can fetch them that way.
 apps=$root/nix/blood-apps.nix
 if [ "$(uname -s)" = Linux ]; then
-    had=$(sed -n 's/^    outputHash = "\(.*\)";$/\1/p' "$apps")
-    [ -n "$had" ] || die "no outputHash in nix/blood-apps.nix"
-    pin_packages() { sed "s|^    outputHash = \".*\";\$|    outputHash = \"$1\";|" "$apps" >"$work/apps" && cat "$work/apps" >"$apps"; }
+    had=$(sed -n 's/^      pkgCacheHash = "\(.*\)";$/\1/p' "$apps")
+    [ -n "$had" ] || die "no pkgCacheHash in nix/blood-apps.nix"
+    pin_packages() { sed "s|^      pkgCacheHash = \".*\";\$|      pkgCacheHash = \"$1\";|" "$apps" >"$work/apps" && cat "$work/apps" >"$apps"; }
     pin_packages sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     told=$(nix build --no-link "$root#scoot-blood-all.packages" 2>&1) || true
     got=$(printf '%s\n' "$told" | sed -n 's/^ *got: *\(sha256-[A-Za-z0-9+/=]*\)$/\1/p' | head -1)

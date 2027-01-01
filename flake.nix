@@ -25,14 +25,14 @@
   # Picks the tests that an edit can reach, for `nix develop` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/534a8b5724c0b1721461460dae84d031a5542a97";
+    url = "github:steveyackey/bloodtest/01a14d448cf8fcfeef5566e5a521a9eadb7a0d35";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # The Blood compiler, by blood-nix's commit: what it mends between two releases of
   # Blood has no tag. `scripts/update-blood` moves this.
   inputs.blood-nix = {
-    url = "github:steveyackey/blood-nix/a022f1482203368603b78510ae6df6babdb8f426";
+    url = "github:steveyackey/blood-nix/c835aec6768852f281dde5bf1c963b04c26b1f81";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -60,12 +60,15 @@
       repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
       # The compiler for these packages' system.
       bloodFor = pkgs: blood-nix.packages.${pkgs.stdenv.hostPlatform.system}.blood;
+      # What builds with it.
+      bloodLibFor = pkgs: blood-nix.lib.${pkgs.stdenv.hostPlatform.system};
       # scoot and its apps, built from src/.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
           version = repoVersion;
           blood = bloodFor pkgs;
+          bloodLib = bloodLibFor pkgs;
         };
       # What the module wrappers below fill the `package` options from.
       builtFor = pkgs: self.packages.${pkgs.stdenv.hostPlatform.system} or { };
@@ -719,6 +722,7 @@
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
           {
             blood = bloodFor nixpkgs.legacyPackages.x86_64-linux;
+            bloodLib = bloodLibFor nixpkgs.legacyPackages.x86_64-linux;
             version = repoVersion;
             date = self.lastModified or 315532800;
           };
@@ -726,6 +730,7 @@
         nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
           {
             blood = bloodFor nixpkgs.legacyPackages.aarch64-linux;
+            bloodLib = bloodLibFor nixpkgs.legacyPackages.aarch64-linux;
             version = repoVersion;
             date = self.lastModified or 315532800;
           };

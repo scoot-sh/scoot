@@ -5,9 +5,7 @@
 {
   lib,
   stdenv,
-  stdenvNoCC,
   callPackage,
-  cacert,
   git,
   makeBinaryWrapper,
   mkShell,
@@ -37,8 +35,9 @@
   llvmPackages,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
-  # The compiler: blood-nix's package (flake.nix).
+  # The compiler: blood-nix's package, and its library (flake.nix).
   blood,
+  bloodLib,
   # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
   # for the release's own choice. See "Which processors" in docs/PACKAGE.md.
   cpu ? "generic",
@@ -227,30 +226,14 @@ let
   # the names in it that are gone.
   link = "${stdenv.shell} ${root + "/link.sh"}";
 
-  # Blood's own packages, as package.lock pins them: fetched once and checked by
-  # Blood against the lock, then by Nix against this hash, which
-  # `scripts/update-blood` writes.
-  packages = stdenvNoCC.mkDerivation {
-    name = "scoot-blood-packages";
-    src = sources [ ];
-    nativeBuildInputs = [
-      blood
-      git
-      cacert
-    ];
-    buildPhase = ''
-      cp ${workspace} workspace.blood
-      cp ${../package.lock} package.lock
-      export HOME=$TMPDIR BLOOD_PKG_CACHE=$out
-      blood pkg fetch
-      # The clone and what this one compiler derived: neither is the same twice.
-      rm -rf $out/git $out/ffi-symbols
-    '';
-    dontInstall = true;
-    dontFixup = true;
-    outputHashMode = "recursive";
-    outputHash = "sha256-0vV2N9tRmiX+zkBUuTbedntxoCKQfPaq11PBrwWcBJ8=";
-  };
+  # Blood's own packages, as package.lock pins them: blood-nix fetches them once; Blood
+  # checks them against the lock, then Nix against this hash, which `scripts/update-blood` writes.
+  packages =
+    (bloodLib.mkBloodPackage {
+      pname = "scoot-blood";
+      src = ../.;
+      pkgCacheHash = "sha256-obhKtyYqgeF4ZTkcCLpvcTtWaGVrdv6v8DSjQMLAzN4=";
+    }).pkgCache;
 
   record = lib.importJSON ./blood-release.json;
 
@@ -307,7 +290,7 @@ let
         --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
     ''}
     # Blood takes packages only from a folder that is its user's own.
-    cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
+    cp -r --no-preserve=mode,ownership ${packages}/cache $TMPDIR/packages
     export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
     export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${lib.makeLibraryPath libraries}
     ordered=$TMPDIR/ordered
