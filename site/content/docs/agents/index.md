@@ -40,6 +40,22 @@ the rules that keep automation honest:
 `wait-idle` is the pacing primitive: block until nothing has redrawn
 for `--quiet-ms` (default 200 ms) before screenshotting or typing.
 
+## Work beside a person
+
+`key`, `type` and `pointer` act where the focus and the pointer are, so they
+get in the way of somebody who uses the same desktop.
+[`to-window`](../msg/requests.md#input-for-one-window) gives input to one
+window and moves neither:
+
+```sh
+id=$(scoot msg windows | jq '.windows[] | select(.app_id == "foot") | .id' | head -1)
+scoot msg to-window "$id" type "cargo test"
+scoot msg to-window "$id" key Return
+```
+
+The window can be on another workspace. To look at it with a `screenshot`, it
+has to be on a screen.
+
 ## Show what an agent does
 
 Someone who shares the desktop with an agent, or watches it, should see that
@@ -58,8 +74,8 @@ look's (`palette.agent`) or your own
 [`agent_color`](../scoot/appearance.md):
 
 - **A ring and glow** on the window it acts on: the one under the pointer for
-  pointer input, the focused one for `type`, `key` and actions. A fullscreen
-  window has no ring.
+  pointer input, the focused one for `type`, `key` and actions, the named one
+  for `to-window`. A fullscreen window has no ring.
 - **A pointer** where it last put the pointer. Yours is hidden while the two
   are in the same place, and comes back as soon as you move the mouse.
 - **A chip in the bar** with the status text ([agent](../scootbar/modules.md#agent)).

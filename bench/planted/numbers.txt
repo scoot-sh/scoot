@@ -13,9 +13,9 @@ w.mask & w.mask + 1 != 0
 >>>>
 
 <<<< scoot/keys.blood
-key.saturating_add(8)
+Xkb.update_key(k.state, key.saturating_add(8)
 ====
-key + 8
+Xkb.update_key(k.state, key + 8
 >>>>
 
 <<<< scoot/chart.blood

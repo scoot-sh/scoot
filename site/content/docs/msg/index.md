@@ -51,7 +51,8 @@ scootlaunch panel, a `fuzzel` or `wofi` menu, a bar's search field)
 never appears there, and no request reports one: `windows` reports
 where focus returns once it goes away. While a launcher is up,
 `type` and `key` go to the launcher, while `windows` still names the
-window behind it.
+window behind it. To reach one window whatever has the keyboard, use
+[`to-window`](./requests.md#input-for-one-window).
 
 The focus actions take the keyboard back from a *click-focused*
 (`on_demand`) layer surface, so afterwards keystrokes go to the window

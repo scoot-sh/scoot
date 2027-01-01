@@ -1,0 +1,132 @@
+# Input for one window alone (scoot/lend, scoot/obey).
+
+<<<< scoot/lend.blood  # a locked screen's windows take input
+    if w.guard.is_shut() { fail Unlent { why: "refused: the session
+====
+    if false { fail Unlent { why: "refused: the session
+>>>>
+
+<<<< scoot/lend.blood  # keys go to an X11 window that is not in focus, and are lost
+    if w.windows[i].x != 0 { fail
+====
+    if false { fail
+>>>>
+
+<<<< scoot/lend.blood  # who has the keyboard on another window of the program loses it for good
+    if l.shares && w.has_id(old) { w.enter_keyboards() }
+====
+>>>>
+
+<<<< scoot/lend.blood  # a key that is held at the desk is pressed twice
+    if l.here && w.is_held_there(key) {
+====
+    if false {
+>>>>
+
+<<<< scoot/lend.blood  # a click comes between a press and its release
+!w.seat.buttons.is_empty() && (shares
+====
+false && (shares
+>>>>
+
+<<<< scoot/lend.blood  # the pointer's place that a program knows is an old one
+        w.seat.told_x = x
+        w.seat.told_y = y
+        w.seat.behind = false
+====
+        let _ = (x, y)
+>>>>
+
+<<<< scoot/lend.blood  # such a menu never becomes one like others
+        w.popups[i].lent = false
+        w.popups[i].grabs = !(w.popups[i].phase is .Over)
+====
+>>>>
+
+<<<< scoot/popup.blood  # such a menu takes the keyboard from whoever types
+            if w.borrows(i, serial) { w.popups[i].lent = true; return }
+====
+>>>>
+
+<<<< scoot/obey.blood  # text is typed as far as it goes, without a word on its length
+            let l = s.lend_keyboard(id, bytes)?
+====
+            let l = s.lend_keyboard(id, 0)?
+>>>>
+
+<<<< scoot/obey.blood  # more is typed into the window in focus than its program can be told: it is cut off
+    if !s.world.has_room_to_type(bytes) { fail
+====
+    if false { fail
+>>>>
+
+<<<< scoot/keys.blood  # a key left down by one request counts for the next
+    let _ = Xkb.update_mask(k.aside, 0, 0, 0, 0, 0, k.layout)
+====
+>>>>
+
+<<<< scoot/lend.blood  # clicks without end cut off a program that is busy
+w.clients[c].out.bytes.len() + AROUND + A_CLICK
+====
+0 * A_CLICK
+>>>>
+
+<<<< scoot/lend.blood  # a large clipboard is told of after the room was measured
+!w.lend_clips(c) || !w.has_room_for_keys(c, bytes)
+====
+!w.has_room_for_keys(c, bytes) || !w.lend_clips(c)
+>>>>
+
+<<<< scoot/lend.blood  # a click that pastes knows nothing of the clipboard
+    if !w.lend_clips(c) || w.clients
+====
+    if w.clients
+>>>>
+
+<<<< scoot/lend.blood  # who got a key once may copy for it for ever
+w.idle.now < w.clients[c].copies_until && serial
+====
+serial
+>>>>
+
+<<<< scoot/lend.blood  # a menu takes the keyboard from a bar that is typed in
+    id != 0 && !w.types_in(id)
+====
+    id != 0 && w.layout.focused_window() != .Some(scoot_core.WindowId { n: id })
+>>>>
+
+<<<< scoot/lock.blood  # a menu that does not hold the input stays behind the lock
+    w.dismiss_lent()
+====
+>>>>
+
+<<<< scoot/seat.blood  # who had the keyboard and lost it may copy still
+        w.clients[old.client].copies_until = 0
+        w.clients[old.client].knows
+====
+        w.clients[old.client].knows
+>>>>
+
+<<<< scoot/stack.blood  # a press that closes one menu hands the keyboard to another
+if !w.seat.judging { w.own_menus(); w.yield_menus() }
+====
+w.own_menus(); w.yield_menus()
+>>>>
+
+<<<< scoot/lend.blood  # each click leaves an offer with the program
+ || w.clients[c].knows == .Some(news) { return true }
+====
+ { return true }
+>>>>
+
+<<<< scoot/lend.blood  # a menu that is asked for behind the lock waits there
+    if w.guard.is_shut() { return false }
+    let c = w.popups
+====
+    let c = w.popups
+>>>>
+
+<<<< scoot/lend.blood  # who lost a lent keyboard is not told again what there is to paste
+    w.clients[c].knows = .None
+====
+>>>>

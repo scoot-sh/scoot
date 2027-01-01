@@ -109,7 +109,7 @@ fn World.cut_tether(mut w: World, c: u32, s: u32) {
 }
 
 /// The one at `at`, if it holds the pointer or, with `active` false, waits.
-priv fn World.tether_at(w: World, at: Spot, active: bool) -> Option<u32> {
+fn World.tether_at(w: World, at: Spot, active: bool) -> Option<u32> {
     let i = w.clients[at.client].surfaces[at.surface].tether
     if i != NONE && w.clients[at.client].tethers[i].active == active { .Some(i) } else { .None }
 }

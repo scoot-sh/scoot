@@ -41,6 +41,18 @@ test "modifiers are held as long as their keys are" {
     }
 }
 
+test "keys for one window alone have modifiers of their own" {
+    provide { std.sys.Host, Xkb } {
+        let k = Keyboard.open()?
+        let _ = (k.press(58, true), k.press(58, false), k.press(SHIFT, true))
+        assert k.mods() == [1, 0, 2, 0] && k.clear_aside() == [0; 4]
+        assert k.press_aside(CTRL, true) == [4, 0, 0, 0] && k.press_aside(SHIFT, true) == [5, 0, 0, 0] && k.mods() == [1, 0, 2, 0]
+        // What is left down does not stay for the next.
+        let _ = (k.press_aside(58, true), k.press_aside(58, false))
+        assert k.clear_aside() == [0; 4] && k.press_aside(20, true) == [0; 4] && k.press(SHIFT, false) == [0, 0, 2, 0]
+    }
+}
+
 test "a key no keyboard has is no key" {
     provide { std.sys.Host, Xkb } {
         let k = Keyboard.open()?

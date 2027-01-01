@@ -98,6 +98,7 @@ fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs {
             s.world.agent_acts(false)
             s.typed(text)?
         }
+        .ToWindow { window, input } => s.lend(window, input)?
         .Agent => { return scoot.report.agent(s.world) }
         .AgentStatus { text, idle_ms } => {
             if idle_ms is .Some(ms) && (ms < ipc.AGENT_IDLE_MIN_MS || ms > ipc.AGENT_IDLE_MAX_MS) { fail no("refused: idle_ms must be from ${ipc.AGENT_IDLE_MIN_MS} to ${ipc.AGENT_IDLE_MAX_MS}, not ${ms}") }
@@ -200,17 +201,95 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
     }
 }
 
-priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
+/// Whether the text is short enough to be typed at once; readies the keyboard for it.
+priv fn Server.may_type(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
     let n: u64 = 0
     for _ in text.chars() { n += 1 }
     if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
     // It may read the user's own signs.
     if s.keyboard.is_fresh() { s.keyboard.away = !s.far.answer(scoot.keys.own_places()) }
-    for c in text.chars() {
-        let keys = try { s.keyboard.typing(c)? } catch {
-            scoot.keys.Untypable.NoKey => fail no("no key for `${spelled(c)}` in this layout")
-            scoot.keys.Untypable.OnlyLocks => fail no("`${spelled(c)}` needs a modifier this layout only locks or latches")
+}
+
+priv fn Server.keys_of(mut s: Server, c: std.text.Char) -> scoot.keys.Typed needs { Machine } fails { Refused } {
+    try { s.keyboard.typing(c)? } catch {
+        scoot.keys.Untypable.NoKey => fail no("no key for `${spelled(c)}` in this layout")
+        scoot.keys.Untypable.OnlyLocks => fail no("`${spelled(c)}` needs a modifier this layout only locks or latches")
+    }
+}
+
+priv fn bytes_of(t: scoot.keys.Typed) -> u64 { scoot.world.stroke_bytes(t.first.n) + (if t.second is .Some(more) { scoot.world.stroke_bytes(more.n) } else { 0 }) }
+
+/// Gives input to one window alone. No key binding hears of it.
+priv fn Server.lend(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine, std.Unsafe } fails { Refused } {
+    let time = millis(std.sys.Clock.now())
+    match input {
+        .Key(combo) => {
+            let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
+            let l = s.lend_keyboard(id, scoot.world.stroke_bytes(chord.n))?
+            s.play_aside(mut l, time, chord)
+            s.world.return_keyboard(l)
         }
+        .Type(text) => {
+            s.may_type(text)?
+            // All of it or nothing.
+            let bytes: u64 = 0
+            for c in text.chars() { bytes += bytes_of(s.keys_of(c)?) }
+            let l = s.lend_keyboard(id, bytes)?
+            for c in text.chars() {
+                let keys = s.keys_of(c)?
+                s.play_aside(mut l, time, keys.first)
+                if keys.second is .Some(more) { s.play_aside(mut l, time, more) }
+            }
+            s.world.return_keyboard(l)
+        }
+        .Click { x, y, button } => {
+            let l = s.lend_pointer(id, time, x, y)?
+            s.world.lend_button(l, time, scoot.translate.button(button), true)
+            s.world.lend_button(l, time, scoot.translate.button(button), false)
+            s.world.return_pointer(l, time)
+        }
+        .Scroll { x, y, dx, dy } => {
+            let l = s.lend_pointer(id, time, x, y)?
+            s.world.scroll_on(l.spot, time, scoot.translate.near(dx), scoot.translate.near(dy))
+            s.world.return_pointer(l, time)
+        }
+    }
+}
+
+priv fn Server.lend_keyboard(mut s: Server, id: u64, bytes: u64) -> scoot.world.Lent needs { Machine } fails { Refused } {
+    try { s.world.lend_keyboard(id, bytes, s.keyboard.clear_aside())? } catch { scoot.world.Unlent { why } => fail Refused { why } }
+}
+
+priv fn Server.lend_pointer(mut s: Server, id: u64, time: u32, x: f64, y: f64) -> scoot.world.Lent fails { Refused } {
+    try { s.world.lend_pointer(id, time, scoot.translate.near(x), scoot.translate.near(y))? } catch { scoot.world.Unlent { why } => fail Refused { why } }
+}
+
+/// As `play`, for one window.
+priv fn Server.play_aside(mut s: Server, mut l: scoot.world.Lent, time: u32, c: scoot.keys.Chord) needs { Machine } {
+    for i in 0..c.n { s.strike_aside(mut l, time, c.held[i], true) }
+    s.strike_aside(mut l, time, c.key, true)
+    s.strike_aside(mut l, time, c.key, false)
+    for i in 0..c.n { s.strike_aside(mut l, time, c.held[c.n - 1 - i], false) }
+}
+
+priv fn Server.strike_aside(mut s: Server, mut l: scoot.world.Lent, time: u32, key: u32, down: bool) needs { Machine } {
+    let mods = s.keyboard.press_aside(key, down)
+    s.world.lend_mods(mut l, mods)
+    s.world.lend_key(l, time, key, down)
+}
+
+priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
+    s.may_type(text)?
+    // Counted only where the most that it could be is too much.
+    let bytes = text.len() * 2 * scoot.world.stroke_bytes(8)
+    if !s.world.has_room_to_type(bytes) {
+        bytes = 0
+        // What cannot be typed ends it where it stands, below.
+        for c in text.chars() { bytes += try { bytes_of(s.keys_of(c)?) } catch { Refused { .. } => break } }
+    }
+    if !s.world.has_room_to_type(bytes) { fail no("refused: that is more than the program in focus can be told at once; split the text across several `type` requests, and wait if it is busy") }
+    for c in text.chars() {
+        let keys = s.keys_of(c)?
         let ours = s.play(keys.first)
         if keys.second is .Some(more) { ours = s.play(more) || ours }
         if ours { scoot.log.warn("a keybinding took `${spelled(c)}` out of the text that was typed") }

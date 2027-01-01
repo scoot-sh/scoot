@@ -64,6 +64,9 @@ priv fn hears(kind: scoot.wire.Kind, version: u32, which: u64) -> bool {
     }
 }
 
+/// Whether it waits for a selection that only who has the keyboard hears of.
+fn Device.is_late(d: Device) -> bool { !everywhere(d.kind) && (d.owed[0] || d.owed[1]) }
+
 /// Clipboard managers are told whoever has the keyboard.
 priv fn everywhere(kind: scoot.wire.Kind) -> bool { kind is .ZwlrDataControlDeviceV1 | .ExtDataControlDeviceV1 }
 
@@ -123,6 +126,7 @@ pub fn World.get_device(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, ve
         d.owed[which] = hears(kind, version, which) && (everywhere(kind) || w.seat.keyboard.client == c && w.has_source(w.picks[which]))
     }
     w.clients[c].devices.push(d)
+    w.clients[c].knows = .None
     w.clients[c].owed = true
     w.serve(c)
 }
@@ -135,14 +139,14 @@ pub fn World.drop_device(mut w: World, c: u32, id: u32) {
 priv fn take_device(mut devices: Vec<Device>, id: u32) { devices.retain { d => d.id != id } }
 
 /// What client `c` copied, or that there is nothing, from one of its devices.
-pub fn World.pick(mut w: World, c: u32, device: u32, which: u64, source: scoot.wire.Ref) {
+pub fn World.pick(mut w: World, c: u32, device: u32, which: u64, source: scoot.wire.Ref, serial: u32 = 0) {
     let kind = w.clients[c].table.get(device).kind
     if everywhere(kind) {
         if source.id != 0 && w.clients[c].sources[source.slot].used {
             w.fail(c, device, if kind is .ExtDataControlDeviceV1 { scoot.ext_data_control_device_v1.ERROR_USED_SOURCE } else { scoot.zwlr_data_control_device_v1.ERROR_USED_SOURCE }, "a source can be used only once")
             return
         }
-    } else if w.seat.keyboard.client != c { return }
+    } else if w.seat.keyboard.client != c && !w.may_copy(c, serial) { return }
     let next = if source.id == 0 { Pick {} } else { Pick { client: c, source: source.slot, key: w.clients[c].sources[source.slot].key } }
     if next.key != 0 { w.clients[c].sources[source.slot].used = true }
     let old = w.picks[which]
@@ -201,7 +205,7 @@ priv fn World.serve_picks(mut w: World, c: u32) {
 
 priv fn tell_pick(mut w: World, c: u32, d: Device, which: u64) {
     // It may have lost the keyboard since.
-    if !everywhere(d.kind) && w.seat.keyboard.client != c { return }
+    if !everywhere(d.kind) && w.seat.keyboard.client != c && !w.clients[c].borrows { return }
     let offer: u32 = 0
     if w.has_source(w.picks[which]) {
         let place = w.new_offer(c, Offer { from: w.picks[which] })

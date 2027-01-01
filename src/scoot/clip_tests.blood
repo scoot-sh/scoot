@@ -5,7 +5,7 @@ struct Desk { w: World, guests: Vec<Guest> = [] }
 
 /// Two clients with a window each, side by side at 12 and 206; the second has
 /// the keyboard.
-priv fn desk() -> Desk {
+fn desk() -> Desk {
     let d = Desk { w: World.new(400, 300) }
     d.w.keymap = 7
     for i in 0i32..2 {
@@ -25,7 +25,7 @@ priv fn many(n: u64) -> Vec<u8> {
 }
 
 /// Everyone says and hears what there is; the first thing wrong.
-priv fn Desk.go(mut d: Desk) -> str {
+fn Desk.go(mut d: Desk) -> str {
     for i in 0..d.guests.len() { d.guests[i].say(mut d.w) }
     d.w.settle()
     for i in 0..d.guests.len() {
@@ -38,7 +38,7 @@ priv fn Desk.go(mut d: Desk) -> str {
 }
 
 /// A device and a source with these types for guest `i`.
-priv fn Desk.gives(mut d: Desk, i: u64, types: Vec<str>) -> (u32, u32) {
+fn Desk.gives(mut d: Desk, i: u64, types: Vec<str>) -> (u32, u32) {
     let device = d.guests[i].fresh()
     scoot.ask.wl_data_device_manager_get_data_device(mut d.guests[i].out, CLIPBOARD, device, SEAT)
     d.guests[i].say(mut d.w)
@@ -49,7 +49,7 @@ priv fn Desk.gives(mut d: Desk, i: u64, types: Vec<str>) -> (u32, u32) {
     (device, source)
 }
 
-priv fn Desk.pastes(d: Desk, i: u64, device: u32, which: u64) -> u32 {
+fn Desk.pastes(d: Desk, i: u64, device: u32, which: u64) -> u32 {
     for x in d.guests[i].clips { if x.0 == device && x.1 == which { return x.2 } }
     0
 }

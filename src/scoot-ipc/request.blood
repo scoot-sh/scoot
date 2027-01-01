@@ -19,6 +19,16 @@ impl Json for OutputTarget {
     }
 }
 
+/// What one window can be given. Places count from its top left corner.
+@derive(ipc.Word, ipc.Json)
+@ipc.Json(tag: "type")
+pub enum WindowInput {
+    Key { keys: KeyCombo }
+    Type { text: str }
+    Click { x: f64, y: f64, button: PointerButton = .Left }
+    Scroll { x: f64, y: f64, dx: f64, dy: f64 }
+}
+
 @derive(ipc.Word, ipc.Json)
 @ipc.Json(tag: "type")
 pub enum Request {
@@ -34,6 +44,10 @@ pub enum Request {
     Scroll { dx: f64, dy: f64 }
     Key { keys: KeyCombo }
     Type { text: str }
+    /// For this window alone, also when it is not in focus or not to be seen: nobody
+    /// else's input moves. A tag of its own, as an older server would ignore a
+    /// `window` beside the others and type into whatever is in focus.
+    ToWindow { window: u64, input: WindowInput }
     WaitIdle { quiet_ms: u64, timeout_ms: u64 }
     /// Three tags, not one with options: an older server would ignore an
     /// option and reload what it was told to leave alone.

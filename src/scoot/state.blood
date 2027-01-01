@@ -222,6 +222,17 @@ pub struct Client {
     pub fars: Vec<Far> = []
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
+    /// The last of that which was for one window of its alone: as many, so that none is
+    /// taken for input of the seat.
+    lent: [u32; 8] = [0; 8]
+    /// It may copy by such input, from the first to the last serial, until then; see
+    /// `World.may_copy`.
+    copies: [u32; 2] = [0; 2]
+    copies_until: u64 = 0
+    /// What it was told there is to paste, by key, while no keyboard left it since.
+    knows: Option<[u64; 2]> = .None
+    /// It has the keyboard for the moment of such input.
+    borrows: bool = false
     pub pid: i32 = 0
     /// Started by scoot to lock the session: some of what all share is kept for
     /// it.
