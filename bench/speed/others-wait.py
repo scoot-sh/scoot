@@ -2,10 +2,10 @@
 """others-wait.py ROUNDS NAME=SCOOT...: how long a program waits for an answer while another keeps
 scoot drawing the heaviest frames there are, in ms: the scenes "layers_*" of hostile/wire.py.
 
-An answer goes out between two frames, so a question waits for the frame that is being drawn. wire.py
-asks again 5 ms after each answer and so keeps step with the frames: in one run nearly all of its
-questions wait, in the next nearly none, and its median jumps between 1 ms and a whole frame. Here
-the questions come at moments by chance. Told are, over all rounds, the mean, the median, the 95th
+An answer goes out between two frames, so a question waits for the frame that is being drawn. Who asks
+again a few ms after each answer keeps step with the frames: in one run nearly all questions wait, in the
+next nearly none. Here the questions come at moments by chance, one at a time, as they do in wire.py,
+which asks on without waiting for the answer and only says whether a limit is kept. Told are, over all rounds, the mean, the median, the 95th
 percentile and the share over 5 ms, and in how many rounds the mean was less than the first's. ROWS=FILE keeps the mean of every round."""
 import json, math, os, random, statistics, sys, time
 if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)

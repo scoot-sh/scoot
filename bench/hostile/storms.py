@@ -76,7 +76,8 @@ def refused(c):
 def waited(w, o, seconds):
     """How long somebody else, `o`, waits for each answer, the shortest first; nothing if it gets none.
     It asks at moments by chance, 10 ms apart in the mean, whether the last was answered or not. Who asks some ms
-    after each answer keeps step with the frames: of the same scoot either nearly all its questions wait or nearly none."""
+    after each answer keeps step with the frames: of the same scoot either nearly all its questions wait or nearly none.
+    Where frame follows frame, the median is about half of what one takes."""
     start = time.time(); end = start + seconds; at = start; asked = {}; all = []
     while asked or at < end:
         now = time.time()
