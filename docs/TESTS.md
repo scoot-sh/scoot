@@ -4,7 +4,7 @@
     scripts/blood-test -k clock                         # those with a name like it
     scripts/blood-fresh scripts/blood-test --timeout 60 # what you report, merge or ship
 
-`scripts/blood-test` compiles everything with `blood check`, and then runs every test of `src/` in
+`scripts/blood-test` compiles everything with `blood check` (not with `--half` or on a Mac), and then runs every test of `src/` in
 nine groups side by side. It prints a line for each and ends with 1 when a test fails, code does not compile,
 or no test ran.
 

@@ -80,7 +80,7 @@ result/bin/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
 For every change of a program, on Linux:
 
 ```sh
-nix develop .#blood-ci -c bash -c '(cd src && blood check) && scripts/blood-fresh scripts/blood-test --timeout 60'
+nix develop .#blood-ci -c scripts/blood-fresh scripts/blood-test --timeout 60
 nix build .#scoot-blood-all.tests.smoke       # the finished programs, driven by scripts/smoke-test.sh
 nix build .#scoot-blood-all.tests.site        # what the site says of flags and config keys
 ```

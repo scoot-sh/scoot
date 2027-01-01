@@ -219,6 +219,7 @@ for g in "${first[*]-}" "${second[*]-}" "$bar" "$ui" "$login" "$panels" "$apps" 
 # Two at least: the small groups end first, and with one each the last then leave cores idle.
 jobs=$(((cores + share - 1) / share))
 [ $jobs -ge 2 ] || jobs=2
+alone_jobs=${BLOOD_JOBS:-$cores}
 export BLOOD_JOBS=${BLOOD_JOBS:-$jobs}
 # Blood's own limit for a test is 30 s. It is for what hangs, not for a slow machine.
 export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
@@ -246,10 +247,16 @@ strange() {
     grep -qE '^(warning|error): .* belongs to workspace ' "$1" || return 1
     echo "blood-test: this store was made for another checkout: give BLOOD_DB a folder of its own" >&2
 }
-if [ -z "$half$mac" ] && ! BLOOD_DB=$stores/check BLOOD_CACHE_DIR=$stores/check/cache blood check >"$out/check" 2>&1; then
-    cat "$out/check"
-    strange "$out/check" || echo "blood-test: \`blood check\` refuses this code, so no test ran" >&2
-    exit 1
+if [ -z "$half$mac" ]; then
+    # Waited for, not in front: else a signal to this script alone would take effect only after it.
+    BLOOD_JOBS=$alone_jobs BLOOD_DB=$stores/check BLOOD_CACHE_DIR=$stores/check/cache blood check >"$out/check" 2>&1 &
+    pids=($!)
+    if ! wait "${pids[0]}"; then
+        cat "$out/check"
+        strange "$out/check" || echo "blood-test: \`blood check\` refuses this code, so no test ran" >&2
+        exit 1
+    fi
+    pids=()
 fi
 run scoot-1 ${first[@]+"${first[@]}"} "$@"
 run scoot-2 ${second[@]+"${second[@]}"} "$@"
