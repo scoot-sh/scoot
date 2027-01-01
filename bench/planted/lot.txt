@@ -1203,11 +1203,6 @@ pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u
         let fine = n > 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || c == '.' || c == '_' || c == '-'
 >>>>
 
-<<<< scoot/stack.blood  # World.settle
-        w.astray = false
-====
->>>>
-
 <<<< scoot/sync.blood  # World.sync_request
             set_release(mut w.clients[c].surfaces[s].pending, .Some(Point { timeline: timeline.slot, value: point_hi.to_u64() << 32 | point_lo.to_u64() }))
             w.spend(c, old, false)
@@ -2089,9 +2084,9 @@ pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.
 >>>>
 
 <<<< scootlock/hears.blood  # Hears.wakes
-pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+pub fn Hears.wakes(h: Hears, now: u64) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(now) } else { .None } }
 ====
-pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+pub fn Hears.wakes(h: Hears, now: u64) -> Option<u64> { if h.way.len() > 1 { h.way[0].screen.due(now) } else { .None } }
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.key

@@ -242,12 +242,12 @@ fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let now = std.sys.Clock.now()
     l.turn.expect(.Rules, l.rules.next(now), now)
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
-    if l.hears.wakes() is .Some(ms) { l.turn.wake(.Ears(.Timer), ms * 1_000_000) } else { l.turn.still(.Ears(.Timer)) }
+    if l.hears.wakes(now / 1_000_000) is .Some(ms) { l.turn.wake(.Ears(.Timer), ms * 1_000_000) } else { l.turn.still(.Ears(.Timer)) }
     if l.aid.wakes() is .Some(at) { l.turn.wake(.Aid, at) } else { l.turn.still(.Aid) }
     if l.clock_by is .Some(at) { l.turn.wake(.Zone, at) } else { l.turn.still(.Zone) }
     l.look_ready(now)
     l.present(now)?
-    let trouble = l.hears.tell(l.card, l.clock, l.rules.types(), l.kit.says)
+    let trouble = l.hears.tell(l.card, l.clock, l.rules.types(), l.kit.says, now / 1_000_000)
     if trouble != "" { warn(trouble) }
     let boxes = l.kit.text.trouble()
     if boxes != "" { warn("font: ${boxes}") }
@@ -383,7 +383,7 @@ fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, 
 
 // The screen reader.
 
-priv fn Locker.hand_on(mut l: Locker) { while l.shell.next_struck() is .Some(k) { l.hears.key(k) } }
+priv fn Locker.hand_on(mut l: Locker) needs { std.sys.Clock } { while l.shell.next_struck() is .Some(k) { l.hears.key(k, std.sys.Clock.now() / 1_000_000) } }
 
 priv fn Locker.reader_key(mut l: Locker, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     match l.aid.press(l.hears.heard(), now) {

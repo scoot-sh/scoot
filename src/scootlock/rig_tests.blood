@@ -89,7 +89,7 @@ fn Rig.pass(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc,
         // It is looked after only if something came, or it asked to be woken by now.
         let now = std.sys.Clock.now()
         let none = r.l.turn.timeout(now) == -1
-        let due = r.l.turn.timeout(now) == 0 || (if r.l.hears.wakes() is .Some(ms) { dbus.sys.now_ms() >= ms } else { false })
+        let due = r.l.turn.timeout(now) == 0
         if none { r.l.turn.wake(.Ready, 0) }
         r.l.turn.wait(0xffff_ffff_ffff_ffff)
         let came = r.l.turn.next() is .Some(_)

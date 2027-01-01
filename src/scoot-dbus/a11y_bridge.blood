@@ -79,6 +79,7 @@ pub fn Bridge.turn(mut b: Bridge, socket: bool, watch: bool, timer: bool) needs 
 /// Sends what was said. To be called at the end of every turn.
 pub fn Bridge.finish(mut b: Bridge) needs { dbus.sys.Sys, std.os.Libc } { if b.stage != .Off && b.link.finish() { b.screen.cut() } }
 
-pub fn Bridge.commit(mut b: Bridge) { if b.stage == .Serving { b.screen.commit(mut b.link.conn, dbus.sys.now_ms()) } }
+/// `now` in milliseconds, by the same clock as for `key` and `Screen.due`.
+pub fn Bridge.commit(mut b: Bridge, now: u64) { if b.stage == .Serving { b.screen.commit(mut b.link.conn, now) } }
 
-pub fn Bridge.key(mut b: Bridge, key: Key, secret: bool) { b.screen.key(mut b.link.conn, key, secret, dbus.sys.now_ms()) }
+pub fn Bridge.key(mut b: Bridge, key: Key, secret: bool, now: u64) { b.screen.key(mut b.link.conn, key, secret, now) }

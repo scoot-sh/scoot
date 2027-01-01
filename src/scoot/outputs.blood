@@ -295,7 +295,6 @@ priv fn World.pack(mut w: World, changed: u64, sized: bool) {
     }
     w.fit_x()
     // Another output may be under the pointer now, and the lock's keyboard goes along.
-    w.astray = true
     w.moved = true
     w.relayout = true
     w.changed = true
@@ -347,7 +346,7 @@ pub fn World.power_output(mut w: World, id: u64, on: bool) {
     w.outputs[o].powered = on
     w.tell_switches(id, on)
     // The lock's keyboard is where there is light.
-    if w.guard.is_shut() { w.moved = true; w.astray = true }
+    if w.guard.is_shut() { w.moved = true }
     if on {
         // Whoever waited for a frame meanwhile may have it now.
         w.changed = true

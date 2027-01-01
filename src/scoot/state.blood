@@ -286,8 +286,6 @@ pub struct World {
     pub layers: Vec<Layer> = []
     /// The locker's surfaces.
     pub panes: Vec<Pane> = []
-    /// Which of them has the keyboard is to be found anew.
-    astray: bool = false
     pub guard: scoot.guard.Guard = scoot.guard.Guard.new()
     /// X windows, and who manages them.
     pub x: Guests = Guests {}

@@ -537,6 +537,9 @@ run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, whe
 Look here first when a test fails on a slow machine and passes on yours. `scripts/blood-test` gives each test 120 s, or
 what `--timeout` says, and `bench/plants` gives as much. `blood test` by itself gives 30 s.
 
+One that plays the clock and fails only on a machine that has just started mixes that clock with the kernel's, which is
+behind the played one then. It fails on any machine in a time namespace whose monotonic clock is set back (`unshare(2)`, `time_namespaces(7)`).
+
 | Test file | What it waits for | Its limit |
 |---|---|---|
 | `scoot/alone`, `locker`, `logind` | a locker that ends; the time itself is set | 60 s |

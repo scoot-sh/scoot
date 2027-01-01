@@ -32,16 +32,16 @@ pub fn Hears.begin(mut h: Hears) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys 
 
 pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part == .Watch, part == .Timer) } }
 
-/// When there is something to say though nothing came, in milliseconds.
-pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+/// When there is something to say though nothing came. It and `now`, everywhere here, in milliseconds.
+pub fn Hears.wakes(h: Hears, now: u64) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(now) } else { .None } }
 
 pub fn Hears.close(mut h: Hears) needs { std.os.Libc } { for w in mut h.way { w.close() } }
 
 /// Whether anyone listens.
 pub fn Hears.heard(h: Hears) -> bool { h.way.any({ w => w.screen.listening() }) }
 
-pub fn Hears.key(mut h: Hears, k: scootui.shell.Struck) {
-    for w in mut h.way { w.key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, true) }
+pub fn Hears.key(mut h: Hears, k: scootui.shell.Struck, now: u64) {
+    for w in mut h.way { w.key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, true, now) }
 }
 
 /// Said whatever else is; `on_row` as if the row under the field said it.
@@ -49,12 +49,12 @@ pub fn Hears.say(mut h: Hears, text: str, on_row: bool) { for w in mut h.way { w
 
 /// Tells who listens what the screen shows, and says what is wrong with the way
 /// there, once.
-pub fn Hears.tell(mut h: Hears, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, bound: scootui.draw.bound.Bound) -> str needs { std.os.Libc, dbus.sys.Sys } {
+pub fn Hears.tell(mut h: Hears, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, bound: scootui.draw.bound.Bound, now: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
     let wrong = ""
     for w in mut h.way {
         if w.screen.wanted() {
             show(mut w.screen, mut h.spoken, mut h.words, card, clock, types, bound)
-            w.commit()
+            w.commit(now)
         }
         w.finish()
         match w.trouble() {

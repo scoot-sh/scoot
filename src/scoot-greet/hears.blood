@@ -49,24 +49,24 @@ fn Hears.begin(mut h: Hears) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
 
 fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { if h.way.len() > 0 { h.way[0].turn(part == .Socket, part == .Watch, part == .Timer) } }
 
-fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+fn Hears.wakes(h: Hears, now: u64) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(now) } else { .None } }
 
 fn Hears.close(mut h: Hears) needs { std.os.Libc } { for w in mut h.way { w.close() } }
 
 /// Hands the keys on that were struck; `secret` when they go into a password.
-fn Greeter.hand_on(mut g: Greeter, secret: bool) {
+fn Greeter.hand_on(mut g: Greeter, secret: bool) needs { std.sys.Clock } {
     while g.shell.next_struck() is .Some(k) {
-        if g.hears.way.len() > 0 { g.hears.way[0].key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, secret) }
+        if g.hears.way.len() > 0 { g.hears.way[0].key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, secret, ms()) }
     }
 }
 
 /// Tells who listens what is on the screen now.
-fn Greeter.tell_reader(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+fn Greeter.tell_reader(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
     if g.hears.way.len() == 0 { return }
     if g.hears.way[0].screen.wanted() {
         g.show_to_reader()
         g.speak()
-        g.hears.way[0].commit()
+        g.hears.way[0].commit(ms())
     }
     g.hears.way[0].finish()
     match g.hears.way[0].trouble() {
