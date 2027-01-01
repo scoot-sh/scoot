@@ -170,6 +170,81 @@ test "a buffer that is turned, cropped and stretched is mixed from the right pix
     }
 }
 
+test "a buffer made much smaller is mixed from the right pixels, and no others are read" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let (why, few) = ("", [0u64; 8])
+        // night: for seed in 0u64..8000 {
+        for seed in 0u64..800 {
+            let t = std.tape.fresh(seed)
+            // Often made smaller one way and larger the other.
+            let (bw, bh) = (20 + t.pick(700).to_i64(), 18 + t.pick(if t.bool() { 10 } else { 80 }).to_i64())
+            if t.bool() { std.mem.swap(mut bw, mut bh) }
+            let (x0, y0) = (t.pick(9).to_i64(), t.pick(9).to_i64())
+            let from = scoot.world.Rect { x0, y0, x1: bw - t.pick(9).to_i64(), y1: bh - t.pick(9).to_i64() }
+            let transform = t.pick(8).to_i32()
+            let whole = scoot.world.Rect.sized(t.pick(9).to_i64() - 5, t.pick(9).to_i64() - 5, 1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())
+            let part = whole.both(scoot.world.Rect.sized(t.pick(6).to_i64(), t.pick(6).to_i64(), 1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64()))
+            if part.is_empty() { continue }
+            let stride = bw * 4 + 4 * t.pick(3).to_i64()
+            let offset = 4 * t.pick(5).to_i64()
+            let pixels = some_row(mut t, ((offset + stride * bh) / 4).to_u64())
+            let fd = scoot.sys.Sys.memfd_create(c"vast", 1)?
+            let _ = std.os.Libc.write(fd, pixels)?
+            let piece = scoot.world.Piece { key: 1, whole, seen: whole, fd, size: pixels.len().to_i64(), offset, stride, width: bw, height: bh, from, transform, alpha: t.bool() }
+            let p = Painter.new(50, 40)
+            p.frame = some_row(mut t, 2000)
+            let was = p.frame.clone()
+            assert p.blit(piece, part)
+            let (across, along) = if transform % 2 == 1 { (from.height(), from.width()) } else { (from.width(), from.height()) }
+            if how_many(walk(0, across, whole.width()).0, walk(0, along, whole.height()).0, transform % 2 == 1, part.height(), 1) >= if transform % 2 == 1 { FEW_ASIDE } else { FEW } {
+                few[transform.to_u64()] += 1
+                // Two rows of pairs at most, and none made upright.
+                assert p.row.len() <= 4 * whole_steps(part.width()) && p.band.is_empty()
+            }
+            for y in part.y0..part.y1 { for x in part.x0..part.x1 {
+                let at = ((y * 50 + x) * 4).to_u64()
+                let s = plainly(pixels, piece, x, y)
+                let want = if piece.alpha { over(s, std.bytes.load_u32_le(was, at)) } else { s }
+                if want != std.bytes.load_u32_le(p.frame, at) && why.is_empty() { why = "seed ${seed}, transform ${transform}, pixel ${x}, ${y}" }
+            } }
+            p.close()
+            // A file that is shorter than its client said.
+            let short = Painter.new(50, 40)
+            assert !short.blit(scoot.world.Piece { size: piece.offset + from.y0 * stride + 4, ..piece }, part)
+            short.close()
+            scoot.sys.close(fd)
+        }
+        assert why == ""
+        for n in few { assert n > 10 }
+    }
+}
+
+test "of a buffer that lies on its side a low part reads its own rows alone" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let t = std.tape.fresh(9)
+        // 300 rows that are 50 wide, one pixel for one and a little larger.
+        let pixels = some_row(mut t, 300 * 50)
+        let fd = scoot.sys.Sys.memfd_create(c"side", 1)?
+        let _ = std.os.Libc.write(fd, pixels)?
+        for transform in [1i32, 3, 5, 7] { for tall in [300i64, 330] {
+            let whole = scoot.world.Rect.sized(0, 0, 50, tall)
+            let piece = scoot.world.Piece { key: 1, whole, seen: whole, fd, size: pixels.len().to_i64(), stride: 1200, width: 300, height: 50, from: scoot.world.Rect.sized(0, 0, 300, 50), transform, alpha: false }
+            let p = Painter.new(50, 330)
+            // Parts as they come, each after the other, some within what the one before had read.
+            let y = 0i64
+            while y < tall {
+                let next = std.num.min(y + 1 + t.pick(9).to_i64(), tall)
+                assert p.blit(piece, scoot.world.Rect { y0: y, y1: next, ..whole })
+                assert p.band_rows <= 11
+                y = next
+            }
+            for y in 0..tall { for x in 0i64..50 { assert std.bytes.load_u32_le(p.frame, ((y * 50 + x) * 4).to_u64()) == plainly(pixels, piece, x, y) } }
+            p.close()
+        } }
+        scoot.sys.close(fd)
+    }
+}
+
 test "what is drawn band by band is what is drawn at once" {
     provide { std.os.Libc, scoot.sys.Sys } {
         let t = std.tape.fresh(5)
