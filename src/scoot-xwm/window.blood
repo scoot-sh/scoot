@@ -73,6 +73,8 @@ pub enum News {
     Activate(u32)
     /// It wants to be moved (8) or sized by a side (0 to 7, from the top left on), by the pointer.
     Haul { window: u32, side: u32, button: u32 }
+    /// It takes that back.
+    LetGo(u32)
     /// A client had far too many windows and was cut off.
     Killed(u32)
     /// A selection has another owner, or its types are known.

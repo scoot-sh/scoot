@@ -238,6 +238,10 @@ describe("scootnotify's native card (twin of src/scootnotify/stack.blood, src/sc
     for (const group of [["org.gnome.Nautilus", "nautilus", "org.gnome.Nautilus.desktop"], ["code", "Code", "code.desktop", "com.visualstudio.code"], ["org.mozilla.firefox", "firefox"], ["io.element.Element", "element"]]) {
       for (const name of group) expect(appHue(name), name).toBe(appHue(group[0]!))
     }
+    // Ids whose last part says nothing are known whole, as hue.blood's own test has them.
+    for (const [id, name] of [["com.spotify.Client", "spotify"], ["org.telegram.desktop", "telegram"], ["com.obsproject.Studio", "obs"], ["com.bitwarden.desktop", "bitwarden"]] as const)
+      for (const app of [id, ` ${id} `, `${id}.desktop`]) expect(appHue(app), app).toBe(appHue(name))
+    expect(appHue("org.example.Client")).toBe(appHue("client"))
     expect(cardAccent("org.gnome.Nautilus", "#1b1d1c", "#f1efea")).toEqual(cardAccent("nautilus", "#1b1d1c", "#f1efea"))
   })
 

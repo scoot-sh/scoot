@@ -262,8 +262,13 @@ test "states are wished for, granted and written" {
     t.message(ROOT, APP, at(mut t, "_NET_ACTIVE_WINDOW"), [1, 0, 0, 0, 0])
     t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 8, 1, 1])
     t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 9, 1, 1])
+    // 11 takes it back. Nor are windows moved by the keyboard, which is 9 and 10.
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [0, 0, 11, 0, 1])
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 0, 1, 1])
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 10, 1, 1])
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 12, 1, 1])
     t.run()
-    assert t.news == [News.State { window: APP, act: 1, fullscreen: true, maximized: false }, .State { window: APP, act: 2, fullscreen: false, maximized: true }, .Activate(APP), .Haul { window: APP, side: 8, button: 1 }]
+    assert t.news == [News.State { window: APP, act: 1, fullscreen: true, maximized: false }, .State { window: APP, act: 2, fullscreen: false, maximized: true }, .Activate(APP), .Haul { window: APP, side: 8, button: 1 }, .LetGo(APP), .Haul { window: APP, side: 0, button: 1 }]
     t.w.set_states(APP, FULLSCREEN | FOCUSED, FULLSCREEN | FOCUSED)
     t.run()
     assert t.words(APP, state) == [full, at(mut t, "_NET_WM_STATE_FOCUSED")]

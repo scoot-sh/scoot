@@ -552,9 +552,9 @@ priv fn is_host_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) && b == '.' || 
 >>>>
 
 <<<< scootctl/looks/save.blood  # Kept.sections @save_one
-    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0), ("apps.scoot", k.ring.len() > 0)] { if some { out.push(name.clone()) } }
 ====
-    for (name, some) in [("palette", k.palette.len() > 1), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+    for (name, some) in [("palette", k.palette.len() > 1), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0), ("apps.scoot", k.ring.len() > 0)] { if some { out.push(name.clone()) } }
 >>>>
 
 <<<< scootctl/looks/save.blood  # save @save_one
