@@ -16,11 +16,12 @@ version lies beside it. Its folder, inside the shell:
 
     realpath "$(dirname "$(command -v blood)")/../share/blood/skill"
 
-Never copy it into the repository.
+Where no shell stays open between commands, put `nix develop .#blood-ci -c` before
+each. Never copy the folder into the repository.
 
 ## 2. Read, in this order
 
-1. `SKILL.md` in that folder, or the same from the command: `blood guide`, then
+1. `SKILL.md` in that folder. The command has shorter texts: `blood guide`, then
    `blood guide language`, `ownership`, `effects` and `traps`.
 2. `docs/README.md`: what the guide leaves out, found the hard way here.
 3. `docs/PORT.md`: the state, what "done" means, and how code here is designed.
