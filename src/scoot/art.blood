@@ -16,6 +16,8 @@ pub enum Sketch {
     Glow { radius: i64, scale: i64, strength: f32, reach: i64, side: scoot.shade.Side }
     /// The lines last given to `words`, which `turn` tells from others.
     Words { turn: u64, dot: i64, w: i64, h: i64 }
+    /// A pointer of `size` in the color itself, with nothing multiplied in.
+    Arrow { size: i64 }
 }
 
 /// Which corner, or which side: 1 is mirrored left to right, 2 top to bottom.
@@ -28,6 +30,8 @@ pub struct Image {
     pub w: i64
     pub h: i64
     pub pixels: Vec<u8> = []
+    /// Where a pointer points.
+    pub hot: scoot.world.Tip = scoot.world.Tip {}
     /// How many bytes `pixels` has room for, and the most that were needed of them
     /// since `trim` was last here.
     priv room: u64 = 0
@@ -156,6 +160,7 @@ priv fn size_of(s: Sketch, flip: u32) -> (i64, i64) {
         .Frame { w, h, .. } => (w, h)
         .Fringe { radius, .. } => (radius, radius)
         .Words { w, h, .. } => (w, h)
+        .Arrow { size } => (size, size)
         .Shade { radius, scale, style, side, .. } => scoot.shade.Cast.new(style, scale, radius).size(side, flip)
         .Glow { radius, reach, side, .. } => match side { .Corner => (radius + reach, radius + reach), .Across => (1, reach), .Along => (reach, 1) }
     }
@@ -177,6 +182,11 @@ priv fn Art.paint(mut a: Art, at: u64, s: Sketch, flip: u32, color: u32, w: i64,
             let line = std.bytes.of_str(a.lines[(y / (dot * scoot.letters.HIGH)).to_u64()])
             let (row, wide) = (y / dot % scoot.letters.HIGH, dot * scoot.letters.WIDE)
             for x in 0..std.num.min(w, line.len().to_i64() * wide) { if scoot.letters.is_lit(line[(x / wide).to_u64()], x / dot % scoot.letters.WIDE, row) { a.put(at, w, h, x, y, false, false, color) } }
+        }
+        .Arrow { size } => {
+            let p = scootcursor.draw(scootcursor.ARROW.to_u64(), size, color)
+            a.images[at].hot = scoot.world.Tip { x: p.hot_x, y: p.hot_y }
+            a.images[at].pixels.copy_from_slice(0, p.pixels, 0, p.pixels.len())
         }
         .Shade { radius, profile, scale, style, side } => {
             let cast = scoot.shade.Cast.new(style, scale, radius)

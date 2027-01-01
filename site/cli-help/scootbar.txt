@@ -108,7 +108,7 @@ Modules:
                            marks where a separator goes: that section then
                            draws only there, and a list with none draws every
                            gap, as before.
-                           Modules: battery, bluetooth, brightness, clock, looks, media,
+                           Modules: agent, battery, bluetooth, brightness, clock, looks, media,
             microphone, minimap, network, power, tray, volume, window-title, workspaces
      --padding N          logical pixels either side of each module, 0 to 1024
                            (default 8)
@@ -155,6 +155,11 @@ Column minimap (the minimap module):
     minimap.show-empty = false. A
     click focuses a column, scrolling steps through them. Needs scoot: it
     subscribes to scoot's columns event, and is unavailable elsewhere
+Agent (the agent module):
+    what an agent that works on this desktop says it does, on a chip in
+    the agent's color (scootctl agent status), cut with an ellipsis past
+    agent.max-width. Nothing is shown while no agent is live. Needs scoot:
+    it subscribes to scoot's agent event, and is unavailable elsewhere
 Volume (the volume module):
     the default sink's level in percent, dimmed while muted, with an icon
     for the level (muted, low, medium, high); a scroll changes it by

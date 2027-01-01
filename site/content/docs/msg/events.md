@@ -1,6 +1,6 @@
 ---
 title: Events
-description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility and toast events over IPC."
+description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility, toast and agent events over IPC."
 url: /msg/events/
 sidebar_label: "Events"
 order: 4
@@ -9,13 +9,14 @@ order: 4
 Subscribe instead of polling: dedicate a connection to the event stream
 for outputs, keyboard layouts, workspaces, the session lock, the active
 look, portal global shortcuts, each output's columns, the window
-switcher, the accessibility settings and scoot's own toasts.
+switcher, the accessibility settings, scoot's own toasts and what an agent
+does.
 
 ## Events
 
 `subscribe` names the event kinds it wants: `output`, `keyboard`,
 `workspace`, `lock`, `look`, `global-shortcut`, `columns`, `switcher`,
-`accessibility`, `toast`. `scoot msg subscribe` with no names sends `output`; an
+`accessibility`, `toast`, `agent`. `scoot msg subscribe` with no names sends `output`; an
 empty `events` list on the raw socket is refused. The reply echoes the
 subscription, and afterwards that connection carries events until the
 session ends:
@@ -54,6 +55,10 @@ $ scoot msg subscribe look
 $ scoot msg subscribe toast
 {"type":"subscribed","events":["toast"]}
 {"type":"toast","source":"clipboard","message":"Screenshot copied","muted":false,"position":"top_right","duration_ms":2200}
+$ scoot msg subscribe agent
+{"type":"subscribed","events":["agent"]}
+{"type":"agent","state":"off","status":"","color":"#a99bff"}
+{"type":"agent","state":"live","status":"running the tests","color":"#a99bff","window":4}
 $ scoot msg subscribe global-shortcut
 {"type":"subscribed","events":["global_shortcut"]}
 {"type":"shortcut_activated","app_id":"org.example.recorder","shortcut_id":"toggle-record","timestamp_ms":4242}
@@ -71,7 +76,7 @@ clean end of stream; run it again to resubscribe.
 - **Most subscriptions start silent.** Read a baseline first, then apply
   events after it: `outputs` for `output`, `keyboard` for `keyboard`,
   `windows` for `workspace`, `locked` for `lock`, `shortcuts` for
-  `global-shortcut`. `columns`, `switcher` and `accessibility` start with
+  `global-shortcut`. `columns`, `switcher`, `accessibility` and `agent` start with
   the current state instead; `toast` starts silent (a toast is an event,
   never state). A `look` subscription has no baseline: the
   current look is whatever the last `look_changed` said.
@@ -186,6 +191,13 @@ and nothing when a change reverts within the frame. A subscription
 starts with every output's snapshot, sent just after the `subscribed`
 reply (subscribers already listening receive that round too). A removed
 output sends nothing here.
+
+**`agent`**: an agent started, changed what it does, went idle, came back,
+ended, or acts on another window, as one snapshot: the fields of the
+[`agent` reply](./requests.md#what-the-replies-carry). A look that brings
+another agent color sends it too. A subscription starts with the current
+snapshot. Pointer moves within a window send nothing. The bar's [agent
+chip](../scootbar/modules.md#agent) draws from it.
 
 <a id="accessibility"></a>
 **`accessibility`**: the session's

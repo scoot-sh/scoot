@@ -140,3 +140,11 @@ test "a warm decoder takes no memory for a request without texts" {
     let _ = decode_request_with(mut doc, line)?
     let _ = hear(mut doc, line)?
 }
+
+test "an agent's messages come back as they are written" {
+    for line in ["Q{\"type\":\"agent\"}", "Q{\"type\":\"agent_end\"}", "Q{\"type\":\"agent_status\",\"text\":\"a \\\"b\\\"\",\"idle_ms\":1000}", "R{\"type\":\"agent\",\"state\":\"live\",\"status\":\"x\",\"color\":\"#a99bff\",\"window\":7}"] { assert outcome(line) == "=${line[1..]}" }
+    // What is left out is nothing said.
+    assert outcome("Q{\"type\":\"agent_status\"}") == "={\"type\":\"agent_status\",\"text\":\"\"}"
+    assert outcome("R{\"type\":\"agent\",\"state\":\"off\"}") == "={\"type\":\"agent\",\"state\":\"off\",\"status\":\"\",\"color\":\"\"}"
+    assert outcome("R{\"type\":\"agent\",\"state\":\"away\"}").starts_with("!unknown variant")
+}

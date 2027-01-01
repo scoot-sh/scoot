@@ -187,6 +187,7 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .Background => { o.look.background = if v.straight() is .Some(c) { scoot.world.filled(c) } else { scoot.world.Look {}.background } }
         .RingTint => { o.look.tint = v.real().to_f32() }
         .RingGlow => { o.look.glow = v.real().to_f32() }
+        .AgentColor => { o.look.agent = v.straight() ?? scoot.world.Look {}.agent }
         .WindowShadow => { o.look.shadow = match v.word() { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None } }
         .CornerRadius => { o.look.radius = v.whole() }
         .CornerProfile => { o.look.profile = if v.word() == "continuous" { .Continuous } else { .Circular } }
@@ -372,6 +373,9 @@ pub fn hex(c: u32) -> str {
     for i in 0u32..6 { out.push(digits[(c >> (20 - 4 * i) & 15).to_u64()]) }
     std.text.from_utf8_lossy(out)
 }
+
+/// The same with its alpha, where that says something.
+pub fn hex_alpha(c: u32) -> str { if c >> 24 == 255 { hex(c) } else { "${hex(c)}${hex(c >> 24)[5..7]}" } }
 
 /// "1920x1080".
 priv fn mode(said: str) -> Option<(i64, i64)> {

@@ -16,7 +16,6 @@ export const GAP_IDS = [
   "color-emoji",
   "wallpaper-parallax",
   "notify-origin",
-  "agent-presence",
   "spotlight-launcher",
   "hairline",
   "top-highlight",

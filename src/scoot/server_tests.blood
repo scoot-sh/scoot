@@ -676,3 +676,35 @@ test "a descriptor that went out is closed once, whatever becomes of the rest" {
         h.close()
     } }
 }
+
+test "an agent is told of from its first word to its last, and its input counts as its" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        assert h.asks("{\"type\":\"agent\"}")? == "{\"type\":\"agent\",\"state\":\"off\",\"status\":\"\",\"color\":\"#a99bff\"}\n"
+        assert h.asks("{\"type\":\"agent_status\",\"idle_ms\":999}")?.contains("must be from 1000 to 3600000, not 999")
+        assert h.asks("{\"type\":\"pointer_move\",\"x\":20,\"y\":20}\n{\"type\":\"agent\"}")?.contains("\"state\":\"off\"")
+        let said = h.asks("{\"type\":\"agent_status\",\"text\":\" runs\\n the  tests \",\"idle_ms\":1000}")?
+        assert said == "{\"type\":\"agent\",\"state\":\"live\",\"status\":\"runs the tests\",\"color\":\"#a99bff\"}\n"
+        assert h.asks("{\"type\":\"pointer_move\",\"x\":30,\"y\":30}")?.contains("\"ok\"") && h.server.world.agent.place == .Some((30.0, 30.0))
+        assert h.asks("{\"type\":\"agent_end\"}")?.contains("\"off\"") && h.server.world.agent.place is .None
+        h.close()
+    } }
+}
+
+test "a picture asked for without the pointer is without an agent's too, and the next has it again" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let (with, without) = ("{\"type\":\"screenshot\"}", "{\"type\":\"screenshot\",\"cursor\":false}")
+        let _ = h.asks("{\"type\":\"pointer_move\",\"x\":40,\"y\":40}")?
+        let (seat, bare) = (h.asks(with)?, h.asks(without)?)
+        assert seat != bare && bare.contains("\"png")
+        let _ = h.asks("{\"type\":\"agent_status\"}\n{\"type\":\"pointer_move\",\"x\":40,\"y\":40}")?
+        let agent = h.asks(with)?
+        assert agent != bare && agent != seat
+        assert h.asks(without)? == bare && h.asks(with)? == agent
+        // One that never pointed has none to leave out.
+        let _ = h.asks("{\"type\":\"agent_end\"}\n{\"type\":\"agent_status\"}")?
+        assert h.asks(without)? == bare && h.asks(with)? == seat
+        h.close()
+    } }
+}

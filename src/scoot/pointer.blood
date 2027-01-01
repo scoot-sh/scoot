@@ -41,7 +41,7 @@ fn World.stir(mut w: World) {
 }
 
 pub fn World.pointer_hidden(w: World) -> bool {
-    if w.seat.cursor is .Hidden { return true }
+    if w.seat.cursor is .Hidden || w.agent_holds() { return true }
     let .Some(from) = w.resting else { return false }
     w.idle.now >= from + w.hide_after
 }

@@ -59,9 +59,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/plan.blood  # pictures around windows are made anew for each frame
-    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() { art.clear() }
+    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.agent_shows() { art.clear() }
 ====
-    if w.look.radius == 0 || w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() { art.clear() }
+    if w.look.radius == 0 || w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.agent_shows() { art.clear() }
 >>>>
 
 <<<< scoot/reload.blood  # the config is looked for in the home folder alone
@@ -96,9 +96,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/translate.blood  # who asked for columns hears of outputs too
-    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512, .Agent => 1024 }
 ====
-    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 65, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 65, .Switcher => 128, .Accessibility => 256, .Toast => 512, .Agent => 1024 }
 >>>>
 
 <<<< scoot/dialog.blood  # a dialog stays modal for good

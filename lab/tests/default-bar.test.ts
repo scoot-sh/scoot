@@ -7,7 +7,7 @@ import { barLook, resolveLook } from "../src/tokens/resolve"
 import { appColor } from "../src/tokens/app-color"
 import { moduleView, type Sample } from "../src/scene/bar/modules"
 
-const sample: Sample = { title: "Field Notes", app: "firefox", clock: "09:41", look: "afterglow", volume: 40, showAll: false, unread: 0, dnd: false }
+const sample: Sample = { title: "Field Notes", app: "firefox", clock: "09:41", look: "afterglow", volume: 40, showAll: false, unread: 0, dnd: false, agent: null }
 
 describe("scootbar's built-in default bar (no bar.toml)", () => {
   it("is read from the file the binary embeds: three sections, the activities slot empty", () => {
@@ -15,7 +15,7 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     const bar = builtInBar()
     expect(bar.left).toEqual(["workspaces", "minimap", "window-title"])
     expect(bar.center).toEqual([])
-    expect(bar.right).toEqual(["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"])
+    expect(bar.right).toEqual(["agent", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"])
     expect(bar.left).toEqual(file.left)
     expect(bar.right).toEqual(file.right)
     // margin = "gap": the layout gap on every side (the default 12).
@@ -36,6 +36,15 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     // margin = "gap", resolved: the layout gap on every side (the default 12).
     expect(bar.margin).toEqual([12, 12, 12, 12])
     expect(bar.right).toContain("notifications")
+  })
+
+  it("gives an agent's chip room only while one is at work", () => {
+    const bar = builtInBar()
+    const p = presetByName("afterglow")!
+    const look = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar })
+    expect(moduleView("agent", look, sample, false)).toBeNull()
+    expect(moduleView("agent", look, { ...sample, agent: "" }, false)!.text).toBe("Agent")
+    expect(moduleView("agent", look, { ...sample, agent: "runs the tests" }, false)!.text).toBe("Agent · runs the tests")
   })
 
   it("draws its own path icons, hides an idle bluetooth and dots the title in its app's color", () => {

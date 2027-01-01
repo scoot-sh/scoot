@@ -63,7 +63,8 @@ Omitted means drawn in; `false`, which `--no-cursor` sends, leaves it
 out. The pointer is drawn with its own image, hotspot and scale at its
 position on the captured output, including under `--headless` and
 `--nested`, whose screens draw no cursor themselves. A fresh session's
-pointer sits at the center of the first output. Leave it out to diff two
+pointer sits at the center of the first output. While an [agent](../agents/index.md#show-what-an-agent-does)
+is marked, its pointer is there too, and `false` leaves out both. Leave it out to diff two
 screenshots, or to read the pixels it would cover.
 
 A server older than the field ignores `cursor: false` rather than

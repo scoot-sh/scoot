@@ -1,0 +1,127 @@
+/// The agent that works the desktop by the control socket: a frame of its own color
+/// around the window it acts on and a pointer where it put the seat's, for as long
+/// as it does something. Nobody is an agent before it says so.
+namespace scoot.world
+
+pub struct Agent {
+    pub phase: ipc.AgentPhase = .Off
+    pub status: str = ""
+    /// The window it acted on last; 0 for none.
+    pub window: u64 = 0
+    /// How long it may do nothing, and when it last did something.
+    priv patience: u64 = 0
+    priv last: u64 = 0
+    /// Where it put the pointer.
+    place: Option<(f64, f64)> = .None
+    /// Its pointer is left out of the picture being taken.
+    priv bare: bool = false
+    /// The window with its frame is another one.
+    priv turned: bool = false
+    /// It is not as those were told who listen.
+    pub news: bool = false
+}
+
+/// How wide its frame is at least, as far as the gap has room, and how much that
+/// glows at least: it is told from the others also where those are thin.
+const AGENT_RING: i64 = 2
+const AGENT_GLOW: f32 = 0.6
+
+/// An agent says what it does. Without `patience` it keeps what it had.
+pub fn World.agent_says(mut w: World, status: str, patience: Option<u64>) {
+    if w.agent.phase is .Off { w.agent = Agent { patience: ipc.AGENT_IDLE_DEFAULT_MS.to_u64() * 1_000_000 } }
+    w.agent.patience = patience ?? w.agent.patience
+    if w.agent.status != status { w.agent.status = status.clone(); w.agent.news = true }
+    w.agent_wakes()
+}
+
+/// It is done.
+pub fn World.agent_ends(mut w: World) {
+    if w.agent.phase is .Off { return }
+    w.agent = Agent { turned: true, news: true }
+}
+
+/// It did something: with the pointer where that is, or else with what is in focus.
+pub fn World.agent_acts(mut w: World, points: bool) {
+    if w.agent.phase is .Off { return }
+    w.agent_wakes()
+    // What it does to a locked screen is nobody's window.
+    if w.guard.is_shut() { return }
+    let on: u64 = 0
+    if points {
+        if w.agent.place != .Some((w.seat.x, w.seat.y)) { w.agent.place = .Some((w.seat.x, w.seat.y)); w.changed = true }
+        if w.under(w.seat.x, w.seat.y, .All) is .Some(h) && !h.on_layer { on = h.shell }
+    } else if w.layout.focused_window() is .Some(id) { on = id.n }
+    w.agent_turns(on)
+}
+
+priv fn World.agent_turns(mut w: World, window: u64) {
+    if w.agent.window == window { return }
+    w.agent.window = window
+    w.agent.turned = true
+    w.agent.news = true
+}
+
+priv fn World.agent_wakes(mut w: World) {
+    w.agent.last = w.idle.now
+    if w.agent.phase is .Live { return }
+    w.agent.phase = .Live
+    w.agent.turned = true
+    w.agent.news = true
+}
+
+/// When it has done nothing for too long.
+pub fn World.agent_due(w: World) -> Option<u64> { if w.agent.phase is .Live { .Some(w.agent.last + w.agent.patience) } else { .None } }
+
+/// Its marks go if that is now. The next thing it does brings them back.
+pub fn World.agent_rests(mut w: World) {
+    if !(w.agent_due() is .Some(at) && w.idle.now >= at) { return }
+    w.agent.phase = .Idle
+    w.agent.turned = true
+    w.agent.news = true
+}
+
+/// A window it acted on may be gone. True once when frames are to be put down anew.
+fn World.agent_settles(mut w: World) -> bool {
+    if w.agent.window != 0 && w.window_at(w.agent.window) is .None { w.agent_turns(0) }
+    std.mem.replace(mut w.agent.turned, false)
+}
+
+/// Whether the screen shows that it is at work.
+fn World.agent_shows(w: World) -> bool { w.agent.phase is .Live && !w.guard.is_shut() }
+
+/// Whether window `shell` has its frame.
+fn World.agent_on(w: World, shell: u64) -> bool { w.agent.window == shell && shell != 0 && w.agent_shows() }
+
+/// Has its pointer drawn or not: a picture may be asked for without one.
+fn World.agent_points(mut w: World, shown: bool) {
+    if w.agent.bare != shown || !shown && (!w.agent_shows() || w.agent.place is .None) { return }
+    w.agent.bare = !shown
+    w.changed = true
+}
+
+/// Whether the seat's pointer is still where it put that: then one is enough.
+fn World.agent_holds(w: World) -> bool { w.agent_shows() && w.agent.place == .Some((w.seat.x, w.seat.y)) }
+
+/// The color and width of the frame around window `shell`, in focus or not.
+fn World.frame_around(w: World, shell: u64, active: bool) -> (u32, i64) {
+    let usual = w.frame_of(active)
+    if !w.agent_on(shell) { return usual }
+    let room = (w.layout.config().gap / 2).to_i64()
+    (w.look.agent, if w.look.agent >> 24 == 0 { 0 } else { std.num.max(usual.1, std.num.min(AGENT_RING, room)) })
+}
+
+/// How much the frame around it glows.
+fn World.glow_around(w: World, shell: u64) -> f32 { if w.agent_on(shell) { std.f32.max(w.look.glow, AGENT_GLOW) } else { w.look.glow } }
+
+/// Its pointer, over all else on output `o`.
+fn add_agent(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    if !w.agent_shows() || w.agent.bare { return }
+    let .Some((x, y)) = w.agent.place else { return }
+    let size = std.num.clamp(round(w.pixels(o, w.pointer.to_f64())), 1, scootcursor.LARGEST)
+    let (left, top) = (round(w.pixels(o, x - w.outputs[o].x.to_f64())), round(w.pixels(o, y - w.outputs[o].y.to_f64())))
+    // Its tip is within its picture.
+    if Rect.sized(left - size, top - size, 2 * size, 2 * size).both(w.screen(o)).is_empty() { return }
+    let at = art.image(.Arrow { size }, 0, w.look.agent)
+    let hot = art.images[at].hot
+    add_art(w, o, key_for(0, 61), at, Rect.sized(left - hot.x, top - hot.y, size, size), mut out, art)
+}

@@ -170,7 +170,7 @@ priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: sc
         }
         // Its list opens on a click, bound or not.
         .Looks => if trigger == .Click { b.act(n, m, "popup", .None, 1) } else { "" }
-        .Clock | .Battery | .Power => ""
+        .Clock | .Battery | .Power | .Agent => ""
     }
 }
 
@@ -213,7 +213,7 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
             let (argv, why) = b.modules.looks.act(b.config.looks, action, arg ?? 0)
             if argv.len() > 0 { b.modules.launcher.launch(argv, [], std.sys.Clock.now()) } else { why }
         }
-        .Clock | .Battery | .Custom(_) => "no such action"
+        .Clock | .Battery | .Agent | .Custom(_) => "no such action"
     }
 }
 

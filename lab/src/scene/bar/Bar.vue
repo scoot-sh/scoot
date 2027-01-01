@@ -16,7 +16,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
 import { minimap, minimapMark, minimapOutline } from "../layout"
 import { useStrip } from "../strip"
-import { contrastRatio, rgba } from "../../tokens/color"
+import { contrastRatio, rgba, splitAlpha } from "../../tokens/color"
 import { cssEasing } from "../motion"
 import { surfaceStyle, useTheme } from "../theme"
 import Icon from "../Icon.vue"
@@ -55,6 +55,7 @@ const sections = computed(() => {
     showAll: state.barLayout === "all",
     unread: state.center.empty ? 0 : 3,
     dnd: state.center.dnd,
+    agent: state.surfaces.agent ? "running the tests" : null,
   }
   const views = (ids: string[]) =>
     ids.map((id) => moduleView(id, t.value.bar, sample, t.value.desktop.bar.networkText)).filter((m): m is ModView => m !== null)
@@ -254,11 +255,9 @@ const mini = computed(() => {
     : null
   return { width: MINI.width, h, radius, blockRadius, rects, dots, outline }
 })
-const agent = computed(() => {
-  const th = t.value
-  const c = th.lab["agent-color"]
-  return state.surfaces.agent && th.fx("agent-presence") && c ? c : null
-})
+// scootbar's agent chip (src/scootbar/agent.blood), in the color scoot's
+// `agent` event tells: its alpha goes unread, as natively.
+const agentColor = computed(() => splitAlpha(t.value.comp.agentColor).hex)
 
 // --- popup anchoring ---------------------------------------------------------
 const HOST: Record<PopupKind, string[]> = {
@@ -363,7 +362,6 @@ defineExpose({ rgba })
     <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
       <span v-if="sectionLead(side)" class="gap section-gap"><i v-if="sectionSepStyle" class="sep" :style="sectionSepStyle" /></span>
       <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
-        <span v-if="side === 'right' && agent" class="agent-chip" :style="{ '--agent': agent }"><i class="agent-dot" />Agent · running cargo test</span>
         <template v-for="(m, i) in sections[side]" :key="m.id">
           <span v-if="i > 0" class="gap"><i v-if="sepStyle" class="sep" :style="sepStyle" /></span>
           <!-- workspaces -->
@@ -396,6 +394,10 @@ defineExpose({ rgba })
               <span v-if="underline && w.active" class="uline" :style="{ bottom: `${ulineBottom}px`, height: `${UNDERLINE}px` }" />
             </button>
             </template>
+          </div>
+          <!-- an agent at work -->
+          <div v-else-if="m.kind === 'agent'" class="module agent" :data-module="m.id" role="img" :aria-label="m.text">
+            <span class="agent-chip" :style="{ '--agent': agentColor, maxWidth: `${m.maxWidth}px` }"><i class="agent-dot" /><span class="text">{{ m.text }}</span></span>
           </div>
           <!-- column minimap -->
           <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :data-module="m.id" role="group" :aria-label="m.label">
@@ -631,21 +633,31 @@ defineExpose({ rgba })
   display: block;
   flex: none;
 }
+/* The chip is its own: `chips` chrome lays none under it. */
+.chips .module.agent {
+  background: none;
+}
 .agent-chip {
+  box-sizing: border-box;
+  min-width: 0;
   align-self: center;
   display: flex;
   align-items: center;
   gap: 0.5em;
   height: 66%;
   padding: 0 0.8em;
-  margin: 0 0.4em;
   border-radius: 999px;
   background: color-mix(in srgb, var(--agent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent) 45%, transparent);
   color: var(--bar-fg);
   font-size: 0.92em;
 }
+/* Room for a "g": the box cuts what is past it. */
+.agent-chip .text {
+  line-height: 1.4;
+}
 .agent-dot {
+  flex: none;
   width: 0.5em;
   height: 0.5em;
   border-radius: 50%;

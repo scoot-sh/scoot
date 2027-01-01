@@ -74,6 +74,15 @@ REQUESTS:
                                     screenshot; no MESSAGE derives one for
                                     screenshot, clipboard, reload, look,
                                     volume, brightness and microphone
+    agent                           whether an agent works the desktop, what
+                                    it does and in which window
+    agent status [TEXT...] [--idle-ms N]
+                                    an agent works it from now on, and does
+                                    TEXT: a ring, a pointer and the bar show
+                                    what it does through this socket, until
+                                    `agent end` or N ms (default 60000)
+                                    without anything
+    agent end                       it is done
     pointer move X Y | pointer click X Y [left|right|middle|back|forward]
     pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
     key COMBO                       e.g. Return, ctrl+shift+t -- name the key
@@ -85,7 +94,7 @@ REQUESTS:
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
                                     lock, look, global-shortcut, columns,
-                                    switcher, accessibility, toast)
+                                    switcher, accessibility, toast, agent)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -208,6 +217,15 @@ REQUESTS:
                                     screenshot; no MESSAGE derives one for
                                     screenshot, clipboard, reload, look,
                                     volume, brightness and microphone
+    agent                           whether an agent works the desktop, what
+                                    it does and in which window
+    agent status [TEXT...] [--idle-ms N]
+                                    an agent works it from now on, and does
+                                    TEXT: a ring, a pointer and the bar show
+                                    what it does through this socket, until
+                                    `agent end` or N ms (default 60000)
+                                    without anything
+    agent end                       it is done
     pointer move X Y | pointer click X Y [left|right|middle|back|forward]
     pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
     key COMBO                       e.g. Return, ctrl+shift+t -- name the key
@@ -219,7 +237,7 @@ REQUESTS:
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
                                     lock, look, global-shortcut, columns,
-                                    switcher, accessibility, toast)
+                                    switcher, accessibility, toast, agent)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -521,6 +539,9 @@ REQUESTS:
     toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
         a brief, history-free confirmation on a corner (the [toast] config gates it)
         e.g. `scoot msg toast clipboard "Screenshot copied"`
+    agent [status [TEXT...] [--idle-ms N] | end]
+        say that an agent works the desktop and what it does, or that it is done; alone: who does
+        e.g. `scoot msg agent status "running the tests"`
     pointer move X Y | pointer click X Y [left|right|middle|back|forward]
         move, click, press/release, or scroll (also: pointer button, pointer scroll)
         e.g. `scoot msg pointer click 800 500`

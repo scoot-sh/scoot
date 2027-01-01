@@ -1,3 +1,16 @@
+agent
+agent.margin
+agent.max-width
+agent.on-click
+agent.on-click.**
+agent.on-middle-click
+agent.on-middle-click.**
+agent.on-right-click
+agent.on-right-click.**
+agent.on-scroll-down
+agent.on-scroll-down.**
+agent.on-scroll-up
+agent.on-scroll-up.**
 bar
 bar.chrome
 bar.chrome.**

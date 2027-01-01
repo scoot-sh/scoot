@@ -22,12 +22,14 @@ pub enum Module {
     Power
     /// The look that is worn.
     Looks
+    /// What an agent does here, while one is at work.
+    Agent
     /// One the config defines, by its place among those. Always the last here.
     Custom(u64)
 }
 
 /// All but the config's own, as the help and the refused flags list them.
-pub const LISTED: [Module; 14] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks]
+pub const LISTED: [Module; 15] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks, .Agent]
 
 /// What the config calls it. The config's own are named there.
 pub fn Module.name(m: Module) -> str { if m is .Custom(_) { "" } else { std.Name.name(m) } }
@@ -51,7 +53,7 @@ priv fn marked(m: Module) -> str {
         .Tray => "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back"
         .Power => "lock logout suspend reboot poweroff popup"
         .Looks => "apply# page# popup"
-        .Clock | .Battery | .Custom(_) => ""
+        .Clock | .Battery | .Agent | .Custom(_) => ""
     }
 }
 
@@ -70,7 +72,7 @@ pub fn Module.takes(m: Module, action: str) -> Option<bool> {
 }
 
 /// How many there can be.
-pub const COUNT: u64 = 14 + scootbar.custom.MAX
+pub const COUNT: u64 = 15 + scootbar.custom.MAX
 
 /// Its row in a table of all, which only the tables here and in `modules` use.
 pub fn Module.row(m: Module) -> u64 { std.EnumTag.tag(m) + (if m is .Custom(i) { i } else { 0 }) }
@@ -78,9 +80,9 @@ pub fn Module.row(m: Module) -> u64 { std.EnumTag.tag(m) + (if m is .Custom(i) {
 /// Something for each module. A type cannot take its size from `COUNT`; a test
 /// holds the two together.
 @derive(Copy, Eq)
-pub struct Each<T> { priv of: [T; 46] }
+pub struct Each<T> { priv of: [T; 47] }
 
-pub fn Each.all<T: std.Copy>(x: T) -> Each<T> { Each { of: [x; 46] } }
+pub fn Each.all<T: std.Copy>(x: T) -> Each<T> { Each { of: [x; 47] } }
 
 pub fn Each.at<T: std.Copy>(e: Each<T>, m: Module) -> T { e.of[m.row()] }
 

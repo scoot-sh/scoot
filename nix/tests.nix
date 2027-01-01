@@ -9653,6 +9653,7 @@ let
     (
       assert
         hmDeskBar.config.programs.scootbar.settings.right == [
+          "agent"
           "network"
           "volume"
           "battery"

@@ -20,7 +20,7 @@ first lines. This page is a map of them and what no single file says.
 | Clients' GPUs | `dmabuf`, `dma`, `sync`, `timeline`, `importer`, `fences`, `loans`, `steer`, `trial` |
 | The session | `guard`, `lock`, `locker`, `berth`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
 | Settings | `settings*`, `options`, `reload`, `worn`, `change`, `dress`, `wallpaper`, `paper`, `handover` |
-| The control socket | `desk`, `obey`, `translate`, `report`, `switcher`, `shortcut`, `toast`; `record/` |
+| The control socket | `desk`, `obey`, `translate`, `report`, `switcher`, `shortcut`, `toast`, `agent`; `record/` |
 | X programs | `xlife`, `xserver`, `xwindow`, `xpick`, `xscale`; the window manager is `../scoot-xwm` |
 
 ## Which way a screen is fed

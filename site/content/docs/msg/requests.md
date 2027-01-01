@@ -33,6 +33,9 @@ work as `scoot msg <request>`.
 | `shortcut-bind APP_ID SHORTCUT_ID COMBO\|reset` | Bind a registered shortcut to a chord (`reset`, `null` on the wire, clears it). A chord a compositor bind holds, or a losing collision with another registration, leaves the shortcut listed as conflicted, never firing. Unknown ids and bad chords are refused. Answers `shortcuts`. |
 | `screenshot [--output ID] [--out FILE] [--no-cursor]` | Capture an output as PNG, to stdout without `--out`; see [Screenshots](./screenshots.md) and [The pointer in a screenshot](./screenshots.md#the-pointer-in-a-screenshot). |
 | `toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]` | Ask for a brief, history-free confirmation on a corner (see [`[toast]`](../scoot/configure.md#toasts)). `SOURCE` names the event (`screenshot`, `clipboard`, `volume`, `brightness`, `microphone`, or a custom name); without a `MESSAGE` the known sources get their own line, and `--value`/`--max` add a level bar. The reply is the composed `toast` object when a toast surface took it, `ok` when the config turns that source off, or a `warning` when no subscriber is running (a script with an OSD fallback shows the OSD then). Never a notification: nothing enters the center or history, and no focus is taken. |
+| `agent status [TEXT...] [--idle-ms N]` | Say that an agent works the desktop and what it does: scoot rings the window it acts on, draws its pointer and shows the text in the bar (see [Show what an agent does](../agents/index.md#show-what-an-agent-does)). It lasts until `agent end`, or until nothing came over the socket for `--idle-ms` (1000 to 3600000, default 60000): then the marks go, and the next input or status brings them back. The text becomes one line of at most 160 characters. Answers [`agent`](#what-the-replies-carry). Wire: `{"type":"agent_status","text":"running the tests","idle_ms":60000}`, both optional. |
+| `agent end` | The agent is done: the marks go and scoot forgets it. Answers `agent`, also when there was none. Wire: `{"type":"agent_end"}`. |
+| `agent` | Whether an agent works the desktop, what it does and in which window. Answered locked or not. |
 | `pointer move X Y` | Move the pointer to logical coordinates. |
 | `pointer click X Y [left\|right\|middle\|back\|forward]` | Move, then press and release (default button `left`). |
 | `pointer button left\|right\|middle\|back\|forward press\|release` | Half a click, for drags. |
@@ -51,6 +54,8 @@ scoot msg look-apply linen
 scoot msg looks
 scoot msg screenshot --out /tmp/shot.png
 scoot msg toast clipboard "Screenshot copied"
+scoot msg agent status "running the tests"
+scoot msg agent end
 scoot msg type "hello"
 scoot msg keyboard
 scoot msg locked
@@ -183,6 +188,21 @@ $ scoot msg locked
   "locked": false
 }
 ```
+
+**`agent`**, who works the desktop, the answer to all three `agent`
+requests and the [event](./events.md) of that name:
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `live` while an agent is at work and marked, `idle` once it did nothing for its `idle_ms`, `off` with none. |
+| `status` | What it said it does, or `""`. |
+| `color` | The color it is marked in, `#rrggbb` or `#rrggbbaa` ([`agent_color`](../scoot/appearance.md)). |
+| `window` | The id of the window it acted on last; absent for none. |
+
+There is one agent to a session: a second `agent status` replaces what the
+first said. Input counts as the agent's while one is live or idle, whichever
+connection sends it, and input sent with no `agent status` before it marks
+nothing. A scoot too old for these requests answers with an `error`.
 
 **`binds`**, the live keymap as the compositor uses it:
 

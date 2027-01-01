@@ -3,7 +3,7 @@
 # built-in default's (resources/default-bar.toml), so the icons match.
 left = [ "workspaces", "window-title" ]
 center = []
-right = [ "network", "volume", "battery", "bluetooth", "notifications", "clock" ]
+right = [ "agent", "network", "volume", "battery", "bluetooth", "notifications", "clock" ]
 
 [bar]
 margin = "gap"

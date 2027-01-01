@@ -63,7 +63,8 @@ export interface Look {
   license?: string
   credits?: string[]
   preview?: string
-  palette: Partial<Record<PaletteRole, string>>
+  /** The roles, and `agent`: the color an agent at work is marked in, which is no role of a program's own. */
+  palette: Partial<Record<PaletteRole, string>> & { agent?: string }
   terminal?: { colors: string[] }
   fonts: {
     ui?: string
@@ -187,6 +188,7 @@ export const LEAVES: Leaf[] = [
   { path: "palette.selection", group: "palette", kind: { type: "color" }, fallback: "accent" },
   { path: "palette.selection-text", group: "palette", kind: { type: "color" }, fallback: "accent-fg" },
   { path: "palette.match", group: "palette", kind: { type: "color" }, fallback: "hover" },
+  { path: "palette.agent", group: "palette", kind: { type: "color" }, fallback: "#a99bff", help: "an agent's ring, pointer and bar chip while it works" },
 
   { path: "terminal.colors", group: "terminal", kind: { type: "colors16" }, help: "exactly 16; none = no foot fragment" },
 
@@ -278,6 +280,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "appearance.focus_ring_glow": { type: "float", min: 0, max: 1 },
     "appearance.focus_ring_active_color": COLOR_ALPHA,
     "appearance.focus_ring_inactive_color": COLOR_ALPHA,
+    "appearance.agent_color": COLOR_ALPHA,
     "appearance.background_color": COLOR,
     "appearance.corner_radius": { type: "int", min: 0, max: 64 },
     "appearance.cursor_size": { type: "int", min: 4, max: 256 },

@@ -40,6 +40,39 @@ the rules that keep automation honest:
 `wait-idle` is the pacing primitive: block until nothing has redrawn
 for `--quiet-ms` (default 200 ms) before screenshotting or typing.
 
+## Show what an agent does
+
+Someone who shares the desktop with an agent, or watches it, should see that
+it is there. Say so before the first input, and again whenever the work
+changes:
+
+```sh
+scoot msg agent status "running the tests"
+scoot msg pointer click 400 300
+scoot msg type "cargo test"
+scoot msg agent end
+```
+
+From the first line to the last, scoot marks the agent in one color, the
+look's (`palette.agent`) or your own
+[`agent_color`](../scoot/appearance.md):
+
+- **A ring and glow** on the window it acts on: the one under the pointer for
+  pointer input, the focused one for `type`, `key` and actions. A fullscreen
+  window has no ring.
+- **A pointer** where it last put the pointer. Yours is hidden while the two
+  are in the same place, and comes back as soon as you move the mouse.
+- **A chip in the bar** with the status text ([agent](../scootbar/modules.md#agent)).
+
+An agent that stops without `agent end` is not marked for long: after 60
+seconds without input or a new status the marks go, and its next input brings
+them back. Set the time with `--idle-ms N`. Nothing is marked on the lock
+screen.
+
+The marks only show; they allow and refuse nothing. Input without a status
+works as ever and is not marked. [Screenshots](../msg/screenshots.md) show
+them as they are on the screen; `--no-cursor` leaves the agent's pointer out.
+
 ## Launch apps without screenshots
 
 `scootlaunch --list --json`, `--query TEXT --json` and

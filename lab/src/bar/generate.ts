@@ -38,6 +38,8 @@ const WIDTH: Record<BarModule, number> = {
   workspaces: 92,
   minimap: 56,
   "window-title": 240,
+  // Shown only while an agent works.
+  agent: 0,
   network: 22,
   volume: 52,
   battery: 52,
@@ -159,6 +161,8 @@ function draw(r: Rand, mood: BarMood): { design: BarDesign; rules: string[] } {
   else workspaces = pick(r, radius >= 10 ? (["pill", "underline", "circle"] as const) : (["rect", "underline"] as const))
   if (workspaces === "underline") rules.push("underlined workspaces, never inside chips")
   if (chrome === "chips") rules.push(radius === 0 ? "chips on a square bar are square" : "chips round to the bar's radius")
+  // The chip of an agent at work stands at the inner end, where its coming and going moves nothing else.
+  right = ["agent", ...right]
   const titleDot = mood !== "flush" || r() < 0.5
   return { design: { version: 1, left, center, right, shape, chrome, margin, radius, padding, spacing, opacity, workspaces, titleDot }, rules }
 }

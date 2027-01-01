@@ -29,7 +29,8 @@ pub struct View {
     pub tabular: bool = false
     /// The hue of a dot drawn before the text.
     pub hue: u32 = 0xffffffff
-    /// What only `query` tells, so that a change of it is a change.
+    /// What only `query` tells, or an agent's color, so that a change of it is
+    /// a change.
     pub mark: u32 = 0
 }
 

@@ -32,6 +32,7 @@ priv fn unpaint(p: scoot_look.Paint) -> u32 { p.alpha.to_u32() << 24 | p.color.r
 pub fn World.wear(mut w: World, look: Look, over: Option<scootkit.ease.Fade>) {
     let shown = w.look
     let goal = if w.wash is .Some(h) { h.to } else { shown.chrome() }
+    if look.agent != shown.agent && !(w.agent.phase is .Off) { w.agent.news = true }
     w.look = look
     if look.chrome() == goal {
         w.look.put(shown.chrome())

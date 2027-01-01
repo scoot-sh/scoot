@@ -143,6 +143,9 @@ on-scroll-down = "next"
 max-width = 56        # the capsule's width, 16 to 512 logical pixels
 show-empty = true     # an empty workspace keeps the room, drawn empty (false hides it)
 
+[agent]               # scoot only: what an agent at work does
+max-width = 280       # the chip's most, 32 to 1024 logical pixels
+
 [window-title]
 show-app-id = false   # the app id after the title: "title - app"
 max-width = 480       # the most logical pixels wide the title's span may be
@@ -294,6 +297,7 @@ the reply; `kill`, `set`, `invoke` and `toast` print nothing on success.
 | `brightness` | `{"percent": 49, "device": "apple-panel-bl"}`; absent with no backlight |
 | `bluetooth` | `{"state": "connected", "adapters": 1, "powered": true, "connected": 1, "device": "Headset", "battery": 72}`; `state` is `off`, `on` or `connected`; absent with no adapter |
 | `minimap` | `{"workspace": 0, "focused": 1, "view_x": 0, "view_width": 1888, "columns": [{"x": 0, "width": 936, "windows": 1, "window": 4}, ...], "truncated": false}`, as scoot's `columns` event carries it; absent until the first snapshot |
+| `agent` | `{"status": "running the tests", "window": 4}`, `window` `null` for none; absent while no agent is live |
 | `tray`, `media`, `power`, `looks`, bell | see each module's section on [Modules](./modules.md) |
 
 ## The agent interface
