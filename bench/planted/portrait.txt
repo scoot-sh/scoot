@@ -1,0 +1,144 @@
+# Pictures of single windows: scoot draws them, scootui asks for them, the switcher shows them.
+# scoot's own are seen by portrait_tests, sitter_tests and capture_tests.
+
+<<<< scoot/portrait.blood  # a picture of a window is given out behind the lock
+    if w.guard.is_shut() { return false }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # the shadow that a program draws round its window is in its picture
+round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(
+====
+0.0, round(
+>>>>
+
+<<<< scoot/portrait.blood  # a window of any size has a picture of any size
+std.num.clamp(round(w.pixels(o, n.to_f64())), 1, most)
+====
+std.num.max(round(w.pixels(o, n.to_f64())), 1)
+>>>>
+
+<<<< scoot/portrait.blood  # what is new on a subsurface is not in the picture
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE { at = w.clients[c].surfaces[at].parent }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # the session of a window that closed never ends
+if w.clients[c].lenses[i].window == id && w.clients[c].lenses[i].live() { w.stop_lens(c, i) }
+====
+if w.clients[c].lenses[i].window == id && !w.clients[c].lenses[i].live() { w.stop_lens(c, i) }
+>>>>
+
+<<<< scoot/sitter.blood  # forty windows are drawn in one turn, and a key waits for them
+            if std.perf.now_ns() - from >= s.sitting_ns { s.sitter = c + 1; return }
+====
+>>>>
+
+<<<< scoot/sitter.blood  # the screen has a window's picture on it
+    s.painter.rise()
+====
+>>>>
+
+<<<< scootui/portrait.blood  # another window's picture on a card
+        if b == '-' { n = 0; digits = 0 }
+====
+        if b == '-' { digits = 0 }
+>>>>
+
+<<<< scootui/portrait.blood  # the switcher goes on looking at windows when it is closed
+    for l in sh.gallery.listed { sh.wire.call(l.handle, 0) }
+====
+>>>>
+
+<<<< scootui/portrait.blood  # a busy window has a picture taken of it sixty times a second
+        sh.gallery.all[i].at = now + PORTRAIT_NS
+    } else if
+====
+        sh.gallery.all[i].at = now
+    } else if
+>>>>
+
+<<<< scootui/portrait.blood  # nobody hears that a window has no picture, and the card waits
+            end_portrait(mut sh, i)
+            missed(mut sh, i)
+====
+            end_portrait(mut sh, i)
+>>>>
+
+<<<< scootui/portrait.blood  # red and blue are exchanged
+scootui.draw.layer.mean(rb, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb >> 32, n) << 16
+====
+scootui.draw.layer.mean(rb >> 32, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb, n) << 16
+>>>>
+
+<<<< scootui/draw/pieces.blood  # the bent ends of a picture's rows are not cut
+        let (a, b) = (std.num.max(left, bent), std.num.min(right, from.width - bent))
+====
+        let (a, b) = (left, right)
+>>>>
+
+<<<< scootlaunch/shots.blood  # the switcher is first drawn without pictures, and again with them
+    a.holds = .Some(std.sys.Clock.now() + HOLD_NS)
+====
+>>>>
+
+<<<< scootlaunch/switcher.blood  # the memory of pictures is kept when the switcher closes
+    a.forget_shots(true)
+====
+>>>>
+
+<<<< scootlaunch/shots.blood  # what is new on a window comes onto its neighbour's card
+a.fresh |= 1u32 << (i - a.range.from).to_u32()
+====
+a.fresh |= 2u32 << (i - a.range.from).to_u32()
+>>>>
+
+<<<< scoot/portrait.blood  # one window of thousands of parts holds everybody up for seconds
+        if n > 1 && pixels > most || n > MOST_PIECES { out.clear(); return false }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # what lies under something solid is drawn, and counts
+        if out[first].solid.covers(all) { break }
+====
+>>>>
+
+<<<< scoot/sitter.blood  # who asks for too much is asked about for ever, and never told
+    if !s.painter.sit(s.world, window, size) { s.world.fail_film(c, f, scoot.world.UNKNOWN); return }
+====
+    if !s.painter.sit(s.world, window, size) { return }
+>>>>
+
+<<<< scoot/surface.blood  # a part that was moved stays where it was in the picture
+            w.moved = true
+            w.redrawn(c, s)
+====
+            w.moved = true
+>>>>
+
+<<<< scoot/surface.blood  # a part that is gone stays in the picture
+    w.redrawn(c, parent)
+====
+>>>>
+
+<<<< scoot/portrait.blood  # parts shrunk from vast buffers cost nothing, and hold everybody up
+    std.num.max(x.seen.area(), x.from.width() * rows)
+====
+    x.seen.area()
+>>>>
+
+<<<< scoot/portrait.blood  # a window whose edge moved by a pixel keeps its old picture
+surfaces[x.surface].news, x: x.geometry.x0, y:
+====
+surfaces[x.surface].news ^ x.geometry.x0.cast_unsigned(), y:
+>>>>
+
+<<<< scoot/server.blood  # the picture of a window bears the time of the frame before it
+    s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
+    // Before the frame: should the GPU fail here, all of that is drawn without it.
+    s.portray()
+====
+    // Before the frame: should the GPU fail here, all of that is drawn without it.
+    s.portray()
+    s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
+>>>>

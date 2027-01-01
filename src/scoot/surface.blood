@@ -223,7 +223,7 @@ priv fn World.take_on(mut w: World, c: u32, s: u32, change: Change) -> bool {
     }
     if change.crop is .Some(k) { w.clients[c].surfaces[s].crop = k }
     if change.size is .Some(e) { w.clients[c].surfaces[s].size = e }
-    if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true }
+    if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true; w.redrawn(c, s) }
     reached
 }
 
@@ -250,7 +250,7 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     }
     let now = w.clients[c].surfaces[s].buffer
     if before != w.size(c, s) || (old == NONE) != (now == NONE) || reached { w.moved = true }
-    if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true }
+    if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true; w.redrawn(c, s) }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) { w.clients[c].surfaces[s].version = w.commits }
     w.clients[c].surfaces[s].damage.append(change.damage)
     w.clients[c].surfaces[s].fine.append(change.fine)
@@ -291,6 +291,7 @@ priv fn apply_children(mut w: World, c: u32, s: u32) {
         w.clients[c].surfaces[s].next_children = next
         w.clients[c].surfaces[s].below = w.clients[c].surfaces[s].next_below
         w.moved = true
+        w.redrawn(c, s)
     }
     for i in 0..w.clients[c].surfaces[s].children.len() {
         let child = w.clients[c].surfaces[s].children[i]
@@ -299,6 +300,7 @@ priv fn apply_children(mut w: World, c: u32, s: u32) {
             w.clients[c].surfaces[child].x = x
             w.clients[c].surfaces[child].y = y
             w.moved = true
+            w.redrawn(c, s)
         }
         if !w.is_synced(c, child) { continue }
         // One that has nothing new itself may have parts that do.
@@ -321,6 +323,7 @@ pub fn World.release_content(mut w: World, c: u32, s: u32) {
     w.clients[c].surfaces[s].release = .None
     w.part_with(c, old, point)
     w.moved = true
+    w.redrawn(c, s)
 }
 
 priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.retire(c, id) } }
@@ -370,6 +373,7 @@ priv fn take_out(mut from: Vec<u32>, mut below: u64, s: u32) {
 priv fn leave_parent(mut w: World, c: u32, s: u32) {
     let parent = w.clients[c].surfaces[s].parent
     if parent == NONE { return }
+    w.redrawn(c, parent)
     let below = w.clients[c].surfaces[parent].below
     take_out(mut w.clients[c].surfaces[parent].children, mut below, s)
     w.clients[c].surfaces[parent].below = below

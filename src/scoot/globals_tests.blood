@@ -3,7 +3,7 @@ namespace scoot.world
 
 test "every protocol that is there is offered, or said here not to be" {
     // The display is always there; the others neither version of scoot has.
-    let offered: Vec<str> = ["wl_display", "wl_shell", "wl_fixes", "ext_foreign_toplevel_image_capture_source_manager_v1"].to_vec()
+    let offered: Vec<str> = ["wl_display", "wl_shell", "wl_fixes"].to_vec()
     for i in 1u32..GLOBALS + 1 { offered.push(global(i).0.clone()) }
     for i in FOR_X..FOR_X + 2 { offered.push(global(i).0.clone()) }
     let silent: Vec<str> = []
@@ -62,6 +62,7 @@ test "each protocol is offered up to the version that is spoken, and no other" {
         "zwp_virtual_keyboard_manager_v1 1",
         "zwp_linux_dmabuf_v1 6",
         "wp_linux_drm_syncobj_manager_v1 1",
+        "ext_foreign_toplevel_image_capture_source_manager_v1 1",
         "xwayland_shell_v1 1",
         "zwp_xwayland_keyboard_grab_manager_v1 1",
     ]

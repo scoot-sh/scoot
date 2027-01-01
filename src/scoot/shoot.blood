@@ -16,7 +16,7 @@ pub struct Card {
 
 /// Gives every session that is owed something what it is owed.
 pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
-    if !w.any_due() { return }
+    if !w.is_due(false) { return }
     for o in 0..w.outputs.len() {
         // With the pointer last, so that it is drawn once and taken off again.
         p.shoot_some(mut w, mut shapes, o, false)
@@ -59,7 +59,7 @@ priv fn Painter.shoot_some(mut p: Painter, mut w: scoot.world.World, mut shapes:
 
 /// Copies `parts` of the frame into a client's buffer. False when that is not,
 /// or no longer, as large as its owner said.
-priv fn Painter.write_out(mut p: Painter, size: scoot.world.Extent, parts: scoot.world.Damage, fd: i32, reach: i64, b: scoot.world.Buffer, solid: bool) -> bool needs { scoot.sys.Sys } {
+fn Painter.write_out(mut p: Painter, size: scoot.world.Extent, parts: scoot.world.Damage, fd: i32, reach: i64, b: scoot.world.Buffer, solid: bool) -> bool needs { scoot.sys.Sys } {
     let map = p.map_to_write(fd, reach)
     let last: u64 = 0
     for k in 0..parts.n {

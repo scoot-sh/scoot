@@ -41,9 +41,12 @@ window, nothing changes. A window without an app id counts as an app of its
 own.
 
 A quick tap shows nothing: the strip of cards appears only once you have
-held the modifier for 130 ms. Each card shows the app's icon in its color,
-the window title, the workspace number and where the window's column sits
-in that workspace's strip. The selected card is ringed in the color the
+held the modifier for 130 ms. Each card shows a small picture of the window
+with the app's icon in its corner, the window title, the workspace number and
+where the window's column sits in that workspace's strip. The pictures are
+taken when the switcher opens, and again at most twice a second while it is
+open and something in the window changes. A window without a picture shows its
+icon alone. The selected card is ringed in the color the
 window's focus ring takes.
 
 While the switcher is open:

@@ -18,7 +18,7 @@ first lines. This page is a map of them and what no single file says.
 | The picture | `motion`, `travel`, `scene`, `plan`, `paint` (CPU), `glass` (GPU), `corner`, `shade`, `trim`, `art`, `wash`, `veil`, `flat` |
 | Where it goes | `screen`, `nested*`, `host`, `offer`; `stage`, `tty`, `head`, `lane`, `feed`, `route`, `planes`, `monitor`, `swap`, `pace`, `connectors`, `drm*`, `seatd`, `devices` |
 | Clients' GPUs | `dmabuf`, `dma`, `sync`, `timeline`, `importer`, `fences`, `loans`, `steer`, `trial` |
-| The session | `guard`, `lock`, `locker`, `berth`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
+| The session | `guard`, `lock`, `locker`, `berth`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `portrait` and `sitter` (pictures of one window), `shoot`, `present`, `gamma`, `token*`, `outputs` |
 | Settings | `settings*`, `options`, `reload`, `worn`, `change`, `dress`, `wallpaper`, `paper`, `handover` |
 | The control socket | `desk`, `obey`, `translate`, `report`, `switcher`, `shortcut`, `toast`, `agent`, `lend` (input for one window); `record/` |
 | X programs | `xlife`, `xserver`, `xwindow`, `xpick`, `xscale`; the window manager is `../scoot-xwm` |
@@ -54,6 +54,9 @@ The log says which way is in use, and at the end how many frames went each way:
   programs go when it is cut off.
 - **A picture not drawn yet waits**, all of its planes, with or without explicit sync, and only its own client waits. Without
   a GPU the CPU maps a dma-buf; YUV then shows as background. Captures into dma-bufs are refused.
+- **A picture of one window** is drawn when somebody waits for it and the window has something new, on a canvas of its own
+  (`easel_window`), in at most 4 ms of a turn but always at least one; the rest wait for the next turn. So a client with many
+  sessions delays nobody else's frames.
 - **A keymap from a client** is copied, never mapped: at most 512 KB, 64 included parts, a plain file on a local disk or in
   memory. At most 64 remote devices a client.
 - An X server may have 4,096 timelines, and 512 commits that wait for a GPU (fewer where few files may be open); any other

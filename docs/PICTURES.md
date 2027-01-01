@@ -56,6 +56,8 @@ more than its corners was listed:
 | switcher | 62 | 0 | |
 | gallery, at 1 and 1.5 | 108 | 0 | |
 
+Since January 2027 the switcher's cards are larger and have pictures of the windows, so all 62 differ on purpose.
+
 ## Notifier, seven sets of scale and look
 
 | Scene | Pictures | Differ | Because |

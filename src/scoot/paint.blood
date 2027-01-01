@@ -42,6 +42,12 @@ pub struct Painter {
     priv marks: Vec<scoot.world.Piece> = []
     pub card: Card = Card {}
     priv under: Vec<u8> = []
+    // For one window by itself: its pieces, its picture, what the GPU drew of it, and the
+    // frame that waits.
+    pub sitter: Vec<scoot.world.Piece> = []
+    easel: Vec<u8> = []
+    lifted: Vec<u8> = []
+    priv aside: Aside = Aside {}
     pub pixels: u64 = 0
     pub spent_ns: u64 = 0
 }

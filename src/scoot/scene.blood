@@ -67,6 +67,8 @@ struct Wear {
     round: scoot.corner.Round = scoot.corner.Round {}
     /// Nothing is seen beyond.
     limit: Option<Rect> = .None
+    /// What it is drawn on, when that is no screen.
+    sheet: Option<Rect> = .None
 }
 
 /// As pixman counts it: 16 bits, of which it takes the upper 8.
@@ -151,7 +153,7 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
     let size = w.size(c, s)
     let (x0, y0) = (round(x), round(y))
     let whole = Rect { x0, y0, x1: round(x + w.pixels(o, size.w.to_f64())), y1: round(y + w.pixels(o, size.h.to_f64())) }
-    let seen = whole.both(w.screen(o))
+    let seen = whole.both(wear.sheet ?? w.screen(o))
     if wear.limit is .Some(l) { seen = seen.both(l) }
     if seen.is_empty() { return .None }
     let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]

@@ -3,9 +3,10 @@
 // scootlaunch --switcher (src/scootlaunch/switcher.blood), with
 // the geometry of switcher/model.rs (tokens/switcher.ts is the twin).
 // Centered on the output; the launcher's panel chrome (fill, 2 px `focus`
-// border, radius, shadow); one 136x136 card per window, most recent first,
-// the previous window selected. A card: the 56 px icon tile in the app's
-// color (letter from the app's name), the title at the launcher's font size
+// border, radius, shadow); one 180x174 card per window, most recent first,
+// the previous window selected. A card: the window itself, small (its
+// mocked app at the size it has on its workspace), with the icon tile in the
+// app's color on a corner (letter from the app's name), the title at the launcher's font size
 // cut with an ellipsis, and the position strip (workspace number in `dim`,
 // one bar per column, the window's own in its app color). The selected card:
 // the panel lifted 20/255 toward the ink, the app wash (cardWash), and a
@@ -13,6 +14,8 @@
 import { computed } from "vue"
 import { OUTPUTS, state } from "../state"
 import { mix, rgba } from "../tokens/color"
+import { appVars, clientOf } from "./client"
+import { columnWidths, placeWindows, subjectSide, useStrip, type PlacedWindow } from "./strip"
 import { appColor, tintedRing } from "../tokens/app-color"
 import { ROW_RADIUS, WASH_REACH_PCT } from "../tokens/surface"
 import {
@@ -23,13 +26,18 @@ import {
   CARD_W,
   GAP,
   ICON,
-  ICON_TOP,
+  ICON_INSET,
   PAD,
   RING,
+  SHOT_H,
+  SHOT_LINE,
+  SHOT_RADIUS,
+  SHOT_W,
   TITLE_INSET,
   bars,
   cardWash,
   fit,
+  fitted,
   lifted,
   panelSize,
   switcherCards,
@@ -45,6 +53,31 @@ const cards = computed(() => switcherCards(state.workspaces, state.activeWorkspa
 const selected = computed(() => Math.min(state.switcherSelected, Math.max(0, cards.value.length - 1)))
 const range = computed(() => windowRange(cards.value.length, selected.value, fit(OUTPUTS[state.output].w)))
 const shown = computed(() => cards.value.slice(range.value[0], range.value[1]).map((c, i) => ({ ...c, index: range.value[0] + i })))
+
+/** Every window where its workspace has it: what its picture is of. */
+const { area } = useStrip(t)
+const placed = computed(() => {
+  const all = new Map<string, PlacedWindow>()
+  for (const ws of state.workspaces) {
+    for (const w of placeWindows(ws, area.value, columnWidths(ws, area.value, t.value), t.value.desktop.layout.gap, subjectSide(t.value))) all.set(w.key, w)
+  }
+  return all
+})
+
+function shotOf(id: string) {
+  const w = placed.value.get(id)
+  if (!w) return null
+  const size = fitted(w.rect.w, w.rect.h)
+  return {
+    model: w.model,
+    focused: w.focused,
+    w: w.rect.w,
+    h: w.rect.h,
+    frame: { width: `${size.w}px`, height: `${size.h}px`, borderRadius: `${SHOT_RADIUS}px` },
+    page: { width: `${w.rect.w}px`, height: `${w.rect.h}px`, transform: `scale(${size.w / w.rect.w}, ${size.h / w.rect.h})`, ...appVars(t.value, null) },
+    line: { borderRadius: `${SHOT_RADIUS}px`, boxShadow: `inset 0 0 0 1px ${rgba(t.value.launch.colors.foreground, SHOT_LINE / 255)}` },
+  }
+}
 
 const panel = computed(() => {
   const l = t.value.launch
@@ -99,7 +132,8 @@ function tileStyle(app: string) {
   return {
     width: `${ICON}px`,
     height: `${ICON}px`,
-    marginTop: `${ICON_TOP}px`,
+    left: `${ICON_INSET}px`,
+    bottom: `${ICON_INSET}px`,
     borderRadius: `${Math.floor(ICON / 5)}px`,
     fontSize: `${Math.round(ICON * 0.72)}px`,
     background: c ? c.fill : l.colors.accent,
@@ -134,7 +168,15 @@ const letter = (app: string) => (app.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpper
 <template>
   <div class="switcher" data-surface="switcher" :style="panel">
     <div v-for="card in shown" :key="card.id" class="card" :style="cardStyle(card)">
-      <span class="tile" :style="tileStyle(card.app)">{{ letter(card.app) }}</span>
+      <div class="shot" :style="{ width: `${SHOT_W}px`, height: `${SHOT_H}px`, marginTop: `${TITLE_INSET}px` }">
+        <div v-for="shot in [shotOf(card.id)]" :key="card.id" class="picture" :style="shot?.frame">
+          <div v-if="shot" class="page" :style="shot.page" inert aria-hidden="true">
+            <component :is="clientOf(shot.model.kind)" :kind="shot.model.kind" :focused="shot.focused" :w="shot.w" :h="shot.h" :title="shot.model.title" />
+          </div>
+          <div v-if="shot" class="line" :style="shot.line" />
+          <span class="tile" :style="tileStyle(card.app)">{{ letter(card.app) }}</span>
+        </div>
+      </div>
       <span class="title" :style="{ padding: `0 ${TITLE_INSET}px` }">{{ card.title }}</span>
       <span class="where">
         <span class="ws" :style="{ color: t.launch.colors.dim }">{{ card.workspace + 1 }}</span>
@@ -162,7 +204,28 @@ const letter = (app: string) => (app.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpper
   flex-direction: column;
   align-items: center;
 }
+.shot {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.picture {
+  position: relative;
+  overflow: hidden;
+}
+.page {
+  isolation: isolate;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.line {
+  position: absolute;
+  inset: 0;
+}
 .tile {
+  position: absolute;
   display: grid;
   place-items: center;
   flex: none;

@@ -1,0 +1,76 @@
+/// A window drawn by itself, off every screen. While it is, its picture stands where the
+/// frame of an output does, so that all ways to draw serve it too.
+namespace scoot.paint
+
+/// The frame that was put aside meanwhile.
+priv struct Aside { width: i64 = 0, height: i64 = 0, deep: bool = false }
+
+/// Makes room for the picture of window `i`, and lists its pieces in `sitter`. `rise` ends it.
+/// False, and nothing begun, when the window is too much to draw.
+pub fn Painter.sit(mut p: Painter, w: scoot.world.World, i: u64, size: scoot.world.Extent) -> bool {
+    if !w.portrait(i, size, mut p.sitter) { return false }
+    let bytes = (size.w * size.h * 4).to_u64()
+    let all = scoot.world.Rect.sized(0, 0, size.w, size.h)
+    // What the lowest piece covers whole need not be wiped.
+    if p.easel.len() < bytes { p.easel = Vec.zeroed_u8(bytes) } else if p.sitter.is_empty() || !p.sitter[0].solid.covers(all) { std.slice.fill(mut p.easel.slice_mut(0, bytes), 0) }
+    p.aside = Aside { width: p.width, height: p.height, deep: p.deep }
+    std.mem.swap(mut p.frame, mut p.easel)
+    p.width = size.w
+    p.height = size.h
+    p.deep = true
+    p.ready = .None
+    true
+}
+
+/// Draws one of its pieces. False when its pixels cannot be read.
+pub fn Painter.sketch(mut p: Painter, piece: scoot.world.Piece) -> bool needs { scoot.sys.Sys } {
+    let told = piece.image != 0 && scoot.sys.start_reading(piece.fd)
+    let whole = p.show(piece, piece.seen)
+    if told { scoot.sys.stop_reading(piece.fd) }
+    whole
+}
+
+/// The frame stands in its place again.
+pub fn Painter.rise(mut p: Painter) {
+    std.mem.swap(mut p.frame, mut p.easel)
+    p.width = p.aside.width
+    p.height = p.aside.height
+    p.deep = p.aside.deep
+    // What is ready was of the window's picture.
+    p.ready = .None
+}
+
+/// Nobody asks for windows any more: their memory goes.
+pub fn Painter.put_easel_away(mut p: Painter) { if p.easel.len() > 0 { p.easel = []; p.lifted = [] } }
+
+/// Lays `part` of what the GPU drew, which is in `lifted`, over the picture.
+fn Painter.lay_lifted(mut p: Painter, part: scoot.world.Rect) {
+    if part.is_empty() { return }
+    for y in part.y0..part.y1 {
+        let (from, to) = (((y * p.width + part.x0) * 4).to_u64(), ((y * p.width + part.x1) * 4).to_u64())
+        mix(p.lifted.view_range(from, to), mut p.frame.slice_mut(from, to))
+    }
+}
+
+namespace scoot.glass
+
+/// Whether the GPU has the image of a piece.
+pub fn Gpu.has(g: Gpu, piece: scoot.world.Piece) -> bool { g.images.any({ x => x.key == piece.image }) }
+
+/// Draws a piece that only the GPU can read into the picture `p` is at; `first` when nothing
+/// is there yet. What went wrong, or nothing.
+pub fn Gpu.lift(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World, piece: scoot.world.Piece, first: bool) -> str needs { scoot_gl.Driver } {
+    let why = g.fit(w)
+    if !why.is_empty() { return why }
+    g.look_again(piece)
+    let .Some(k) = g.images.find_index({ x => x.key == piece.image }) else { return "" }
+    let at = area(piece.seen)
+    if piece.alpha { g.glass.fill(at, 0) }
+    g.show(p, g.images[k].texture, piece, piece.seen)
+    if first || !piece.alpha { g.glass.take(at, p.width, mut p.frame) } else {
+        if p.lifted.len() < p.frame.len() { p.lifted = Vec.zeroed_u8(p.frame.len()) }
+        g.glass.take(at, p.width, mut p.lifted)
+        p.lay_lifted(piece.seen)
+    }
+    g.glass.fault()
+}

@@ -158,8 +158,10 @@ if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
 >>>>
 
 <<<< scoot/capture.blood
-            if held != NONE { w.fail_film(c, held, STOPPED) }
+    if held != NONE { w.fail_film(c, held, STOPPED) }
+    w.place_pointer(c, i, .None)
 ====
+    w.place_pointer(c, i, .None)
 >>>>
 
 <<<< scoot/capture.blood

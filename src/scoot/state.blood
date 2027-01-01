@@ -89,6 +89,9 @@ pub struct Surface {
     pub input: Region = Region {}
     /// Another number whenever its pixels may be others.
     pub version: u64 = 0
+    /// Another number whenever the surface or a part of it may look another way, for one that is
+    /// nobody's part; see `World.redrawn`.
+    pub news: u64 = 0
     /// Changed since it was last drawn.
     pub damage: Damage = Damage {}
     pub fine: Damage = Damage {}
@@ -335,6 +338,7 @@ pub struct World {
     pub lenses: u32 = 0
     /// Counts what may have changed how the pointer looks.
     pub strokes: u64 = 0
+    redraws: u64 = 0
     /// What was copied last, and what was selected last.
     pub picks: [Pick; 2] = [Pick {}; 2]
     pub tokens: scoot.tokens.Tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.from_bytes([0; 16]))

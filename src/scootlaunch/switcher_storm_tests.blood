@@ -28,7 +28,7 @@ priv struct Rig {
 
 priv fn rig(name: str, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost } {
     c.start()
-    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, portraits: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
     let look = if name == "" { scootlaunch.look.Look {} } else { scootlaunch.look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.launch(scoot_look.Inputs {}))).look }
     let app = App.new(look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, false, scootkit.reach.patient(500))
     let r = Rig { app, look: name.clone(), sh, c, ends }
@@ -48,6 +48,8 @@ priv fn Rig.close(mut r: Rig) needs { std.os.Libc, scootkit.sys.Sys, secret.line
 priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
     r.sh.read()?
     while r.sh.next()? is .Some(news) { r.app.see(news, mut r.sh, "/nowhere") }
+    // As if the time until it may ask again had gone by.
+    r.sh.portray_due(std.sys.Clock.now() + scootui.shell.PORTRAIT_NS)
     r.app.show(mut r.sh)?
     r.sh.flush()?
     r.c.obey()
@@ -55,10 +57,12 @@ priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys
 
 priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
     let still: u64 = 0
-    for _ in 0..100 {
+    for i in 0..100 {
+        // One that has no picture is waited for only so long.
+        if i == 10 { r.app.holds = .None }
         r.c.serve()
         r.turn()?
-        still = if r.c.is_quiet() && r.app.stale == .Nothing { still + 1 } else { 0 }
+        still = if r.c.is_quiet() && r.app.stale == .Nothing && r.app.fresh == 0 && r.app.holds is .None { still + 1 } else { 0 }
         if still > 2 { return true }
     }
     false
@@ -76,8 +80,19 @@ priv fn windows(mut t: std.Tape) -> Vec<ipc.SwitcherWindow> {
     all
 }
 
+/// Some windows have something new on them, or for the first time, or close. Not all of those
+/// on the cards have a picture, and not all that have one are on a card.
+priv fn sit(mut c: scootui.pretend.Compositor, mut t: std.Tape) {
+    for _ in 0..1 + t.pick(8) {
+        let window = 1 + t.pick(22)
+        if t.pick(5) == 0 { c.leave_seat(window); continue }
+        let (w, h) = [(300i64, 200i64), (90, 400), (1000, 30), (40, 30), (1, 1), (161, 101)][t.pick(6)]
+        c.seat_one(window, w, h, [0xff306090u32, 0x80203040, 0, 0xffffffff][t.pick(4)])
+    }
+}
+
 priv fn Rig.happen(mut r: Rig, mut told: Told, mut t: std.Tape) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
-    match t.pick(16) {
+    match t.pick(19) {
         0 | 1 | 2 => {
             if r.c.outputs.len() == 0 { return "nothing" }
             // A round ends before the next begins.
@@ -115,6 +130,7 @@ priv fn Rig.happen(mut r: Rig, mut told: Told, mut t: std.Tape) -> str needs { s
         }
         11 => { if r.c.faces.len() > 0 { r.c.point(if t.pick(4) == 0 { 0 } else { r.c.faces[0].id }, t.pick(700).to_i64(), t.pick(180).to_i64()) }; "point" }
         12 => { r.c.button(0x110, true); r.c.button(0x110, false); "press" }
+        16 | 17 | 18 => { sit(mut r.c, mut t); "something new on windows" }
         13 | 14 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
         _ => { if r.c.outputs.len() > 1 || r.c.outputs.len() == 1 && t.pick(3) == 0 {
             let i = t.pick(r.c.outputs.len())
@@ -148,6 +164,7 @@ priv fn Rig.compare(mut r: Rig, told: Told) -> str needs { std.sys.Host, std.os.
         }
     }
     f.close()
+    if why == "" && !(told.open && told.visible) && !r.c.is_alone() { why = "it is closed and still looks at windows" }
     why
 }
 
@@ -158,9 +175,12 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
 priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost } {
     let t = std.tape.fresh(seed)
     let ends = scootkit.sys.pair()?
-    let r = rig(["afterglow", "linen", ""][seed % 3], scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+    let c = scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)])
+    c.portrays = t.pick(4) != 0
+    let r = rig(["afterglow", "linen", ""][seed % 3], move c, ends)?
     r.c.hoards = seed >= scootui.pretend.HOARDER
     let told = Told {}
+    if r.c.portrays { sit(mut r.c, mut t) }
     tale.push("look ${r.look}, scale ${r.c.scale}")
     for step in 0..steps {
         let what = r.happen(mut told, mut t)?
@@ -206,9 +226,13 @@ test "a switcher looks as it always did" {
         std.r#test.with_temp_dir("look") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
                 let marks = ""
-                for (look, scale) in [("", 120i64), ("afterglow", 180), ("linen", 240)] {
+                for (look, scale, portrays) in [("", 120i64, false), ("afterglow", 180, false), ("linen", 240, false), ("", 120, true), ("afterglow", 180, true), ("linen", 240, true)] {
                     let ends = scootkit.sys.pair()?
-                    let r = rig(look, scootui.pretend.Compositor.new(ends.1, scale), ends)?
+                    let c = scootui.pretend.Compositor.new(ends.1, scale)
+                    c.portrays = portrays
+                    // The last has none, and shows its icon large.
+                    for (w, width, height, color) in [(1u64, 960i64, 1000i64, 0xff306090u32), (2, 1800, 1000, 0x80203040), (3, 90, 40, 0xff101010)] { c.seat_one(w, width, height, color) }
+                    let r = rig(look, move c, ends)?
                     let told = Told { cycle: 1, open: true, visible: true, output: "one" }
                     for i in 0..4u64 { told.windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: APPS[i].clone(), title: TITLES[i].clone(), output: 0, workspace: i, column: if i == 2 { .None } else { .Some(i) }, columns: 4, floating: i == 2 }) }
                     for i in 0..4u64 {
@@ -217,9 +241,10 @@ test "a switcher looks as it always did" {
                         assert r.rest()? && r.c.wrong == ""
                         marks.push(" ${r.c.faces[0].mark()}")
                     }
+                    assert r.c.given() == (if portrays { 3 } else { 0 })
                     r.close()
                 }
-                assert marks == " 18412632840964973420 860451123930621715 7617708844239533619 2222028522958281336 15383743925552723313 3337182729886123409 6384545383490229323 18287430415439427746 4924383480915700694 7193725132354955339 9779116179692350582 13269875960811197629"
+                assert marks == " 3945033788122385707 9224234643848414794 10783559614995141047 9679938801828369574 1484606294577033805 11385084054057716388 2262878483319460816 18428793888528215493 15888060155673430121 6927889426551410010 16294868577489061621 4205536163572383214 12604222671298966696 14633028826634243934 5829232406964152916 3820891450769192573 5862996582785206158 12109023418258042122 17310779616015770253 12742609036621602434 2025079354854458711 18159542572062930660 5491325306023626424 13443024473919302439"
             }
         }?
     }
@@ -239,6 +264,61 @@ test "the pointer is in the pixel it points into, however far right" {
             r.turn()?
             assert r.app.x == x && r.app.y == y
         }
+        r.close()
+    }
+}
+
+/// A switcher with two windows of which one has a picture, and what was said to open it.
+priv fn two(portrays: bool) -> (Rig, Told) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    c.portrays = portrays
+    c.seat_one(1, 960, 1000, 0xff306090)
+    let r = rig("", move c, ends)?
+    let told = Told { cycle: 1, open: true, visible: true, output: "one" }
+    for i in 0..2u64 { told.windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: "foot", title: "", output: 0, workspace: 0, column: .None, columns: 1, floating: false }) }
+    (r, told)
+}
+
+test "the first picture of a switcher waits for those of its windows, but not for long" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        for portrays in [false, true] {
+            let (r, told) = two(portrays)?
+            let from = std.sys.Clock.now()
+            r.app.hear(told.says(true), mut r.sh)
+            for _ in 0..12 { r.c.serve(); r.turn()? }
+            // Window 2 is never heard of.
+            let shown = r.c.faces.len() > 0 && r.c.faces[0].pictures > 0
+            if portrays {
+                assert r.app.holds is .Some(at) && at > from && at <= std.sys.Clock.now() + HOLD_NS
+                assert !shown && r.app.shot_of(1) is .Some(_) && r.app.shot_of(2) is .None
+                r.app.holds = .Some(std.sys.Clock.now())
+                for _ in 0..6 { r.c.serve(); r.turn()? }
+                assert r.app.holds is .None && r.c.faces[0].pictures > 0
+            } else { assert shown && r.app.holds is .None }
+            assert r.c.wrong == ""
+            r.close()
+        }
+    }
+}
+
+test "what is new on a window is new on its card, and on no other" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        let (r, told) = two(true)?
+        r.app.hear(told.says(true), mut r.sh)
+        assert r.rest()?
+        let was = r.c.faces[0].picture.clone()
+        let width = r.c.faces[0].width
+        r.c.seat_one(1, 960, 1000, 0xffa03010)
+        assert r.rest()? && r.c.faces[0].picture.len() == was.len()
+        let (left, right) = (0u64, 0u64)
+        for i in 0..was.len() { if r.c.faces[0].picture[i] != was[i] { if (i / 4).to_i64() % width < width / 2 { left += 1 } else { right += 1 } } }
+        assert left > 5000 && right == 0
+        // Closed, it keeps none of them.
+        told.open = false
+        told.visible = false
+        r.app.hear(told.says(false), mut r.sh)
+        assert r.rest()? && r.c.is_alone() && r.app.shots.is_empty() && r.c.wrong == ""
         r.close()
     }
 }

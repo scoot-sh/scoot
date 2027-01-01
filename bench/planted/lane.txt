@@ -168,7 +168,7 @@ p.plan.cut(p.plan.damage)
 >>>>
 
 <<<< scoot/stage.blood
-if s.world.any_due() { s.recall() }
+if s.world.is_due(false) { s.recall() }
 ====
 >>>>
 

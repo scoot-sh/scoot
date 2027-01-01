@@ -2,7 +2,7 @@
 
 **Nothing of the Rust scoot is missing by name**: every config key, command, request, event, protocol, key binding and page was looked
 for (`PARITY.md`, which also lists what is otherwise on purpose). Neither version has touch screens, plans from
-`wlr-output-management`, captures of one window, HDR, shell completions or man pages.
+`wlr-output-management`, HDR, shell completions or man pages.
 
 ## Not there
 
