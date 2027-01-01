@@ -94,7 +94,7 @@ a.fresh |= 2u32 << (i - a.range.from).to_u32()
 >>>>
 
 <<<< scoot/portrait.blood  # one window of thousands of parts holds everybody up for seconds
-        if pixels > MOST_LAYERS * all.area() { out.clear(); return false }
+        if n > 1 && pixels > most || n > MOST_PIECES { out.clear(); return false }
 ====
 >>>>
 
@@ -119,4 +119,26 @@ a.fresh |= 2u32 << (i - a.range.from).to_u32()
 <<<< scoot/surface.blood  # a part that is gone stays in the picture
     w.redrawn(c, parent)
 ====
+>>>>
+
+<<<< scoot/portrait.blood  # parts shrunk from vast buffers cost nothing, and hold everybody up
+    std.num.max(x.seen.area(), x.from.width() * rows)
+====
+    x.seen.area()
+>>>>
+
+<<<< scoot/portrait.blood  # a window whose edge moved by a pixel keeps its old picture
+surfaces[x.surface].news, x: x.geometry.x0, y:
+====
+surfaces[x.surface].news ^ x.geometry.x0.cast_unsigned(), y:
+>>>>
+
+<<<< scoot/server.blood  # the picture of a window bears the time of the frame before it
+    s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
+    // Before the frame: should the GPU fail here, all of that is drawn without it.
+    s.portray()
+====
+    // Before the frame: should the GPU fail here, all of that is drawn without it.
+    s.portray()
+    s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
 >>>>

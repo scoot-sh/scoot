@@ -167,19 +167,19 @@ test "whatever programs do, a window that looks another way has another number" 
         p.w.keymap = -1
         for i in 0i32..2 { p.guests.push(greet(mut p.w, 50 + i)) }
         // The window, its number, and how it looked.
-        let was: Vec<(u64, u64, u64)> = []
+        let was: Vec<(u64, View, u64)> = []
         for _ in 0..80 {
             let k = t.pick(2)
             if p.w.clients[p.guests[k].c].failed { break }
             usual(mut p, k, mut t)
             for i in 0..2 { let _ = p.guests[i].hear(mut p.w) }
             p.w.settle()
-            let now: Vec<(u64, u64, u64)> = []
+            let now: Vec<(u64, View, u64)> = []
             for i in 0..p.w.windows.len() {
                 if p.w.portrait_room(i) is .None { continue }
                 let (c, s, g) = (p.w.windows[i].client, p.w.windows[i].surface, p.w.windows[i].geometry)
                 let looks = looked_at(p.w, c, s, (g.x0 * 1000 + g.y0).cast_unsigned())
-                let number = p.w.portrait_version(i)
+                let number = p.w.portrait_view(i)
                 let id = p.w.windows[i].id
                 if was.find_index({ x => x.0 == id }) is .Some(j) {
                     if was[j].2 != looks { changes += 1; assert was[j].1 != number }
@@ -191,4 +191,42 @@ test "whatever programs do, a window that looks another way has another number" 
         }
     }
     assert changes > 100 && rests > 100
+}
+
+test "a window whose edge moves back and forth has a new picture each time" {
+    let e = up()
+    let (id, b) = (e.sits(0), e.sheet(60, 80, 70, 1))
+    for k in 0i32..12 {
+        scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, k % 2, 20, 80, 70)
+        e.g.show(mut e.w, e.s, e.x, BIG)
+        let _ = e.shoots(id, b)
+        assert e.go() == "" && e.due(1)
+        expose(mut e.w, 1, CARD_SIZE)
+        assert e.go() == ""
+    }
+}
+
+test "what is made much smaller counts by what is read of it, and few pieces are enough" {
+    let e = up()
+    let (wide, view) = (e.sheet(60, 4000, 100, 1), e.g.fresh())
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 0, 0, 100, 100)
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, view, e.s)
+    e.g.say(mut e.w)
+    scoot.ask.wp_viewport_set_destination(mut e.g.out, view, 100, 100)
+    e.g.show(mut e.w, e.s, e.x, wide)
+    assert e.go() == ""
+    let (size, pieces): (Extent, Vec<Piece>) = (Extent { w: 100, h: 100 }, [])
+    // Eight screens of 400 by 300 are 960,000 pixels: of parts with 400,000 each, two.
+    for n in 0..4 {
+        assert e.w.portrait(0, size, mut pieces) == (n < 2)
+        let (part, sub, lens) = (e.surface(), e.g.fresh(), e.g.fresh() + 1)
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, part, e.s)
+        scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, lens, part)
+        e.g.say(mut e.w)
+        scoot.ask.wp_viewport_set_destination(mut e.g.out, lens, 2, 100)
+        scoot.ask.wl_surface_attach(mut e.g.out, part, wide, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, part)
+        e.g.show(mut e.w, e.s, e.x, wide)
+        assert e.go() == ""
+    }
 }

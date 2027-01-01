@@ -679,8 +679,8 @@ which keeps one capture session open and writes 60 fps.
   The size is the window's, in pixels of the output it is on, and at most
   that output's. The pointer is never in it: `paint_cursors` counts for
   outputs only, and a pointer session of a window is `stopped` at once. A
-  window that piles up more than eight times its own size in parts that do
-  not hide each other fails with `unknown`.
+  window that takes too much to draw (more than 256 parts in sight, or
+  eight screens' worth of pixels) fails with `unknown`.
 - **`wl_shm` buffers only, `Xrgb8888` or `Argb8888`.** `Xrgb8888` forces the
   image opaque even when `[appearance] background_color` is translucent;
   `Argb8888` keeps the alpha.

@@ -320,7 +320,7 @@ fn World.mind_stroke(mut w: World, c: u32, s: u32) {
 }
 
 fn World.view(w: World, l: Lens) -> View {
-    if l.window != 0 { return View { version: if w.window_at(l.window) is .Some(i) { w.portrait_version(i) } else { 0 } } }
+    if l.window != 0 { return if w.window_at(l.window) is .Some(i) { w.portrait_view(i) } else { View {} } }
     let o = w.output_at(l.output) ?? 0
     let all = View { cursor: w.seat.cursor, strokes: w.strokes, shown: !w.pointer_hidden(), scale: w.outputs[o].scale }
     if l.pointer { return all }

@@ -32,9 +32,11 @@ pub fn World.portrait_room(w: World, i: u64) -> Option<Extent> {
 
 priv fn World.side(w: World, o: u64, n: i64, most: i64) -> i64 { std.num.clamp(round(w.pixels(o, n.to_f64())), 1, most) }
 
-/// How many times its size a window may have drawn for its picture. What a client can pile up
-/// has no end, and everybody waits meanwhile.
-const MOST_LAYERS: i64 = 8
+/// How many screens' worth of pixels may be read and written for one picture, and how many pieces
+/// drawn: a GPU is waited for at each. What a client can pile up has no end, and everybody waits
+/// meanwhile. One piece alone is always drawn, as it is on the screen.
+const MOST_SCREENS: i64 = 8
+const MOST_PIECES: u64 = 256
 
 /// Its pieces, bottom first, with its upper left corner at (0, 0), from the highest on that
 /// hides all below. Its menus are not among them. False when it is too much to draw.
@@ -44,12 +46,14 @@ pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) -> bo
     let o = w.studio(i)
     let all = Rect.sized(0, 0, size.w, size.h)
     add_tree(w, o, x.client, x.surface, round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(w.pixels(o, (0 - x.geometry.y0).to_f64())).to_f64(), Wear { sheet: .Some(all) }, mut out)
+    let most = MOST_SCREENS * w.outputs[o].width * w.outputs[o].height
     let first = out.len()
     let pixels: i64 = 0
     while first > 0 {
         first -= 1
-        pixels += out[first].seen.area()
-        if pixels > MOST_LAYERS * all.area() { out.clear(); return false }
+        pixels += worth(out[first])
+        let n = out.len() - first
+        if n > 1 && pixels > most || n > MOST_PIECES { out.clear(); return false }
         if out[first].solid.covers(all) { break }
     }
     if first > 0 {
@@ -57,6 +61,13 @@ pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) -> bo
         out.truncate(out.len() - first)
     }
     true
+}
+
+/// How many pixels drawing a piece takes: of one made smaller, whole rows of its buffer are read.
+priv fn worth(x: Piece) -> i64 {
+    if x.is_plain() { return x.seen.area() }
+    let rows = if x.transform == 0 { std.num.min(x.from.height(), 2 * x.seen.height()) } else { x.from.height() }
+    std.num.max(x.seen.area(), x.from.width() * rows)
 }
 
 /// Surface `s` looks another way from now on, and so does what it is a part of. No deeper than
@@ -68,15 +79,12 @@ fn World.redrawn(mut w: World, c: u32, s: u32) {
     w.clients[c].surfaces[at].news = w.redraws
 }
 
-/// Another number when what is on the window may be another. Asked at every turn for each
-/// picture that is waited for, so it must not look at the window's parts.
-fn World.portrait_version(w: World, i: u64) -> u64 {
+/// Another one when what is on the window may be another. Asked at every turn for each picture
+/// that is waited for, so it must not look at the window's parts.
+fn World.portrait_view(w: World, i: u64) -> View {
     let x: view Window = w.windows[i]
-    stir(stir(w.clients[x.client].surfaces[x.surface].news, x.geometry.x0), x.geometry.y0)
+    View { version: w.clients[x.client].surfaces[x.surface].news, x: x.geometry.x0, y: x.geometry.y0 }
 }
-
-@overflow(wrap)
-priv fn stir(h: u64, n: i64) -> u64 { (h ^ n.cast_unsigned()) * 0x100_0000_01b3 }
 
 /// Whether session `i`, which is of a window, is owed a picture or word of its size. Behind
 /// a lock nobody sees what is on a window: who asks waits until it opens.
