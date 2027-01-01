@@ -369,6 +369,22 @@ test "a window hidden and shown before the manager looks is drawn once its new f
     assert b.run() == "" && b.w.windows[0].phase is .Shown && b.drawn() == 1
 }
 
+test "an agent over a menu of X is still at work in the window it came from" {
+    let b = two_servers(120)
+    let window = b.open(false)
+    assert b.run() == ""
+    b.w.agent_says("picks", .None)
+    b.w.agent_acts(false)
+    let id = b.w.agent.window
+    assert id != 0 && b.w.window_of_x(b.seen[window].x) is .Some(_)
+    let menu = b.open(true)
+    assert b.run() == ""
+    b.w.point(1, 40.0, 30.0)
+    assert b.w.seat.pointer.surface == b.slot(b.seen[menu])
+    b.w.agent_acts(true)
+    assert b.w.agent.window == id && b.w.agent.place == .Some((40.0, 30.0))
+}
+
 /// An X program moves its own menu.
 fn Both.moved_to(mut b: Both, i: u64, to: i32) {
     let k = b.t.find(b.seen[i].x) ?? 0

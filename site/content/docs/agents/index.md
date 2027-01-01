@@ -66,12 +66,15 @@ look's (`palette.agent`) or your own
 
 An agent that stops without `agent end` is not marked for long: after 60
 seconds without input or a new status the marks go, and its next input brings
-them back. Set the time with `--idle-ms N`. Nothing is marked on the lock
+them back. Screenshots and queries do not count, so an agent that only looks
+for longer sends its status again. Set the time with `--idle-ms N`. Nothing is marked on the lock
 screen.
 
 The marks only show; they allow and refuse nothing. Input without a status
 works as ever and is not marked. [Screenshots](../msg/screenshots.md) show
 them as they are on the screen; `--no-cursor` leaves the agent's pointer out.
+A Wayland screen recorder always has it in its picture, also when asked to
+leave the cursor out.
 
 ## Launch apps without screenshots
 

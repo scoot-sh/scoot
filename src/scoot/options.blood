@@ -57,6 +57,8 @@ pub struct Options {
     pub idle: u64 = 0
     pub before_sleep: bool = true
     pub reduce_transparency: bool = false
+    /// Nothing moves by itself: `settle` takes back what else asks for it.
+    pub reduce_motion: bool = false
     pub remote: scoot.server.Remote = scoot.server.Remote {}
     pub gestures: scoot.gesture.Rules = scoot.gesture.Rules {}
     /// Clients are offered what fingers do on a touchpad.
@@ -139,6 +141,11 @@ pub fn Options.switch_on(mut o: Options, key: scoot.settings.Key) {
 /// Puts the values to use, once they are all there: some limit each other.
 priv fn Options.settle(mut o: Options, usual: [scoot.settings.Value]) {
     for i in 0..o.values.len() { o.put(scoot.settings.ROWS[i].key, o.values[i].clone()) }
+    // The wallpaper's program hears of it itself: its section stays as it was handed over.
+    if o.reduce_motion {
+        o.motion.on = false
+        o.fade = .None
+    }
     // The layout has the last word on what it can use.
     let layout = scoot_core.World.new(o.layout.clone())
     let c = layout.config()
@@ -167,6 +174,9 @@ pub fn Options.take(mut o: Options, from: Options, section: str) {
         o.put(scoot.settings.ROWS[i].key, o.values[i].clone())
     }
 }
+
+/// What programs hear of it.
+pub fn Options.wishes(o: Options) -> ipc.Response { .Accessibility { reduce_transparency: o.reduce_transparency, reduce_motion: o.reduce_motion } }
 
 /// Where each setting goes.
 fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value) {
@@ -201,6 +211,7 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .AnimationLength => { o.motion.length = v.whole().to_u64() * 1_000_000 }
         .AnimationEasing => { o.motion.easing = match v.word() { "linear" => .Linear, "spring" => .Spring, _ => .EaseOut } }
         .ReduceTransparency => { o.reduce_transparency = v.on() }
+        .ReduceMotion => { o.reduce_motion = v.on() }
         .Toast => { o.toasts.enable = v.on() }
         .ToastDuration => { o.toasts.duration_ms = v.whole().to_u32() }
         .ToastPosition => { o.toasts.position = ipc.ToastPosition.parse(v.word()) ?? .TopRight }

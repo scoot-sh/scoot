@@ -86,7 +86,11 @@ test "one that does nothing for its time is not shown, and is again when it goes
     assert e.w.agent.phase is .Live
     e.w.idle.now = 8 * SECOND
     e.w.agent.news = false
+    e.w.changed = false
     e.w.agent_rests()
+    // Nothing else asks for the frame without its marks.
+    e.w.settle()
+    assert e.w.changed
     assert e.go() == "" && e.w.agent.phase is .Idle && e.w.agent.news && e.w.agent_due() is .None && arrow(e.w) is .None && frames(e.w, id).0 != 0xffa9_9bff && !e.w.pointer_hidden()
     e.w.agent_acts(true)
     assert e.go() == "" && e.w.agent.phase is .Live && e.w.agent.status == "waits" && e.w.agent_due() == .Some(10 * SECOND) && arrow(e.w) is .Some(_) && frames(e.w, id).0 == 0xffa9_9bff
@@ -119,6 +123,16 @@ test "a window that closes takes its mark with it" {
     e.w.part(e.g.c)
     e.w.settle()
     assert e.w.agent.window == 0 && e.w.agent.news
+}
+
+test "with a color nobody can see the seat's pointer stays" {
+    let e = up()
+    e.w.agent_says("", .None)
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    assert e.w.pointer_hidden()
+    e.w.set_look(Look { agent: 0x00a9_9bff })
+    assert !e.w.pointer_hidden()
 }
 
 test "its frame has the room the gap has, and none in a color nobody can see" {

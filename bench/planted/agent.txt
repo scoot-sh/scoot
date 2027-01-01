@@ -49,3 +49,9 @@ if w.agent.window == 0 && w.window_at
 ====
     if said.eq(b"error") { return .Some(true) }
 >>>>
+
+<<<< scoot/agent.blood  # no pointer at all is seen with a color that is clear
+w.agent_shows() && w.look.agent >> 24 != 0 && w.agent.place
+====
+w.agent_shows() && w.agent.place
+>>>>

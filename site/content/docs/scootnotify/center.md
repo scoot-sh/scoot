@@ -147,7 +147,8 @@ side = "right"
 
 The panel sits the stack's margin (`margin_px`, else scoot's layout
 gap) below the bar and from the output's sides. It draws with the cards'
-look and slides with the look's `[effects] motion` (`motion = "none"`
+look and slides with the look's `[effects] motion` (`motion = "none"`, or
+[`reduce-motion`](../scoot/configure.md#reduced-motion) in scoot's config,
 opens it and clears entries at once). Quiet hours are `dnd_from` and
 `dnd_to` ([Do not disturb](./configure.md#do-not-disturb)).
 

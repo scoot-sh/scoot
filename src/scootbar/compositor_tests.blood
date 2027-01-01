@@ -632,7 +632,7 @@ test "colors that change take their time on every bar and popup, and end as the 
             p.b.pops.undressed = false
             let before = [p.b.screens[0].now.layout, p.b.screens[1].now.layout]
             for n in 0u64..2 { p.b.screens[n].dirty = false }
-            p.b.fade()
+            p.b.fade(std.sys.Clock.now())
             assert p.b.pops.undressed
             for n in 0u64..2 { assert p.b.screens[n].dirty && p.b.screens[n].now.layout == before[n] + 1 }
             steps += 1
@@ -640,9 +640,48 @@ test "colors that change take their time on every bar and popup, and end as the 
         }
         assert steps == 9 && p.b.config.look.theme() == goal
         p.b.pops.undressed = false
-        p.b.fade()
+        p.b.fade(std.sys.Clock.now())
         assert !p.b.pops.undressed
         }
         p.ends()
+    }? }
+}
+
+test "a popup moves unless scoot asks for no motion, and that counts for one that is open" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("SCOOT_SOCKET", "${dir}/scoot")?) } {
+            let p = pair(dir, "left = ['network']\n[bar]\nheight = 28\n[network]\nshow-ssid = true\n")?
+            p.meets()?
+            p.offers(60, "xdg_wm_base", 3)
+            for n in 0u64..2 { p.says(p.b.screens[n].layer, 0, [1, 400, 28]) }
+            p.go()?
+            p.b.config.look.timing = scootkit.timing.Timing { kind: .EaseOut, ms: 200 }
+            p.b.draw_all()?
+            for n in 0u64..2 { p.b.screens[n].items[0].span = scootkit.tile.Span { lo: 10, hi: 60 } }
+            let _ = p.airs("a b c")?
+            let scoot = scootkit.control.Server.claim("scoot", "${dir}/scoot")?
+            p.b.still.ask(0)
+            scoot.accept()
+            assert p.b.open_popup(0, .Network, .None) == "" && p.b.pops.all[0].order.dress.timing.moves()
+            // A look is on its way in.
+            let (old, goal) = (p.b.config.look.theme(), p.b.config.look.theme())
+            goal.accent = scootkit.tile.Color { r: 1, g: 2, b: 3 }
+            p.b.config.look.wear(p.b.glide.turn(old, goal, scootkit.ease.Fade.new(60_000, .Linear), std.sys.Clock.now()))
+            assert p.b.glide.moving() && p.b.config.look.theme() != goal
+            for on in [true, false, true] {
+                // It is there, and does not come in again.
+                p.b.pops.all[0].life = .Here
+                scoot.reply(0, std.bytes.of_str("{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":${on}}\n"))
+                scoot.flush(0)
+                p.b.hear(.Still, 0)?
+                p.b.pump()?
+                assert !p.b.glide.moving() && p.b.config.look.theme() == goal
+                assert p.b.pops.all[0].life == .Here
+                assert p.b.still.on == on && p.b.pops.all.len() == 1 && p.b.pops.all[0].order.dress.timing.moves() != on
+            }
+            p.b.still.close()
+            scoot.release()
+            p.ends()
+        }
     }? }
 }

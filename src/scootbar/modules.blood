@@ -56,6 +56,8 @@ pub enum Source {
     Disk
     /// Notches of the wheel had to wait.
     Roll
+    /// scoot says whether anything is to move by itself, or it is time to ask again.
+    Still
 }
 
 pub struct Modules {

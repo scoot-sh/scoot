@@ -1,4 +1,5 @@
 accessibility
+accessibility.reduce-motion
 accessibility.reduce-transparency
 animation
 animation.duration_ms

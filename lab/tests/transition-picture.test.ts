@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { applyPreset, OUTPUTS, state } from "../src/state"
 import { buildTheme } from "../src/scene/theme"
-import { attachCanvas, endTransition, startTransition } from "../src/transition/player"
+import { attachCanvas, endTransition, startTransition, tx } from "../src/transition/player"
 
 /** What the stub context reports for a drawn picture: a color no look's fill or background uses. */
 const PICTURE = "#ff00ff"
@@ -155,5 +155,22 @@ describe("the picture a transition shows", () => {
     const mid = await frameAt("afterglow", "evergreen", 0.5)
     const [r, g, b] = rgbOf(mid)
     for (const [v, lo, hi] of [[r, pr, fr], [g, pg, fg], [b, pb, fb]] as const) expect(Math.abs(v - (lo + hi) / 2)).toBeLessThanOrEqual(1)
+  })
+
+  it("is the incoming look at once when nothing may move, though a frame asked for is still drawn", async () => {
+    applyPreset("afterglow", "a", { fresh: true })
+    state.desktop.accessibility.reduceMotion = true
+    expect(await startTransition({ from: "afterglow", to: "linen", kind: "fade" })).toMatchObject({ ok: true, t: 1 })
+    state.reducedMotion = true
+    try {
+      const played = await startTransition({ from: "afterglow", to: "linen", kind: "fade" })
+      expect(played).toMatchObject({ ok: true, t: 1 })
+      expect(tx.active).toBe(false)
+      expect(state.basePreset).toBe("linen")
+      expect(await startTransition({ from: "afterglow", to: "linen", kind: "fade", t: 0.5 })).toMatchObject({ ok: true, t: 0.5 })
+      expect(tx.active).toBe(true)
+    } finally {
+      state.reducedMotion = false
+    }
   })
 })

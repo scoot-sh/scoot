@@ -216,6 +216,9 @@ off` switches a panel off over IPC.
 
 ## Animation
 
+[`reduce-motion`](#reduced-motion) turns all of this off, whatever is set
+here.
+
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
 | `enabled` | boolean | `false` | live, snaps any live slide or fade | Slide tiled windows horizontally and vertically to their new place instead of jumping, and fade new windows in on open (closes snap). |
@@ -239,21 +242,23 @@ workspace snaps. Each output animates independently.
 
 ## Accessibility
 
-`[accessibility]` holds session-wide preferences the shell apps follow.
+`[accessibility]` holds session-wide preferences that scoot and its apps
+follow. They win over the look.
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
 | `reduce-transparency` | boolean | `false` | live | Make scootnotify's frosted or translucent surfaces opaque: the notification cards, their pill and the notification center draw their fill at full opacity, with no wallpaper behind it. Windows, the bar, the launcher and the wallpaper are unchanged. |
+| `reduce-motion` | boolean | `false` | live | Show everything at its end state at once, with no frames drawn in between. The table under [Reduced motion](#reduced-motion) lists what stops. |
 
 ```toml title="config.toml"
 [accessibility]
 reduce-transparency = true
+reduce-motion = true
 ```
 
-scootnotify reads it over IPC (the [`accessibility` event](../msg/events.md#accessibility)),
-so a `scoot msg reload` after editing the file turns the cards opaque
-at its next paint; nothing restarts. Under another compositor it reads as
-off.
+The apps read both over IPC (the [`accessibility` event](../msg/events.md#accessibility)),
+so a `scoot msg reload` after editing the file is enough; nothing
+restarts. Under another compositor both read as off.
 
 > **Symptom:** you turned `reduce-transparency` on and the cards are still
 > frosted. Check that `scoot msg reload` listed
@@ -261,6 +266,29 @@ off.
 > `scoot msg subscribe accessibility` prints
 > `"reduce_transparency":true`. A scootnotify started before scoot (or
 > against another compositor) has no link to it: restart scootnotify.
+
+### Reduced motion
+
+With `reduce-motion = true`:
+
+| What | Instead |
+|---|---|
+| Window and workspace slides, fade-ins (`[animation]`) | Windows are in place at once. |
+| A new look's fading colors, in scoot and in the bar | The new colors show at once. |
+| Every wallpaper [transition](../scootbg/transitions.md): the look's, yours in `[wallpaper]`, a workspace's, and `scootbg set --transition` | The new picture shows at once. |
+| The bar's popups | They open in place. |
+| The launcher | It opens, closes and moves its highlight at once. |
+| Notification cards, the notification center and toasts | They appear, move up and go at once. |
+| The lock screen's password field | No lift, spinner or shake; its fades take at most 120 ms. |
+
+You need not change the look: its `[effects] motion` and
+`[wallpaper] transition` stay as they are, and count again once the setting
+is off. The wallpaper you chose stays. scoot, the bar, scootnotify and scootbg
+follow a reload at once, the launcher and the lock screen the next time they
+open.
+
+The login screen still moves, because it runs before your session: set `motion = "none"` in
+[its `greet.toml`](../scootgreet/screen.md#settings).
 
 ## Toasts
 

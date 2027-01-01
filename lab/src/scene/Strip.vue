@@ -10,8 +10,8 @@ import { clampRadius, clampRing, scrollIntoView } from "./layout"
 import { rgba, splitAlpha } from "../tokens/color"
 import { tintedRing } from "../tokens/app-color"
 import { placeWindows, subjectSide, useStrip } from "./strip"
-import { cssEasing } from "./motion"
-import { shadowCss, useTheme } from "./theme"
+import { slideCss } from "./motion"
+import { isStill, shadowCss, useTheme } from "./theme"
 import Window from "./Window.vue"
 
 const t = useTheme()
@@ -129,12 +129,7 @@ const floating = computed(() => windows.value.filter((w) => w.floating))
 const tiledShadows = computed(() => shadows.value.filter((s) => !s.floating))
 const floatingShadow = computed(() => new Map(shadows.value.filter((s) => s.floating).map((s) => [s.window, s])))
 
-const anim = computed(() => {
-  const a = t.value.desktop.animation
-  if (!a.enabled || a.durationMs === 0) return "none"
-  const ease = cssEasing(a.easing === "spring" ? "spring" : a.easing === "linear" ? "linear" : "ease-out")
-  return `left ${a.durationMs}ms ${ease}, top ${a.durationMs}ms ${ease}, width ${a.durationMs}ms ${ease}, height ${a.durationMs}ms ${ease}`
-})
+const anim = computed(() => slideCss(t.value.desktop.animation, isStill(t.value.desktop)))
 </script>
 
 <template>

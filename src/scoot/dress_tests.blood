@@ -118,3 +118,29 @@ test "wrong wishes for another look are refused at once" {
         r.close()
     } }
 }
+
+test "with reduced motion a new look is there at once, and the look still asks for motion once that ends" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        let slow = "[wallpaper]\ntransition = \"fade\"\nduration-ms = \"60000\"\n"
+        r.config("[animation]\nenabled = true\n[accessibility]\nreduce-motion = true\n")?
+        let _ = r.reload()
+        assert r.house.server.options.reduce_motion
+        r.dress("dusk", "[appearance]\nfocus_ring_active_color = \"#ff0000\"\n${slow}")?
+        assert r.reload_look().ends_with("|true|at once")
+        assert !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xffff_0000
+        r.dress("dawn", "[appearance]\nfocus_ring_active_color = \"#00ff00\"\n${slow}")?
+        let _ = r.reload()
+        assert !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xff00_ff00
+        r.config("[animation]\nenabled = true\n")?
+        assert r.reload().contains("accessibility") && r.house.server.options.motion.on
+        r.dress("dusk", "[appearance]\nfocus_ring_active_color = \"#ff0000\"\n${slow}")?
+        assert r.reload_look().ends_with("|true|60000 ease-out") && r.house.server.world.animates()
+        // What is under way ends with it.
+        r.config("[animation]\nenabled = true\n[accessibility]\nreduce-motion = true\n")?
+        let _ = r.reload()
+        assert !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xffff_0000
+        r.close()
+    } }
+}

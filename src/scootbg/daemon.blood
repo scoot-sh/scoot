@@ -37,7 +37,7 @@ pub enum Kind_ {
 const FAR_MS: u64 = 500
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Disk, Hour, Zone, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Still, Disk, Hour, Zone, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -137,6 +137,8 @@ pub struct Daemon {
     /// The copies for the lock screen and for panels.
     pub folders: Vec<Folder> = []
     pub server: scootkit.control.Server
+    /// Whether the user wants every picture there at once.
+    pub still: scootkit.control.Stillness = scootkit.control.Stillness.new()
     /// What goes to the daemon's errors, a line each.
     pub words: Vec<str> = []
     pub stop: bool = false
@@ -193,6 +195,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     b.say()
     b.registry = b.d.registry(.Registry)
     let _ = b.d.sync(.Listed)
+    b.still.ask(std.sys.Clock.now())
     let ended: Option<str> = try {
         b.run(signal)?
         .None
@@ -203,6 +206,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     // Asked twice, as by a session that ends and its terminal, it would end by the second.
     scootkit.ends.enough()
     b.disks.close()
+    b.still.close()
     for z in mut b.home { z.close() }
     b.keeper.finish(mut b.words)
     for n in 0..b.heads.len() { b.leave(n) }
@@ -234,6 +238,8 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
         if b.disks.waits() && b.disks.bell() >= 0 { turn.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
         if b.disks.waits() && b.disks.bell() < 0 { turn.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { turn.still(.Disk) }
+        if b.still.fd() >= 0 { turn.on(b.still.fd(), scootkit.turn.IN, .Still) }
+        if b.still.wakes() is .Some(at) { turn.wake(.Still, at) } else { turn.still(.Still) }
         if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
         for z in b.home { turn.on(z.by.fd(), scootkit.turn.IN, .Zone) }
         if b.late.len() > 0 { turn.wake(.Zone, b.late_by) } else { turn.still(.Zone) }
@@ -264,6 +270,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
                 .Keeper => b.keeper.ready(mut b.words)
                 .Disk => b.hear_disks()
                 .Hour => b.hour_came()
+                .Still => b.hear_still(std.sys.Clock.now())
                 .Zone => if b.home[0].heard() { b.zone_came() }
                 // What came just before may have moved the others.
                 .Drawing { made, size } => if b.art(made, size) is .Some(i) {
@@ -283,6 +290,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
         while turn.due(std.sys.Clock.now()) is .Some(who) {
             if who == .Slide { b.turn_slide(std.sys.Clock.now()) }
             if who == .Disk { b.hear_disks() }
+            if who == .Still { b.hear_still(std.sys.Clock.now()) }
             if who == .Zone { b.zone_came() }
         }
         if b.listings.len() > 0 { b.hear_listings(std.sys.Clock.now()) }

@@ -74,8 +74,9 @@ pub struct Agent {
 }
 
 const MAX_LINE: u64 = 65_536
-/// Bytes of a status that are kept: what scoot lets through at most.
-const MAX_STATUS: u64 = 640
+/// Bytes of a status that are kept: what scoot lets through at most, 160 characters
+/// and "...".
+const MAX_STATUS: u64 = 643
 
 pub fn Agent.off() -> Agent { Agent { path: "", fd: -1, timer: -1 } }
 

@@ -53,6 +53,9 @@ pub fn World.wear(mut w: World, look: Look, over: Option<scootkit.ease.Fade>) {
     w.changed = true
 }
 
+/// What is on its way is there.
+pub fn World.land(mut w: World) { w.wash_on(0xffff_ffff_ffff_ffff) }
+
 /// It is `now`: the colors go on.
 fn World.wash_on(mut w: World, now: u64) {
     let .Some(h) = w.wash else { return }

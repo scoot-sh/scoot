@@ -76,6 +76,11 @@ export function fontStack(family: string, kind: "ui" | "mono" | "sans"): string 
   return [q(family), alias !== family ? q(alias) : null, fallback].filter(Boolean).join(", ")
 }
 
+/** Whether nothing may move: scoot's `[accessibility] reduce-motion`, or the lab's switch. */
+export function isStill(desktop: DesktopConfig): boolean {
+  return desktop.accessibility.reduceMotion || state.reducedMotion
+}
+
 /** Everything a desktop draws with, in the current fidelity mode (or `mode`). */
 export function buildTheme(look: Look, given: DesktopConfig, basePreset: string, mode: FidelityMode = state.fidelity): Theme {
   // The one gap: margins set to follow it resolve from layout.gap here, as
@@ -88,6 +93,11 @@ export function buildTheme(look: Look, given: DesktopConfig, basePreset: string,
   const bar = barLook(look, r, state.barLayout === "default" ? followGap({ ...desktop, bar: builtInBar() }) : desktop)
   const launch = launchLook(look, r)
   const notify = notifyLook(look, r)
+  // scoot's reduce-motion (or the lab's switch) wins over the look: each app
+  // reads its curve as "none". The look's own tokens (`r`) stay what they are.
+  if (isStill(desktop)) {
+    for (const app of [bar, launch, notify]) app.motion = "none"
+  }
   const gaps = drawnGaps(look, mode)
   const native = mode === "native"
   const lab: LabExt = native ? {} : (look.lab ?? {})

@@ -51,3 +51,10 @@ export function cssEasing(curve: Curve, bounce = 1): string {
       return linearFn(easeOut, 24)
   }
 }
+
+/** The CSS transition of the windows, from scoot's `[animation]`; "none" when nothing may move. */
+export function slideCss(a: { enabled: boolean; durationMs: number; easing: string }, still: boolean): string {
+  if (still || !a.enabled || a.durationMs === 0) return "none"
+  const ease = cssEasing(a.easing === "spring" ? "spring" : a.easing === "linear" ? "linear" : "ease-out")
+  return ["left", "top", "width", "height"].map((p) => `${p} ${a.durationMs}ms ${ease}`).join(", ")
+}

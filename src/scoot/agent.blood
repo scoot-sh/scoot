@@ -49,7 +49,10 @@ pub fn World.agent_acts(mut w: World, points: bool) {
     let on: u64 = 0
     if points {
         if w.agent.place != .Some((w.seat.x, w.seat.y)) { w.agent.place = .Some((w.seat.x, w.seat.y)); w.changed = true }
-        if w.under(w.seat.x, w.seat.y, .All) is .Some(h) && !h.on_layer { on = h.shell }
+        if w.under(w.seat.x, w.seat.y, .All) is .Some(h) && !h.on_layer {
+            // A menu of an X11 program belongs to no window: it is still at work in the last.
+            on = if h.shell == 0 { w.agent.window } else { h.shell }
+        }
     } else if w.layout.focused_window() is .Some(id) { on = id.n }
     w.agent_turns(on)
 }
@@ -99,8 +102,9 @@ fn World.agent_points(mut w: World, shown: bool) {
     w.changed = true
 }
 
-/// Whether the seat's pointer is still where it put that: then one is enough.
-fn World.agent_holds(w: World) -> bool { w.agent_shows() && w.agent.place == .Some((w.seat.x, w.seat.y)) }
+/// Whether the seat's pointer is still where it put that: then one is enough, if it
+/// can be seen.
+fn World.agent_holds(w: World) -> bool { w.agent_shows() && w.look.agent >> 24 != 0 && w.agent.place == .Some((w.seat.x, w.seat.y)) }
 
 /// The color and width of the frame around window `shell`, in focus or not.
 fn World.frame_around(w: World, shell: u64, active: bool) -> (u32, i64) {
