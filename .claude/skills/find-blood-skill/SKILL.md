@@ -16,8 +16,8 @@ version lies beside it. Its folder, inside the shell:
 
     realpath "$(dirname "$(command -v blood)")/../share/blood/skill"
 
-Where no shell stays open between commands, put `nix develop .#blood-ci -c` before
-each. Never copy the folder into the repository.
+Where no shell stays open between commands, run each as
+`nix develop .#blood-ci -c bash -c 'COMMAND'`. Never copy the folder into the repository.
 
 ## 2. Read, in this order
 
