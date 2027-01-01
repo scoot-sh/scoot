@@ -62,8 +62,9 @@ read from.
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>&#96;</kbd>, <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>&#96;</kbd> | Open it with the focused app's windows only, on the oldest one, or step back | `switcher prev-same-app` |
 
 <kbd>&#96;</kbd> is the key above <kbd>Tab</kbd> on a US keyboard; its name in
-`[binds]` is `grave`. On a layout without that key, bind the two
-`same-app` actions to another one.
+`[binds]` is `grave`. On US international that key is `dead_grave`.
+There, and on a layout without the key, bind the two `same-app` actions
+yourself, such as `"super+dead_grave" = "switcher next-same-app"`.
 
 Release the modifier to switch. The keys that work while it is open, and
 the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
