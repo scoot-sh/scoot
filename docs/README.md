@@ -20,10 +20,9 @@ some 30 more. A number stays in these pages only with the commit it was measured
 
 ## Start
 
-Read the guide of the installed Blood first: `blood guide`, or the skill that
-comes with it. That belongs to one version of Blood, so it is not copied here;
-`sh .claude/skills/find-blood-skill/find-skill` says where it is. Agents start from
-the skill `find-blood-skill`.
+Read the guide of the shell's Blood first: `blood guide` inside `nix develop`, or the
+skill that comes with it, in `share/blood/skill` beside its `bin`. That belongs to one version of
+Blood, so it is not copied here. Agents start from the skill `find-blood-skill`.
 
 `nix develop` has the compiler, on Linux and macOS. `scripts/update-blood`
 moves the repository to the newest one that [blood-nix](https://github.com/steveyackey/blood-nix) has: it writes the pin, locks the
