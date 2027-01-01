@@ -321,7 +321,7 @@ const AT_HAND: [u64; 8] = [0x0102_1994, 0xef53, 0x9123_683e, 0x5846_5342, 0x794c
 /// file, and not one served by a user's process or over a network. The kernel's list of
 /// mounts says so first, as to ask about the file itself may ask that process. One from a
 /// place that this program does not see counts as far.
-pub fn is_at_hand(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+pub fn is_at_hand(fd: i32) -> bool needs { Sys, std.sys.Fs, std.os.Libc } {
     // F_GET_SEALS: only memory has them.
     if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 { return true }
     let mount = ""

@@ -1259,7 +1259,7 @@ jobs:
 
       # Only what it downloads. Never what it compiled or which tests passed:
       # Blood 0.0.22 took old code for new after some edits, and then said that a
-      # test passed which should fail. 0.0.28 was not seen to, which is no proof
+      # test passed which should fail. 0.0.30 was not seen to, which is no proof
       # (bench/cache-edits.py). A runner is thrown away, so nothing grows.
       - name: Restore Blood's downloads
         id: blood-pkgs
@@ -1417,14 +1417,6 @@ jobs:
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: scoot-sh
-
-      # bloodtest is built with a Blood of its own, 0.0.24, which starts in a user
-      # namespace. Ubuntu 24.04 refuses that to an unprivileged process.
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
 
       # bloodtest as flake.lock pins it. It lists, and runs nothing.
       - name: Ask bloodtest what it would pick

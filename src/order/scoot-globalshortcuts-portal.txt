@@ -1,46 +1,44 @@
-# 1607c60 1617a64 1631666 165d472 1664767 16b1466 16b4c61 28476103 3219c56 3d334103 64bfe56 7df5a103 8985d103 8ddae103 9164e103 ad2a763
-# ad80d51 ade9e66 an2f462 an6dd64 araf557 at5a560 at72460 at8ac63 ay63c55 b8b43103 ce9e561 ch71563 ck77f73 ct13264 ctd2a63 de8cf62
-# de9f561 dee3659 do73662 ds09957 ds5ee69 ds9ca70 dsc5f67 ec0bc59 ed01e67 ed30765 ed36263 ed48a64 ed5df64 ed64b71 ed70565 ed78370
-# ed93d66 ed97a62 eda9a72 edb4575 edb8f54 ede1770 ede7264 ede9866 edeea74 edf7664 ee09855 ee2a264 eea1f66 eeb7563 el02974 em59c67
-# enf3961 eq3a658 erae961 erb3356 es5e456 es68262 esa6459 esada67 f840d61 fd3af66 fpe7f58 ge15860 ge40457 geed660 id80859 ii74163
-# iiaef65 ila4b62 im44a60 im49466 in2f159 in39471 in7a364 in8c965 in9d863 inf4e65 ioe8254 it87f67 itec363 itf3166 ixa7461 kec0556
-# le09a65 le3d961 ll1a069 ll74260 llad872 llbec59 mtd1260 nd63267 nd96e64 ndadd50 ndb4a66 nea9667 ng60563 nga6550 nga9465 ngd5265
-# no3b460 ntf1e66 ob74a53 oc00666 oc1c864 oc9c160 ocec071 ofab860 off7352 om00865 om0e263 om93358 omc1c55 omc9464 on29755 on29757
-# op89852 or2cf55 orb8067 ot87066 ow05e55 ow1ce56 ow1d861 ow30071 ow56061 ow62d64 ow68256 ow6ec59 ow79564 ow91659 owa3956 owa6f58
-# owb3461 peabd59 pl65d72 pt18357 rd61666 rd62764 rdebd60 re62257 redab58 rk09069 rk6eb76 rr18963 rr3af57 rrcc657 rrd4157 rs08e67
-# rsa7966 rt4d163 rt93b69 rte7559 ryf9770 se37f59 se51559 se9df68 sh01965 sh1e764 sh43161 sh49f61 sh50658 sh5fa63 sh68658 shcdb65
-# skb4453 ss3f066 te70671 te95b65 te9cd58 th92d65 thbdb57 thd5762 thdb661 thed965 tl44055 tlb4461 to3e767 to78e67 tr4ac59 u8b7c56
-# u8c7c56 ub84c56 ubf2962 ufabc66 us31861 ux21664 ve34d56 ve44461 wn61065 xp80658 xt8fc60 xte9760
-#- 03abf103 0c6e5103 0c7fc103 0c8ff103 109ad103 125a8103 1612158 1617154 1661558 166a8103 1675057 168f254 16be867 1eb72103 21a7e103 237cf103
-#- 24ee5103 275c1103 31012103 314bb103 3206254 321a651 322d454 3230d58 323d853 323ff58 3246e65 324de103 3254261 326f655 326ff54 3273050
-#- 32aa758 32afb63 32c8659 32f3052 489dc103 5440e103 59674103 61107103 613b0103 624da103 6433158 6439959 6457055 6477661 6481856 6488f55
-#- 64b7c55 64c8961 669eb103 6b4f8103 6cda0103 6f668103 73c3a103 74e87103 75279103 75e4a103 760a8103 766de103 7bcf6103 7d426103 81ab7103 90480103
-#- _8f6b63 ad49456 ad9ea60 aga5160 al5dd55 ale2f71 an16157 an4f461 an85561 anfa760 ap0d267 ap23560 ap40056 ap46360 ap72a62 ap8ea64
-#- apb4953 apc7859 ar43757 ar5f854 ar7d158 araf262 arc7851 are8456 at02157 at12f66 at29a59 at44553 at5fd55 at90c59 atb4055 atceb58
-#- aw18557 aw24453 aw25654 aw32e58 aw4c058 aw98357 awd2454 b10e8103 b8922103 beacb60 bj07060 bs78862 c17a8103 c5029103 c8670103 c9f38103
-#- cc3ee103 ce1b560 chc0171 chf0e66 chfd769 ck21b60 ck38a62 ck45d66 ck9c664 ckf1b67 ct25860 ct77164 ct86563 ctac564 ctcfa65 ctecf63
-#- ctf9258 d0ab9103 d79d9103 daba2103 db8c9103 dd30f65 dd9a564 de1df52 de7a557 de86169 deabd55 ds00e56 ds68460 dsa0f67 dsde261 dse5661
-#- e2efa103 e4d7d103 eb29d103 eb8ae103 ec17860 ec55a65 ed01471 ed02e57 ed09d72 ed27670 ed42473 ed55a63 ed64063 ed66a63 ed67164 ed6cb67
-#- ed8d664 ed93058 ed9d369 eda7875 edae462 edaeb59 edc9f63 ede3156 ede4f68 ede8b56 edefe55 edfbf63 ee68f60 ee8d059 eee8c53 em2c964
-#- en44558 ena8163 encf558 end4063 enf9763 ep23062 ep64d59 epda658 er0c461 er18264 er96754 erd5168 es01060 es09c62 es35158 es83f57
-#- es8f565 esa9362 et2da63 et2e453 et9b953 etbf757 ew67f74 ewbd458 ewfd858 ex36756 exbda59 f6848103 f88a862 fa8c5103 fd21f57 fd26a57
-#- fd45662 fd7ee63 fda6063 fdb3058 fde5065 ft38a56 ge05b62 ge16e59 ge25559 ge6ba61 geb0073 gebd657 ged6b61 ged8460 gn23667 gn2da58
-#- gn4b767 gn4ca67 gn72a56 gne9656 gs31a64 gsca463 gsd1e63 gt93758 he57c61 he87d59 id12161 id23554 id6e664 idc7160 idf1060 ii6e362
-#- im87767 imc2b63 in21263 in2bd54 in82d67 in93a60 in96669 inc0557 ip5b066 is24c62 it4b561 it4cf67 it57458 it63858 it67366 it73463
-#- itb4c61 ix49059 ix62760 ix7eb65 ixe5c58 ixe6e64 k09f862 ke22360 kece358 l25a253 ld11360 ld17f56 ld33c66 ld5b164 ld64670 ldb6264
-#- le15758 le19558 le61460 le7dd66 lea3057 lebd166 ll27a60 ll2d965 ll43955 ll57656 ll60855 llac966 llb3259 lld2162 me96754 mse8a65
-#- mt95863 mua4168 nd04b53 nd0f359 nd14058 nd72f60 nd77560 nd77e61 nd7af63 nd9da54 ndaaf63 ndafe61 ne94f62 ng01757 ng6dc63 nge0870
-#- ngebf60 nk52c59 nk75a63 nkd5f61 nkda763 nkdd457 ns7dc53 nsf4563 nsfd256 nt57a54 nt7d960 ntbb254 ntf7658 nv8c057 nvc8a64 ny49954
-#- ny7dc54 ny9aa59 nyf6559 oba0c58 oc06854 oc48155 oc70157 oc9c555 of20054 of7ab73 ofbaf62 ofd6d53 ok0af56 ok5d060 ok66560 ok7b654
-#- okbe563 on31768 onea162 op21861 op56e54 or10161 or67d61 ore0e59 ot90c66 ow04463 ow67055 peac064 peb4762 ped8e60 ptf6970 py84853
-#- rd1d562 rd20259 rd26b66 rd4a462 rd78160 rd7b461 rd9cb63 rdd0661 rddef59 re1ca59 re32962 re4a966 re92c59 ref6175 rk24755 rk90163
-#- rkfdb61 rm06d66 rtfff57 ry3c958 sc3c151 se7ea62 se93058 seb4767 sec7f57 sh2b160 sh39166 sh67e59 sh73266 sha6970 shcd255 she8358
-#- sk7b658 ss27062 ss6ed59 ss91356 ssc6660 st0bd67 st47165 st71567 sta7164 stb8362 std6256 sy90558 t4e8c49 te16156 te52557 te77057
-#- teb4662 tebfc66 tec5556 tec6c68 tefe958 th03760 th1db57 th36062 th43559 thc3e65 thd3d59 thefc61 thfef58 to0a758 to79f65 tod7058
-#- toe9557 toef256 tr03564 tr14563 tr5d763 tr5e655 tr67256 tr70661 tra4764 trc3758 trd9655 tre0261 ts05162 ts40063 ts84566 ts8cd66
-#- tsa9558 tsbfe56 tsf9b61 ty33356 tye1163 tyf4a68 u802856 u8adb64 u8e3a56 ub46557 ub47065 uf9d465 ufcd663 un65765 upf8367 us90361
-#- ve11f65 ve37660 ve7ab61 vec5c67 vedfd67 wnb4659 ws3ae53 ws74959 wsd7862 wsf6655 xt15773 xt17d55 xt37a66 xt3d661 xt98256 xtb9664
-#- xtc7d64 ze97256 zec1065
+# 1607c60 1617a64 1631666 165d472 1664767 16b4c61 28476103 3219c56 3d334103 64b2358 64bfe56 7df5a103 ad2a763 ad80d51 ade9e66 an2f462
+# an6dd64 at5a560 at72460 at8ac63 ay63c55 b8b43103 ce9e561 ch71563 ck77f73 ct13264 ctd2a63 de8cf62 de9f561 do73662 ds09957 ds5ee69
+# ds9ca70 dsc5f67 ec0bc59 ec149103 ed01e67 ed30765 ed36263 ed48a64 ed64b71 ed70565 ed78370 ed93d66 ed97a62 eda9a72 edb4575 edb8f54
+# ede1770 ede7264 ede9866 edeea74 ee09855 ee2a264 eea1f66 eeb7563 el02974 em59c67 enf3961 eq3a658 erae961 erb3356 es5e456 es68262
+# esa6459 esada67 ex36756 fd3af66 fpe7f58 ft38a56 ge15860 ge40457 geed660 id80859 ii74163 ila4b62 im44a60 im49466 imc2b63 in2f159
+# in39471 in7a364 in8c965 in9d863 inf4e65 ioe8254 it87f67 itec363 ixa7461 kec0556 le09a65 le3d961 ll1a069 ll74260 llad872 llbec59
+# mtd1260 nd63267 nd77e61 nd96e64 ndadd50 ndb4a66 nea9667 ng60563 nga6550 nga9465 ngd5265 no3b460 ntf1e66 ntf9470 ob74a53 oc00666
+# oc1c864 oc9c160 ofab860 off7352 om00865 om0e263 on29755 on29757 or2cf55 orb8067 ot58770 ot7cb68 ot87066 ow05e55 ow1ce56 ow30071
+# ow56061 ow62d64 ow79564 owa3956 owb3461 pl65d72 pt18357 rd62764 rd7b461 re62257 redab58 rk09069 rk6eb76 rr18963 rr3af57 rrcc657
+# rrd4157 rs08e67 rsa7966 rt4d163 rt93b69 rte7559 ryf9770 se37f59 se51559 se9df68 sea6c66 sh01965 sh1e764 sh43161 sh49f61 sh50658
+# sh5fa63 sh68658 shcdb65 skb4453 ss3f066 te70671 te95b65 thbdb57 thd5762 thdb661 thed965 tl44055 tlb4461 to3e767 to78e67 tr4ac59
+# u8b7c56 u8c7c56 ub84c56 ubf2962 ufabc66 us31861 ux21664 ve34d56 ve44461 wn61065 xp80658 xt8fc60 xte9760
+#- 0c7fc103 0c8ff103 125a8103 1617154 1661558 166a8103 1675057 168f254 16a9b64 16b1466 16be867 21a7e103 24ee5103 275c1103 2fd1a103 31012103
+#- 314bb103 3206254 321a651 322d454 3230d58 323d853 323ff58 3246e65 324de103 3254261 326f655 326ff54 3273050 32aa758 32afb63 32c8659
+#- 3a511103 489dc103 5440e103 61107103 613b0103 6439959 6457055 6477661 6481856 6488f55 64b7c55 64c8961 65103103 669eb103 6b4f8103 6bf54103
+#- 73c3a103 75279103 75e4a103 763bc103 77022103 7bcf6103 7d426103 81ab7103 8985d103 8ddae103 90480103 _8f6b63 a1f3c103 ad49456 ad9ea60 aga5160
+#- al5dd55 ale2f71 an16157 an4f461 an85561 anfa760 ap0d267 ap23560 ap46360 ap72a62 ap8ea64 apb4953 apc7859 ar43757 ar5f854 ar7d158
+#- arc7851 are8456 at02157 at12f66 at29a59 at44553 at5fd55 at90c59 atb4055 atceb58 aw18557 aw24453 aw25654 aw32e58 aw4c058 aw98357
+#- awd2454 awdf959 b558e103 beacb60 bj07060 bs78862 c8670103 c8cdc103 c9f38103 cc3ee103 ce1b560 ce2b268 chc0171 chf0e66 chfd769 ck21b60
+#- ck38a62 ck45d66 ck9c664 ckf1b67 ct25860 ct77164 ct86563 ctac564 ctcfa65 ctecf63 ctf9258 d0ab9103 d79d9103 daba2103 db8c9103 dd30f65
+#- dd9a564 ddced58 de1df52 de7a557 de86169 deabd55 ds00e56 ds68460 dsa0f67 dsde261 dse5661 e2efa103 e4d7d103 eb8ae103 ec17860 ec55a65
+#- ed01471 ed02e57 ed27670 ed42473 ed55a63 ed5f961 ed64063 ed66a63 ed67164 ed6cb67 ed8d664 ed93058 ed9d369 eda7875 edae462 edaeb59
+#- edc6061 edc9f63 ede3156 ede4f68 ede8b56 edefe55 edf1a68 ee68f60 ee8d059 eee8c53 em2c964 en39662 en44558 en91e66 ena8163 encf558
+#- end4063 enf9763 ep23062 ep64d59 ep72f64 epda658 er0c461 er18264 er96754 erdc072 es01060 es09c62 es27a65 es35158 es83f57 es8f565
+#- esa9362 et2da63 et2e453 et9b953 etbf757 ewbd458 ewfd858 exbda59 f6848103 f88a862 fa8c5103 fd21f57 fd26a57 fd45662 fd7ee63 fda6063
+#- fdb3058 fde5065 ge05b62 ge25559 ge6ba61 geb0073 gebd657 ged6b61 ged8460 gn2da58 gn4b767 gn4ca67 gn72a56 gne9656 gs31a64 gsca463
+#- gsd1e63 gt93758 he57c61 he87d59 id12161 id6e664 idc7160 idf1060 im87767 in21263 in2bd54 in82d67 in93a60 in96669 inc0557 is24c62
+#- it4b561 it4cf67 it57458 it63858 it67366 it73463 itb4c61 itf3166 ix49059 ix62760 ix7eb65 ixe5c58 k09f862 ke0fa66 ke22360 kece358
+#- l25a253 ld11360 ld17f56 ld33c66 ld5b164 ld64670 ldb6264 le15758 le19558 le61460 le7dd66 lea3057 lebd166 ll27a60 ll2d965 ll43955
+#- ll57656 ll60855 llac966 llb3259 lld2162 me96754 mse8a65 mt95863 mua4168 nd04b53 nd14058 nd17c53 nd72f60 nd77560 nd7af63 nd9da54
+#- ndaaf63 ndafe61 ne5dd63 ne94f62 ng01757 ng6dc63 nge0870 ngebf60 nk52c59 nk75a63 nkd5f61 nkda763 nkdd457 ns7dc53 nsf4563 nsfd256
+#- nt57a54 nt7d960 nta4d71 nta5f69 ntbb254 ntf7658 nv8c057 nvc8a64 ny49954 ny7dc54 ny9aa59 nyf6559 oba0c58 oc06854 oc48155 oc70157
+#- oc9c555 occa261 ocec071 of20054 ofd6d53 ok0af56 ok66560 okbe563 okea864 omfd057 on31768 onea162 op21861 op4b768 op56e54 op89852
+#- or10161 or13f60 or67d61 or93f64 ore0e59 ot90c66 ow04463 ow67055 owb7f56 peac064 ped8e60 pp92558 ptf6970 puf2f54 py84853 rd20259
+#- rd4a462 rd61666 rd78160 rd9cb63 rdd0661 rddef59 rdf1459 re1ca59 re32962 re92c59 rk24755 rk90163 rkfdb61 rm06d66 rtfff57 ry3c958
+#- ry4f464 sc3c151 se03364 se2d760 se7ea62 se93058 seb4767 sec7f57 secea64 sh2b160 sh39166 sh67e59 sh73266 sha6970 shcd255 she8358
+#- sk7b658 ss27062 ss6ed59 ss91356 ssc6660 st0bd67 st47165 st71567 sta7164 stb8362 std6256 sy90558 t4e8c49 te16156 te77057 te9cd58
+#- teb4662 tebfc66 tec5556 tec6c68 th03760 th1db57 th36062 th43559 thd3d59 thefc61 thfef58 to0a758 to79f65 tod7058 toe9557 tr03564
+#- tr14563 tr2a855 tr5d763 tr5e655 tr67256 tr70661 tra4764 trd9655 tre0261 ts05162 ts19857 ts84566 tsa9558 tsbfe56 tsd1e62 tsf9b61
+#- ty33356 tyf4a68 u802856 u8b7c54 u8e3a56 ub46557 ub47065 ue66e58 uf9d465 ul35058 un65765 us90361 ve11f65 ve2c664 ve37660 ve7ab61
+#- vedfd67 wnb4659 ws3ae53 ws74959 wsf6655 xt17d55 xt3d661 xt98256 xtb9664 xtc7d64 ze97256 zec1065
 __blood_blame
 __blood_rt_trap
 __blood_trap_arena_out_of_memory
@@ -67,18 +65,25 @@ __blood_trap_use_after_free
 __blood_trap_utf8_boundary
 blood_restore_abnormal_exit
 blood_restore_abnormal_exit_async
-blood$portal_portal.Desk.pressed$73a559f40243795c5f19ee7deac70667
+blood$std.rt.str_small_word$ebd9022497ba0ab5519ff4c0d11d2860
+blood$std.rt.str_free_slow$6ecb8df5ba3f04142b9b706cd0f830a2
+blood$std.find_byte2_far$af52a9b2ff556683e61b22f79f33934e
+blood$std.get_str_from$c1c57ebbf852cf88e00a84beb8554e3a
+blood$std.json_is_valid_utf8$40ded0aa47c2341f5daf7df560cd8306
+blood$std.find_escape_wide$e365ae082752a7bb56388f9644375907
+blood$std.json.find_escape$abd6c7dface8d4e8b42031e5147a69c6
+blood$std.valid_string_end_from$c946f6c77a5d2605c4f315e7f7ec1358
+blood$scoot_dbus_dbus.Plan.failed$78ddf910912450ab0f7532e1411ee63b
 blood$std.cursor_as_u64_unvalid$2ad330b93e62c3641512b3758dcd9b29
 blood$std.digit_run_end_slow$5943bd1d5d078f0f3ee9321e45321ff4
 blood$std.scan_number_int_slow$e2ea1e7e8d879bb6679dbe9f35e5e0ed
 blood$std.scan_number_end$25b8fbf1d6d179a2052d122cf9ab1c8c
 blood$std.json.Cursor.opt_u64$2307626d7f3cbd4100bdcca127280352
 blood$std.rt.env_has_malloc_override$ff4635c42cc099c4faf316d7904473a9
+blood$std.rt.host_multi_threaded$437332e2873ae5dd1dc742f572664033
 __blood_rehome_t_Option_Str_25ee221446dfc1f1d6f0720343e8cdf7
 __blood_rehome_t_Wish_98f9b4ff08543a76567923bcd73fa13f
 blood$portal_portal.fail_job$a4c9c2416aca0fa34af51b45dff41cc6
-blood$portal_portal.Desk.again$0b7d420592029575de0b8500704ddfeb
-blood$std.slice.swap_3a3c31446710ed09eb695b89947f6369441a45550fab70377$02220e0b15676d6635a7ec551c93e7a5
 blood$portal_portal.Portal.retry$e8ec4836ebf020f3b6cbf0286f0553af
 blood$portal_portal.Desk.lost$56016c9aa167fb9d88239df63150afc6
 blood$std.rt.buf_cache_ext_unused$1eb9354fbd78960252222415c7104a4a
@@ -88,7 +93,8 @@ blood$std.rt.slab_abandon_all$77c5decc30a11b1f8cf0923fe29388b8
 blood$std.rt.slab_give$d9f8a4c3ed8e62485955bbe6089cf0c3
 blood$std.rt.block_release$272b73143a65bcea7dc77b48e2f66788
 blood$std.rt.buf_flush_class$736899ddf6a2275d396416ea66fd8f12
-blood$std.rt.box_flush_stash_16$a9bc3cb51746efc02eb3b3edf5561fac
+blood$std.rt.box_flush_16$1212d597119655886e83cdbdd2ce8436
+blood$std.rt.buf_flush_caches$4e8ab49293c0e8632e7c945499d17bb5
 blood$std.rt.rt_prof_try_late_init$0b50b9316ea81a3c671e99d1d80d872f
 blood$std.rt.buf_flush$2e065a6dd555f0d1b37f10a9e1f942c2
 __blood_drop_t_Option_Tup2_u8_Str_27b748d9d6a27b2ab348be14ba3f0536
@@ -107,8 +113,7 @@ __blood_drop_t_Buf_Session_b0ac6683a44356aecc48766cb0155997
 __blood_drop_t_Vec_Session_1bc8ed285ccedd86dfb538c137c4db82
 __blood_drop_t_Desk_fdf38b31de06db6b686ea74ffb974cff
 __blood_drop_t_Portal_8f055fc983f2ba1edddd90672e5f59ce
-blood$scoot_dbus_dbus.sys.sweep$72fd78f6563ee687a1e6739c246c5e80
-blood$scoot_dbus_dbus.sys.close$cea3e03d016edb098078ee5920c63a08
+blood$std.os.close_quiet$b328dbe33817d26912bf27fe7338be66
 blood$scoot_dbus_dbus.Link.close$cdd1054d05b36c840dcce676813de51c
 blood$std.write_posix_all$2c95d49055ce5978d455b08fc35e7cb4
 blood$std.write_stdio_no_sigpipe$f340364e7dffe4a90975a4219d0a2530
@@ -118,7 +123,7 @@ blood$std.rt.str_clone_val$8548db5de700d38fb14206914ccef549
 blood$std.sys.SystemStdio_1bd4c0168b40fea93901e65ac19ccb1908995cc69d04$fa0040936cbf4eb4383d7af26c47b4d7
 blood$std.rt.buf_bytes_cap$4cf73f8729e50b58491bad5efb506184
 blood$portal_portal.Desk.wanted$788f071c4457dbc99820f82d395cb5a2
-blood$scoot_dbus_dbus.Writer.entry$8e7d246d555836940373ed56bdd48117
+blood$scoot_dbus_dbus.is_type$b47ba90f3d1c12abb74fb5bd44bb3738
 blood$portal_portal.put_rows$c11daeed40747ca62b8e94eb235c7b23
 __blood_drop_t_Row_9d10aac04edb66578ea4156bf1e19982
 __blood_drop_t_Job_74a20f0e80a9748cb9819795164fa0f0
@@ -126,6 +131,9 @@ blood$std.rt.buf_copy_val_aligned$7eece1b599e48ec6b73fc9fc5b2ebe2c
 __blood_retain_t_Buf_Row_30e6db0ac0f9a0ace5644e7ac077bb7e
 __blood_retain_t_Vec_Row_65c18af8230859fa52657c29684fd009
 __blood_retain_t_Row_9d10aac04edb66578ea4156bf1e19982
+blood$portal_portal.Desk.bound$1768b6cb7e3c4ba86aeaf129e382e7d8
+blood$std.Result.ok_b8aae3b1bfc481690d8a76f0150fd83aed23260d3bd60ddc0b$1d168ad01b745718c6639ee2cce7e9c4
+blood$std.remove_in_bounds_e8d97c1f88b8098b96baedbad12d3a78a4c9a97ed31$8c8af705ff89a7b251ba7dc3c472b45e
 __blood_rehome_t_Caller_b3369250100159aa22f470c8423122c5
 blood$std.rt.buf_grow_val_aligned$a17b9a2661b35ba2a7512bb800ae6f5b
 blood$std.json.Cursor.kind$9c2653ef3166ba77e2d99a28e18069a4
@@ -133,6 +141,7 @@ blood$std.json.Cursor.opt_str$85dc7b8757db6d1732c9bca14c526262
 blood$std.skip_valid_str_end_slow$6e0d941b35dd501905096b595fde004e
 blood$std.scan_plain_str_far$2911c32aad698cb605408da99a1f27e6
 blood$std.validate_compact_container$389df9356e95a94ad373960cc08bc20f
+blood$scootkit_scootkit.text.quote$a85337de1640d7b1d3170dc8ab28a242
 blood$std.rt.str_join_word$e9d009a6ada9459e9681f8b86e442562
 blood$std.rt.str_join_alloc$68d3f29975fb40ac5ed80060b02eb917
 blood$std.rt.str_push_grow$3954e8ef6b4e1ca66baa4c2816ae681c
@@ -146,8 +155,7 @@ __blood_retain_t_Option_Str_25ee221446dfc1f1d6f0720343e8cdf7
 __blood_retain_t_Wish_98f9b4ff08543a76567923bcd73fa13f
 __blood_drop_t_Option_Str_25ee221446dfc1f1d6f0720343e8cdf7
 __blood_drop_t_Wish_98f9b4ff08543a76567923bcd73fa13f
-blood$std.os.close_quiet$b328dbe33817d26912bf27fe7338be66
-blood$scoot_dbus_dbus.Conn.signal$c4edd29b0d6363f0f3ebd3b44558256b
+blood$scoot_dbus_dbus.Conn.drop_unended$09dbfaf92a4a0ea75ac751535d618aa0
 __blood_drop_t_Buf_Wish_506adcf502405ddce20a554d5f389856
 __blood_drop_t_Vec_Wish_686d5aa25066b8fb164f7b546707bf23
 blood$portal_portal.Desk.end$efb483005438448c4869cd1aaaa8ea52
@@ -155,36 +163,34 @@ blood$std.str_eq$8c1bea64fab711ef340ec2257c2841ae
 blood$portal_portal.rows_of$a0366f3962f5ec6d70462b09108cf0a2
 blood$portal_portal.Desk.tell$65896c08ae0532047d730e16cf825eba
 __blood_rehome_t_Job_74a20f0e80a9748cb9819795164fa0f0
-blood$portal_portal.Desk.rows$7c7579697df23b2e556b35c2b6f8bd09
+blood$portal_portal.Desk.asked$fbfa3e94098742838d89375ede477de4
 blood$std.json.Cursor.next_elem_unvalid$74cc264564bf1218ab46ce9ebea0133d
 blood$std.stop_at_slow$9bdba81efa367790921ca4fc504ca00c
 blood$std.skip_value_ok_with$a017e4952bf523ba0f5d4fd2095dba19
-blood$portal_portal.Portal.hear_scoot_8571387b75e0925ec16eaf08a044178c$051c3a179fec941136d90703af692884
 __blood_drop_t_Ask_b443998752dc74f4a7145335c3ad07f3
 __blood_drop_t_Vec_Job_8fe886aee42e6c2114b36767194e1a29
 __blood_drop_t_Buf_Job_3bddb5af3fe140f9fb40f941c4129f69
 blood$std.Vec.append_move_1c82489c638709bb98dc4e85b3da8dae311a6ce6d14f$6ecb727c0a027d4d4f1cad95ed17a6bd
-blood$portal_portal.Desk.stirred$de3f6cee4f050ec4f928635639c152bb
+blood$portal_portal.Desk.look$0dba66a0175af2cfc71a7d167c4f0665
 __blood_rehome_t_News_909e16222d84ed4e89d244bc2295b207
 __blood_drop_t_Buf_Row_30e6db0ac0f9a0ace5644e7ac077bb7e
 __blood_drop_t_Vec_Row_65c18af8230859fa52657c29684fd009
 __blood_drop_t_News_909e16222d84ed4e89d244bc2295b207
+blood$std.Result.ok_c940bef59ffbeaad98e703d1f7c65efe7960d37b468690d1eb$29dd53d03fdf7e003b9e3a01a16c4722
 blood$std.cursor_as_str_slow$78a2f30737ae5e9e7fa9986446556c79
 blood$std.cursor_peek_kind$af0ac926e9d06d61ae69902e8cee67b7
 blood$std.json.Cursor.find_field$4189f5c1a3ac3c8938a908fd0afd19cb
-blood$portal_portal.news$0ad71b2de9cc6dbcb3beed1f0864065b
+blood$portal_portal.read_news$d78be43f6fac63d66ffdfc8ffd20034f
 blood$std.bytes.find_byte_opt$203c0a7a6857e4d0daad6057391babf7
 blood$scoot_common_common.lines.Lines.next$65bc0836cf60b5329a35fdba2331944b
 blood$scootkit_scootkit.lines.Lines.fill$3af1e963d648b18cca49e84953468ea9
-blood$portal_portal.Portal.hear_events_9791c7b8924f0e1a3e771263eddedef$568b16fd81098658d81bf26151a60e66
 blood$scootkit_scootkit.lines.Lines.flush$61068dedb9ae1253d29ff514b0340fe2
-blood$scootkit_scootkit.lines.Lines.say$bfd44cf71739b199047afc1af3b78e8a
 blood$std.copy_bytes_bulk$c767e70c1785db031517d795c43c02fb
 blood$std.os.unix_path_has_nul_long$cafd5d0cf4c2a50c3d49d082b81c908d
 blood$std.os.unix_connect_with$f9629c5968d531203dd6fccbe79ce9d7
-blood$scootkit_scootkit.lines.Lines.dial$cb0dd3171ed8b753c73f7d17313ea69c
 blood$portal_portal.Portal.subscribe$4c6f6d49b919dc1d499911269e225c88
 blood$std.find_byte_one$f8415056ffc785a8d5fe54ea2ef41aac
+blood$scoot_dbus_dbus.Writer.deeper$d512b4c5d168c73f68978aae6664801c
 blood$scoot_dbus_dbus.Writer.array$9ed126892d766cb5a085321c14d92847
 blood$portal_portal.is_plain$a966b87cf70b62051b267b2d6dca5def
 blood$portal_portal.Desk.remember$e6efd1981fc7847900f2255de0fbade5
@@ -194,13 +200,13 @@ blood$scoot_dbus_dbus.Reader.array$b2d24869c16d534e404ec0f61522e2b9
 blood$scoot_dbus_dbus.alignment$e0dc26b4097e8d2f4cf456fa7259408c
 blood$scoot_dbus_dbus.Reader.skip_array$eb55269ca04fbceab53be03f0f98efc5
 blood$scoot_dbus_dbus.Reader.skip_one$ecdefa5cd2b86880d86df3fc7afc97fe
-blood$scoot_dbus_dbus.is_signature$c4014719ccaf80755223f8fac95712d6
 __blood_drop_t_Result_Str_Str_d7ca61a427eab7f81fa531835b1c9a87
 blood$portal_portal.Desk.app_of$89c72c77788825725621ceb2d46178ec
 blood$std.bytes.utf8_safe_prefix_len$b95833a99698647718b0fa377f011414
 __blood_drop_t_Buf_Deed_be87cfc9063a8078a04a061eedc0ec8c
 __blood_drop_t_Vec_Deed_20a507a16becddb4835c759104146d17
 __blood_drop_t_Deed_b8fa3e2bdef1bb06b7d6f075cac053cf
+blood$portal_portal.refuse$156da574686a59ed9f43bce5b3762ba2
 __blood_drop_t_Call_57d7d2717a18860df099e2925c852dba
 __blood_rehome_t_Call_57d7d2717a18860df099e2925c852dba
 blood$std.find_byte_far$3f47520f0cfb046794362a173c34c28f
@@ -212,43 +218,44 @@ blood$std.rt.str_copy_bytes$3df0532b986f1216a8fed06aa9e29db4
 blood$std.rt.str_slice_v2$a7ebe594627c9aa1dd5b0d401457f245
 blood$std.text.lines$aae989fa3ba0b5c5d2c10c4572f5a83d
 blood$std.rt.exit_blocking$9f03ff2cec9f7387bbbff5258faaa0ac
-__blood_drop_t_Buf_u8_b7cb056e25b4444f47a3fa38f7535739
-__blood_drop_t_Bytes_9579665d8346fc355bfb6a2c3adb0828
 blood$std.rt.te_parse_machine_bytes$2e29eb69cd52a85919e893f964e444d0
 blood$std.rt.linux_platform_cstr_arch_word$db310bb864c4f9c855868b09b2cd5152
+blood$std.rt.linux_auxv_arch_word$26b03774387c010e1a1e7c8dc3879753
 blood$std.os.read_file$5402eee8272c2e6ffac6d60f0c4529e2
 blood$std.rt.enter_blocking$8031c6f452134338237bce72fdcf7520
 __blood_drop_t_Heard_56e1599ece551d965488f1afc17b754b
 __blood_drop_t_Caller_c3719eb9caf32e3381ca602d441bbc77
 blood$scoot_dbus_dbus.Conn.reply_later$b3d9f05beedfa509813bc454c507b782
 blood$std.bytes.of_str$53e455f60bee9a6e4bfabff21d7c4472
-blood$portal_portal.refuse$156da574686a59ed9f43bce5b3762ba2
 __blood_rehome_t_Str_ba7992b8bbece8fbe2a98561824a235a
 blood$portal_portal.Desk.go_on$810e57b26bea9ea14ae736b6896392fe
 blood$portal_portal.Desk.gone$dab3de8737cad71760015a6fae9db20d
-blood$scoot_dbus_dbus.Writer.variant$a5f77d5a55f7dd4b7e456166377dca02
+blood$scoot_dbus_dbus.Reader.done$850e50d5ac81eb88f1932d5d3f52e929
 blood$scoot_dbus_dbus.Conn.reply$c04fcfbc4c6ed030fd50d3d112697eab
 __blood_drop_t_Caller_b3369250100159aa22f470c8423122c5
 __blood_rehome_t_Heard_56e1599ece551d965488f1afc17b754b
 __blood_drop_t_Tup3_Str_Str_Str_e77a4e2e37c85fe8445cc10c5b641376
 __blood_drop_t_Arr4_Tup3_Str_Str_Str_8f7864a52572fb88e2c183cd72cd5693
-blood$std.bytes.to_str$78f1cdc24c6e43090d77a3c770152b3b
 blood$std.text.from_utf8_lossy$c79d4a12e9e14b1af45b014339158ac0
-blood$portal_portal.Portal.on_call_c6336c15d221718e9c075efc631c8136d72$949d8510f5065edc32cf4e6a00cdd07f
+blood$portal_portal.Portal.on_call_ee4eba321b15bb2327639a817eb279b9b17$0192a5a1b0fc87e0bb48bd0cfeda0a59
+blood$scoot_dbus_dbus.Conn.granted$0e81cdbd21ae379d4071bfb1e3de62e1
 blood$std.remove_in_bounds_3f5aa286caa072949902e30605e58a0d5df2fe15557$6d8d42e36bd0ced6063dfd946bf42a52
 blood$scoot_dbus_dbus.is_member$84383333ec63e84b49c9cd98372a7e2d
 blood$scoot_dbus_dbus.is_path$e589a9b9ea7bb57f8a69ef6871e6c09c
-blood$scoot_dbus_dbus.Writer.end$904e9b6e1646b9e6d28b256717d784b2
+blood$scoot_dbus_dbus.Conn.request_name$460eca33b79ee5f0e97d6e3d557480b3
 blood$std.validate_utf8_slow$8c27abc0a58759421fd0c2bb3854210b
 blood$scoot_dbus_dbus.Conn.ask$572adbe4b15a96bda1d3448bcbbcce62
-blood$portal_portal.Portal.on_bus_57a0fb13d1010f8ea1e043fe0e6436a578f2$a23a2d24dd85aba6c009bc6c8c0c0889
+blood$std.bytes.eq$4f1f1326a05240e70c3d2ab15f50d4ff
+blood$scoot_dbus_dbus.Conn.welcome$28134bd403672c072f977e061ab98423
 blood$scoot_dbus_dbus.Message.at$db469dc10e7ebfa46f237b7e161ef677
 blood$scoot_dbus_dbus.Conn.answered$2e69bed9e1ed5c2d7cec0429c16f2dcb
 blood$scoot_dbus_dbus.fields_end$9604e6b6b44cf22f37a112d0ba1c8acc
-blood$scoot_dbus_dbus.Reader.closed$f1ae69c4a857d285be015e8a2d567ede
-blood$scoot_dbus_dbus.Reader.take$0facfdf86af82b02705022acc6c075e3
+blood$scoot_dbus_dbus.Reader.text$37a4c53ff217a8bdadcf263ecaac3b1d
 blood$scoot_dbus_dbus.parse$b62d2f25e83b16a54cc8ea2542ccdc1f
+blood$scoot_dbus_dbus.Writer.end$904e9b6e1646b9e6d28b256717d784b2
 blood$std.rt.buf_resize_realloc$f548adc328da3ed25a3a8b4f9f4e4551
+blood$scoot_dbus_dbus.Writer.fits$8cdc66b7d25499db665418a3e68adbd2
+blood$scoot_dbus_dbus.Writer.align$236e7c13cbbc77de5bc9932151566abc
 blood$std.bytes.validate_utf8$0b404830786ef431195bc7a0693fe3ea
 blood$scoot_dbus_dbus.Writer.text$d7f46f9878680b4ef3bbf896ca435f35
 blood$scoot_dbus_dbus.type_end$68d232547f8e19e0bab36706ce79fb4d
@@ -261,24 +268,26 @@ blood$scoot_dbus_dbus.Conn.start_call$ae91c46bd1854dfe13e59e164f376824
 blood$std.find_pair_slice$1baacfd1461a81333bb77a174be47bf8
 blood$scoot_dbus_dbus.Link.finish$553f067388abf75a4e02e1d3fa933350
 __blood_drop_t_Lines_24a1813b581f180520839bf3163d4968
-blood$scootkit_scootkit.lines.Lines.close$78d85ef6e183bc47e5f7301e30c0b293
-blood$portal_portal.Portal.act_670d2c963da7b1060d55ee210e9947be810421c$96bf3189167ecfc0b1f94ecc0ac25b1c
+blood$portal_portal.Desk.waits$400c1a5c895323e709185ac28dad4fb0
+blood$portal_portal.Portal.act_df2543ba828de65864e2335f573de919794e8f6$526425c95f67f05c088d33da1696b380
+blood$scoot_dbus_dbus.Span.of$baf1233daf4eb2810fbe69b0ae39ad78
 blood$std.find_in_slice$5f24a2bb8ca9867c5d79bf8eacb00234
 blood$std.rt.tune_glibc_mmap$7d9699b4c00d92b5eb7862a5721964e7
 blood$std.rt.buf_block_flags$af50ef993edf836e569e49104005d711
 blood$std.rt.buf_alloc_class_slow$0c1c0dd00805164af38968280a1bdeb3
 blood$scoot_dbus_dbus.message_len$9e01dfcb73e522a04cce792e7475a01d
-blood$scoot_dbus_dbus.Link.turn$6de13e351066f783705b8a764bf830c0
-blood$scootkit_scootkit.lines.Lines.wants$49eeb4418dd2d384f300efc32139520b
-blood$scootkit_scootkit.turn.Turn.on_7ae49a25e7ba9109c34b381f0183c0f5f$c6a9432f416d980558b9e7eec24616d1
-blood$scoot_dbus_dbus.Link.wants$476a4565c914e5013a6cca9ab13298f4
+blood$scoot_dbus_dbus.sys.fill$df5120e93363a078dd2f7a565800c52f
+blood$scootkit_scootkit.turn.Turn.wait_734a8ab3225d8d6ad10106fb6cff5bb$7ee45c374eca565fd6ba25fc470fade4
+blood$scootkit_scootkit.turn.Turn.on_cf6e1deb8ba7a600507a6c5df6b4588ff$c124e59f7cb63578d0685ad6e6eb1444
+blood$portal_portal.Portal.step_7d73dacc72f594605b9f2d3f1e0ce0ff2b4587$32d777b6f724c9445a2af45b71ae3c04
 blood$std.rt.rt_host_alloc_aligned$84fd9c3dc8cf589c4480b8d05bce8f2d
-blood$scootkit_scootkit.turn.Turn.still_c2c03b34dca5be6a412c4c7b2e1690$775be1101bc9fd2a5e7f45576eb3b08e
-blood$scootkit_scootkit.lines.Lines.new$8f04edb348c6cfe894c29c5bd5e19d4e
+blood$std.env_name_ok$7b63d53c5e45578fb089f00a97b24454
 blood$scootkit_scootkit.control.scoot_path_7ac0ecadef39d3aca0096eb4c59$8bfbd434323ce89e0d41858dfb1bc1d5
 blood$scoot_dbus_dbus.sys.flush$ddb305ace4cc2ed550a92118c31ce979
 blood$std.rt.rt_clock_ns$b3aa7ca8cc9e4fe83d7be0c518b6eca4
 blood$std.rt.monotonic_ns$f78b81a16a7452c944b247d2cd2ecfff
+blood$std.clamp_within_98bc30068733a8d1f0964e23345444857c9a2b723d6d26d$7b40e9fadcc70c749c3c0f3f904c7926
+blood$std.clamp_bounds_ok_806bf9acb76166c46b5cbc72af3c53357d2d18ca7cc3$1985ac891ea97e61e0829936d2b03db0
 __blood_drop_t_Buf_i32_252868bfd0f95154993444ee798159e2
 __blood_drop_t_Vec_i32_3558785a3509fb809dfe585c2b50dbfc
 __blood_drop_t_Buf_Waiting_15f59b8d5a6491dfbf06fed97edcabfa
@@ -289,20 +298,19 @@ __blood_drop_t_Conn_0d80d37a2611311866be2985071f7525
 blood$std.rt.buf_regrow_u8_val_slow$86dbf92f765a75f287c136663f1f1675
 blood$std.rt.buf_free_sized$1203f36ed98341213441a5574d6ba7e6
 blood$std.rt.buf_regrow_empty_miss$486c0d074b02631d0161784296a207d8
+blood$scoot_dbus_dbus.sys.watch$37923bb2f5f241d1a4dd46685d577b84
 blood$std.bytes.rfind_byte$ca748ea24fe3efa78c53e9cd55dee11e
 blood$scoot_dbus_dbus.Link.dial$141ff100a54ebe684520c1274a11dccc
 blood$priv._own.s86575fff17699b3fe388f831917a8322a25a6bbe569691a84078f$a2a6d68ab76bbb4abde2b3f8aae7473c
 blood$std.rt.buf_regrow_u8_val$4ef43770e626996a578fa49f8855c20c
-blood$scoot_dbus_dbus.Link.open$9e91e4b7931b24029e2b03d0b9a29a65
+blood$scoot_dbus_dbus.Conn.new$791fb7e347c53846b2836d339e4b6a17
 blood$std.rt.buf_free_bytes$651ef464213c4dc5f4181db992a69024
 blood$std.rt.buf_resize_aligned$04e0d9b10b796a11a9df26cd86c20352
 blood$std.rt.buf_grow_val_slow$086fd21d49d68fe07a3439b208ed18df
 blood$std.rt.buf_grow_val_miss$d09ea0b424d08a2d932e333519b3d290
 blood$std.rt.buf_grow_val$ae3f04db7e34f36cb67e724ebf31c03f
 blood$scoot_dbus_dbus.unescape$175bdca73588f19186d568f884ab0bd6
-blood$std.bytes.eq$4f1f1326a05240e70c3d2ab15f50d4ff
 blood$std.rt.slab_check_listed$fbeeaacfd20c6bf3a293ae3e8d1b020a
-blood$std.rt.slab_range_widen$3966e8866e940ba9fba3e540bc22ae47
 __aarch64_cas8_acq_rel
 __aarch64_ldadd8_acq_rel
 blood$std.rt.slab_chunk_new$6f8580b861bd3cf097f8d4cfee6bc972
@@ -326,7 +334,6 @@ blood$std.rt.ffi_arena_cstr_to_str$2222970dd65fc588a8c84f9512c93a37
 blood$std.getenv_posix_str$b0a086e95242e8ddd88ed1ae67d813c0
 blood$std.text.find_byte_in$126f2531a12405a79632a4c277f04bbf
 blood$std.sys.SystemEnv_b93bd149dee557bdb6e191ee1c32e9b3374c2499330ac5$33613248b7cbec60a2ae20f8db5ac6ea
-blood$portal_portal.serve_0f3530819353b979af25d3407b0aef64698b1f75f646$e34f6e7798bd673de4da52710b950851
 __blood_drop_t_Buf_Str_d0da85a0f3415bd9d81404b16c19dbdf
 __blood_drop_t_Vec_Str_64c5f9523f2d50c3ddb2da5ea4b6f26c
 blood$std.rt.arg_at$f5ee35c97ae36ae68c070f202bcdd151
@@ -351,10 +358,8 @@ __aarch64_cas4_acq_rel
 blood$std.rt.rt_once_commit_u32$d91c3a422a41af975ddcb9ad8b71d5d2
 blood$std.rt.asan_nocache_flag$8b93abc68b68c886999ba6a593d3904e
 blood$std.rt.rt_dlsym_optional$d0da7aa845943da3d456d43b770fc6aa
-blood$std.rt.host_multi_threaded$437332e2873ae5dd1dc742f572664033
 blood$std.rt.rt_sanitize_init$e0d0da862926e11867549a91bc081a25
 blood$std.sigpipe_ignore_permanent$37edbb429cdb2dcfe9e142b8314e0803
-blood$scootkit_scootkit.base.keep_std_80251ea3bba148bba7dfe3d4e5980467$5edfeb89993186f771f50d886152bd93
 blood$portal_portal.main$efc27b2975992727e4cfc692cc1fd6be
 main
 __blood_rt_thread_init

@@ -24,9 +24,7 @@ __pycache__/
 
 # Blood's own skill, which the flake's shells link (nix/blood-skill.nix).
 /.claude/skills/blood
-/.claude/skills/blood.tmp.*
 /.agents/skills/blood
-/.agents/skills/blood.tmp.*
 
 # Blood's store, which `blood check` makes beside the workspace.
 .blood/

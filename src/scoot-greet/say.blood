@@ -12,7 +12,7 @@ pub fn say(level: Level, text: str) needs { std.sys.Env, std.sys.Fs, std.os.Libc
 }
 
 /// How systemd names the stream behind a descriptor.
-fn stream_of(fd: i32) -> str needs { std.sys.Fs } {
+fn stream_of(fd: i32) -> str needs { std.sys.Fs, std.os.Libc } {
     let file = std.os.from_raw(fd)
     let name = try {
         let s = std.sys.Fs.stat_fd(file)?

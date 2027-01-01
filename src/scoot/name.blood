@@ -48,7 +48,7 @@ priv fn hold(path: str, lock: (str) -> Result<i32, i32>) -> i32 needs { std.sys.
 }
 
 /// Whether `path` still leads to the file that is open here.
-priv fn is_at(file: i32, path: str) -> bool needs { std.sys.Fs } {
+priv fn is_at(file: i32, path: str) -> bool needs { std.sys.Fs, std.os.Libc } {
     let fd = std.os.from_raw(file)
     let same = try {
         let (ours, there) = (std.sys.Fs.stat_fd(fd)?, std.sys.Fs.stat(path)?)

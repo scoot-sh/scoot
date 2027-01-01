@@ -7,16 +7,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798765136,
-        "narHash": "sha256-dceHtZMatqJ5XJ61TQwkPN+y4TqNpKlCKa6k5tzkXZk=",
-        "ref": "refs/heads/main",
-        "rev": "3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f",
+        "lastModified": 1798821635,
+        "narHash": "sha256-iAUKAzmJhPcwcNNYXWjyFXtIBtoWm3bknes3lK4Dsfo=",
+        "ref": "HEAD",
+        "rev": "a022f1482203368603b78510ae6df6babdb8f426",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/steveyackey/blood-nix"
       },
       "original": {
-        "rev": "3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f",
+        "rev": "a022f1482203368603b78510ae6df6babdb8f426",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/steveyackey/blood-nix"
