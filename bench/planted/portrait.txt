@@ -65,6 +65,20 @@ if w.clients[c].lenses[i].window == id && !w.clients[c].lenses[i].live() { w.sto
             end_portrait(mut sh, i)
 >>>>
 
+<<<< scootlaunch/switcher.blood  # a window that is back in the list at once has lost its picture
+            a.place(mut sh)
+            if a.stale
+====
+            a.place(mut sh)
+            if s.windows is .Some(_) { a.forget_shots(false) }
+            if a.stale
+>>>>
+
+<<<< scootlaunch/shots.blood  # the pictures of windows that closed are kept while the switcher is open
+    if a.stale == .All { a.forget_shots(false) }
+====
+>>>>
+
 <<<< scootui/portrait.blood  # red and blue are exchanged
 scootui.draw.layer.mean(rb, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb >> 32, n) << 16
 ====

@@ -9,6 +9,9 @@ fn App.portray(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, s
     let .Some(size) = sh.size(a.id) else { return }
     let box = (px(scootlaunch.cards.SHOT_W, size.scale120), px(scootlaunch.cards.SHOT_H, size.scale120))
     if box != (a.shot_w, a.shot_h) { a.forget_shots(true); a.shot_w = box.0; a.shot_h = box.1; a.stale = .All }
+    // Here and not when the list comes: a window that left it and is back by now is still asked
+    // for, so its picture would not come again.
+    if a.stale == .All { a.forget_shots(false) }
     let ids: [u64; 8] = [0; 8]
     let n = std.num.min(a.range.to - a.range.from, 8)
     for i in 0..n { ids[i] = a.cards.all[a.range.from + i].id }

@@ -396,6 +396,8 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if x[0].to_u64() >= g.own.len() || g.own[x[0]].kind is .Nothing || !g.spent[x[0]] && !(g.own[x[0]].kind is .WlCallback) { return "an id given back that was not given up" }
             g.own[x[0]] = scoot.wire.Object {}
             g.spent[x[0]] = false
+            // What the former object of that number was told after it was destroyed.
+            without(mut g.answered, x[0])
         }
         (.WlBuffer, 0) => g.released.push(object)
         (.ZwpLinuxBufferParamsV1, _) => if !put(mut g.answered, object, true) { return "a buffer made twice" }

@@ -120,6 +120,26 @@ test "a buffer is made at once or later, shown, and let go of" {
     }
 }
 
+test "what was destroyed before its buffer was made takes nothing from who has its number next" {
+    let e = stage()
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", 6, m)
+    assert e.go() == ""
+    let first: u32 = 0
+    for fd in 70i32..73 {
+        let x = e.g.fresh()
+        if first == 0 { first = x }
+        assert x == first
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, m, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, fd, 0, 0, 400, 0, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, 100, 100, XRGB, 0)
+        // It does not wait for the answer, which comes all the same.
+        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, x)
+        assert e.go() == "" && e.g.times(x, 0) == 1
+    }
+    assert e.w.clients[0].loose == 0
+}
+
 test "one that is replaced is released, and may be shown again" {
     let o = tried(Try {}, true)
     let (s, x, _) = o.e.g.open(mut o.e.w)

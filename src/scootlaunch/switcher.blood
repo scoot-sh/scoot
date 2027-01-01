@@ -135,7 +135,6 @@ fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs
         .Show => {
             a.place(mut sh)
             if a.stale == .Nothing { a.was = was }
-            if s.windows is .Some(_) { a.forget_shots(false) }
             a.stale = if moved && a.range == range && a.stale != .All && a.id != 0 { .Choice } else { .All }
         }
     }
