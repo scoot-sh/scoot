@@ -1,0 +1,117 @@
+/// What a client piles up past its budget is not drawn, and nobody is cut off for it.
+namespace scoot.plan
+
+priv const W: i64 = 1280
+priv const H: i64 = 800
+priv const ALL: scoot.world.Rect = scoot.world.Rect { x0: 0, y0: 0, x1: W, y1: H }
+
+/// A see-through picture over all of the screen that is made smaller from `k` times its size.
+priv fn layer(client: u32, key: u64, k: i64) -> scoot.world.Piece {
+    scoot.world.Piece { key, spot: scoot.world.Spot { client, surface: key.to_u32() }, whole: ALL, seen: ALL, from: scoot.world.Rect.sized(0, 0, W * k, H), fd: 3, width: W * k, height: H, stride: W * k * 4, alpha: true }
+}
+
+/// A world of `n` clients that show nothing yet.
+priv fn world(n: u64) -> scoot.world.World {
+    let w = scoot.world.World.new(W, H)
+    for _ in 0..n { let _ = w.join(1) }
+    w
+}
+
+priv fn keys(p: Plan) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for x in p.pieces { out.push(x.key) }
+    out
+}
+
+/// How many layers of client 0 stay of `n`, and that those are the uppermost.
+priv fn left(mut p: Plan, w: scoot.world.World, n: u64, k: i64) -> u64 {
+    p.pieces.clear()
+    for i in 0..n { p.pieces.push(layer(0, i + 1, k)) }
+    p.keep_affordable(w, W * H)
+    let all = keys(p)
+    for i in 0..all.len() { assert all[i] == n - all.len() + i + 1 }
+    all.len()
+}
+
+test "of a pile the uppermost stay, as many as there is time for" {
+    let (p, w) = (Plan.new(), world(1))
+    // Laid down as they are, they cost little.
+    assert left(mut p, w, 150, 1) == 150
+    assert left(mut p, w, 4000, 1) < 165
+    // Mixed from vast buffers, much.
+    assert left(mut p, w, 3, 40) == 3
+    let few = left(mut p, w, 60, 40)
+    assert few >= 3 && few <= 5
+    // One that is larger costs no more: only what is shown is read.
+    assert left(mut p, w, 60, 4000) == few
+    assert !w.clients[0].failed
+}
+
+test "nobody pays for another's pile" {
+    let (p, w) = (Plan.new(), world(2))
+    p.pieces.push(layer(1, 1000, 40))
+    for i in 0..60u64 { p.pieces.push(layer(0, i + 1, 40)) }
+    p.pieces.push(layer(1, 1001, 40))
+    p.pieces.push(scoot.world.Piece { key: 1002, whole: ALL, seen: ALL, color: 0x80000000 })
+    p.keep_affordable(w, W * H)
+    let all = keys(p)
+    assert all[0] == 1000 && all[all.len() - 2] == 1001 && all[all.len() - 1] == 1002 && all.len() < 10
+}
+
+test "what is hidden goes first, and only from who has too much" {
+    let (p, w) = (Plan.new(), world(2))
+    p.pieces.push(layer(1, 1, 1))
+    p.pieces.push(layer(0, 2, 1))
+    for i in 0..20u64 { p.pieces.push(scoot.world.Piece { solid: ALL, ..layer(0, i + 10, 40) }) }
+    p.keep_affordable(w, W * H)
+    assert keys(p) == [1, 29]
+}
+
+test "programs of X have more, for they are one client" {
+    let (p, w) = (Plan.new(), world(1))
+    let few = left(mut p, w, 60, 40)
+    w.x.client = 0
+    let more = left(mut p, w, 60, 40)
+    assert more >= 3 * few && more < 60
+}
+
+test "for a GPU it counts what is copied to it, and a vast photo is shown" {
+    let (p, w) = (Plan.new(), world(1))
+    p.copies = true
+    assert left(mut p, w, 1, 400) == 1
+    assert left(mut p, w, 2, 100) == 2
+    assert left(mut p, w, 300, 100) == 2
+    // One that its GPU drew is not copied.
+    p.pieces.clear()
+    for i in 0..40u64 { p.pieces.push(scoot.world.Piece { image: 7, ..layer(0, i + 1, 100) }) }
+    p.keep_affordable(w, W * H)
+    assert p.pieces.len() == 40
+}
+
+test "pictures side by side are always drawn, however they are turned and shrunk" {
+    assert prove.flaw(verify.check(seed: 21, trials: 3000) { mut t =>
+        let (p, w) = (Plan.new(), world(1))
+        // Strips, as windows lie, each from a buffer of any size.
+        let (x, n) = (0i64, 1 + t.pick(8).to_i64())
+        for i in 0..n {
+            let end = if i == n - 1 { W } else { W * (i + 1) / n }
+            let seen = scoot.world.Rect { x0: x, y0: 0, x1: end, y1: H }
+            let (bw, bh) = (1 + t.pick(1u64 << t.pick(16)).to_i64(), 1 + t.pick(1u64 << t.pick(14)).to_i64())
+            p.pieces.push(scoot.world.Piece { whole: seen, seen, from: scoot.world.Rect.sized(0, 0, bw, bh), width: bw, height: bh, transform: t.pick(8).to_i32(), ..layer(0, i.to_u64() + 1, 1) })
+            x = end
+        }
+        p.keep_affordable(w, W * H)
+        p.pieces.len().to_i64() == n
+    }) == ""
+}
+
+test "a size that no buffer has is counted without a fault" {
+    let (p, w) = (Plan.new(), world(1))
+    for side in [1i64, (1 << 31) - 1] { for far in [1i64, 1 << 40] { for transform in [0i32, 1] {
+        let x = scoot.world.Piece { whole: scoot.world.Rect.sized(-5, -5, far, far), from: scoot.world.Rect.sized(0, 0, side, side), width: side, height: side, transform, ..layer(0, 1, 1) }
+        p.pieces.clear()
+        p.pieces.push(x)
+        p.keep_affordable(w, W * H)
+        assert x.cost(false) > 0 && p.pieces.len() == 1
+    } } }
+}

@@ -1,0 +1,91 @@
+# What one client may have drawn in a frame, and reading only what is shown of a vast buffer.
+# Seen by budget_tests, blend_tests and picture_tests of scoot.
+
+<<<< scoot/few.blood  # all of a vast buffer is read for a small picture, and everybody waits for seconds
+how_many(step_x, step_y, sideways) >= if
+====
+how_many(step_x, step_y, sideways) >> 30 >= if
+>>>>
+
+<<<< scoot/few.blood  # a small picture of a turned buffer has its rows exchanged
+if f.down > 0 { (0u64, 4u64) } else { (4u64, 0u64) }
+====
+if f.down > 0 { (0u64, 4u64) } else { (0u64, 4u64) }
+>>>>
+
+<<<< scoot/few.blood  # a small picture takes its last column from beside the buffer
+std.num.clamp(at + k, 0, f.last) * f.along
+====
+(at + k) * f.along
+>>>>
+
+<<<< scoot/few.blood  # a row that is still of use is not taken over
+        if p.lower.row == upper { std.mem.swap(mut p.upper, mut p.lower) } else {
+====
+        if p.lower.row == upper { } else {
+>>>>
+
+<<<< scoot/few.blood  # the crop of a turned buffer is left out
+piece.offset + piece.from.y0 * piece.stride + piece.from.x0 * 4
+====
+piece.offset + piece.from.y0 * piece.stride
+>>>>
+
+<<<< scoot/blend.blood  # each pixel of a small picture is its left neighbor alone
+pixel_at(src, k + 1), pixel_at(src, k + 3)
+====
+pixel_at(src, k), pixel_at(src, k + 3)
+>>>>
+
+<<<< scoot/budget.blood  # what a client piles up is drawn without end
+    if fine { return }
+====
+    if fine || !fine { return }
+>>>>
+
+<<<< scoot/budget.blood  # what is hidden takes the place of what is seen
+if p.costs[c].1 > most || lid.covers(x.seen) {
+====
+if p.costs[c].1 > most {
+>>>>
+
+<<<< scoot/budget.blood  # a vast photo by itself is not shown
+if p.costs[c].1 > most ||
+====
+if p.costs[c].1 + x.cost(p.copies) > most ||
+>>>>
+
+<<<< scoot/budget.blood  # one client's hidden window goes for another's pile
+            if p.costs[c].0 > most {
+====
+            if p.costs[c].0 > 0 {
+>>>>
+
+<<<< scoot/budget.blood  # shrinking from a larger buffer costs more, though no more is read
+std.num.min(read, scoot.paint.FEW) }
+====
+read }
+>>>>
+
+<<<< scoot/budget.blood  # all programs of X have what one program has
+    if w.is_x(c.to_u32()) { most * MOST_OF_X } else { most }
+====
+    most
+>>>>
+
+<<<< scoot/budget.blood  # what is copied to a GPU costs nothing
+if x.image == 0 && x.flat is .None { 4 * x.width * x.height } else { 0 }
+====
+0
+>>>>
+
+<<<< scoot/budget.blood  # what a GPU drew is counted as if it were copied
+if x.image == 0 && x.flat is .None {
+====
+if x.flat is .None {
+>>>>
+
+<<<< scoot/glass.blood  # the GPU is given as much to copy as a client likes
+        p.plan.copies = true
+====
+>>>>

@@ -1,0 +1,68 @@
+/// What one client may have drawn in a frame. Everybody waits for a frame, and a client can
+/// pile up surfaces without end. Past its budget its lowest ones are left out: it is not cut
+/// off, as an honest program would lose its work.
+namespace scoot.plan
+
+/// For each pixel of the screen, in the units of `Piece.cost`. That is more than any one picture
+/// takes there, so windows side by side are always drawn. At 1920x1080 it is a tenth of a second,
+/// or 160 layers that are only laid down.
+const MOST: i64 = 160
+/// A smaller screen has the budget of one of 1280x800: small pictures cost little.
+const LEAST: i64 = 1280 * 800
+/// All programs of X are one client.
+const MOST_OF_X: i64 = 4
+/// A GPU may have so many pixels copied to it that a photo or two far larger than the screen are shown.
+const MOST_COPIED: i64 = 1 << 29
+
+/// A row that is laid down, one that is mixed, and a piece, beside their pixels.
+const ROW: i64 = 32
+const MIXED_ROW: i64 = 200
+const PIECE: i64 = 1000
+
+/// About how long drawing all of a piece takes, in thirds of a nanosecond: measured with pixels that are all
+/// different, on an x86-64 server. For a GPU what counts is the copy, the first time to memory that is new.
+pub fn scoot.world.Piece.cost(x: scoot.world.Piece, copies: bool) -> i64 {
+    let (area, rows) = (x.seen.area(), x.seen.height())
+    if copies { return PIECE + 3 * area + if x.image == 0 && x.flat is .None { 4 * x.width * x.height } else { 0 } }
+    if x.flat is .Some(_) || x.is_plain() { return PIECE + area + ROW * rows }
+    let sideways = x.transform % 2 == 1
+    let (across, along) = if sideways { (x.from.height(), x.from.width()) } else { (x.from.width(), x.from.height()) }
+    let read = scoot.paint.how_many(scoot.paint.walk(0, across, x.whole.width()).0, scoot.paint.walk(0, along, x.whole.height()).0, sideways)
+    PIECE + area * (16 + if sideways { 4 * std.num.min(read, scoot.paint.FEW_ASIDE) } else { 2 * std.num.min(read, scoot.paint.FEW) }) + MIXED_ROW * rows
+}
+
+/// Leaves out what goes past a client's budget on a screen of so many pixels.
+/// It looks at what there is, not at what changed: else a surface would come and go.
+fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
+    p.costs.clear()
+    for _ in 0..w.clients.len() { p.costs.push((0, 0)) }
+    for x in p.pieces { if x.is_drawn_for_client() { p.costs[x.spot.client].0 += x.cost(p.copies) } }
+    let fine = true
+    for c in 0..p.costs.len() { if p.costs[c].0 > p.budget(w, c, pixels) { fine = false } }
+    if fine { return }
+    // What hides most of all that lies below.
+    let lid = scoot.world.Rect {}
+    let i = p.pieces.len()
+    while i > 0 {
+        i -= 1
+        let x = p.pieces[i]
+        if x.is_drawn_for_client() {
+            let c = x.spot.client.to_u64()
+            let most = p.budget(w, c, pixels)
+            // One that alone takes more is drawn. Nobody misses what is hidden.
+            if p.costs[c].0 > most {
+                if p.costs[c].1 > most || lid.covers(x.seen) { p.pieces[i].seen = scoot.world.Rect {}; continue }
+                p.costs[c].1 += x.cost(p.copies)
+            }
+        }
+        if x.solid.area() > lid.area() { lid = x.solid }
+    }
+    p.pieces.retain { x => !x.seen.is_empty() }
+}
+
+priv fn Plan.budget(p: Plan, w: scoot.world.World, c: u64, pixels: i64) -> i64 {
+    let most = std.num.max(std.num.max(pixels, LEAST) * MOST, if p.copies { MOST_COPIED } else { 0 })
+    if w.is_x(c.to_u32()) { most * MOST_OF_X } else { most }
+}
+
+priv fn scoot.world.Piece.is_drawn_for_client(x: scoot.world.Piece) -> bool { x.spot.is_some() && x.art == 0 }

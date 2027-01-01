@@ -85,6 +85,19 @@ def layers_stretched(w): layers(w, 0, (1000, 700))
 def layers_turned(w): layers(w, 1, (1280, 800))
 
 
+# Made much smaller. All of each buffer was read, and others waited for 3.8 and 4.7 s. They are not
+# cut off: what is too much for one client is left out.
+
+def shrunk(w, n, turn, own, to):
+    c, o = w.client('h'), w.client('o'); s = fullscreen(w, c); b = c.buffer(*own, 0x01010101); vp = c.bind('wp_viewporter')
+    def make(x, i): x.set_buffer_transform(turn); vp.get_viewport(x).set_destination(*to); x.attach(b, 0, 0)
+    x = pile(c, s, n, make)[-1]; s.commit(); pour(c, batch(c, c.display.sync)); waits(w, o, 1); w.notes.append(refused(c))
+    p = storm(c, batch(c, lambda: (x.damage(0, 0, *to), x.commit())), 4); waits(w, o, 3, 200); reap(p); c.sync()
+    if c.gone: w.faults.append(f'it was cut off: {refused(c)}')
+def parts_shrunk(w): shrunk(w, 1500, 0, (16000, 1800), (2, 900))
+def layers_shrunk_and_turned(w): shrunk(w, 60, 1, (8000, 8000), (900, 800))
+
+
 # Many of a thing.
 
 def subsurfaces_4000(w):

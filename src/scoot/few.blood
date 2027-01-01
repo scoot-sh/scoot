@@ -1,0 +1,96 @@
+/// Drawing a buffer that is made much smaller: only the pixels that are shown are read, each
+/// by itself. What is read would otherwise grow with the buffer, which a client can make vast.
+namespace scoot.paint
+
+/// From so many pixels for one on. Below that whole rows are read sooner.
+const FEW: i64 = 16
+/// The same for one that lies on its side: all columns are read for each row, so both steps count.
+const FEW_ASIDE: i64 = 32
+
+fn is_few(step_x: i64, step_y: i64, sideways: bool) -> bool { how_many(step_x, step_y, sideways) >= if sideways { FEW_ASIDE } else { FEW } }
+
+/// Pixels read for each that is shown, were whole rows read.
+// Bounded: a step is not below 0, and 48 bits hold what is left of two.
+fn how_many(step_x: i64, step_y: i64, sideways: bool) -> i64 { if sideways { (std.num.min(step_x, 1 << 32) >> 8) * (std.num.min(step_y, 1 << 32) >> 8) >> 16 } else { step_x >> 16 } }
+
+/// Which pixels those are.
+@derive(Copy)
+struct Few {
+    /// Where the picture's upper left pixel is in the file, and how many bytes it is from one
+    /// to the next, and from a row to the next.
+    from: i64
+    along: i64
+    down: i64
+    /// The last column.
+    last: i64
+    /// See `walk`.
+    start: i64
+    step: i64
+    count: i64
+}
+
+/// Of a picture that is `w` by `h` when it is seen upright.
+fn few_of(piece: scoot.world.Piece, w: i64, h: i64, start: i64, step: i64, count: i64) -> Few {
+    if piece.transform == 0 { return Few { from: piece.offset, along: 4, down: piece.stride, last: w - 1, start, step, count } }
+    let begin = piece.offset + piece.from.y0 * piece.stride + piece.from.x0 * 4
+    let (a, b, c) = (scoot.world.turned_point(0, 0, piece.transform, w - 1, h - 1), scoot.world.turned_point(1, 0, piece.transform, w - 1, h - 1), scoot.world.turned_point(0, 1, piece.transform, w - 1, h - 1))
+    Few { from: begin + a.1 * piece.stride + a.0 * 4, along: (b.1 - a.1) * piece.stride + (b.0 - a.0) * 4, down: (c.1 - a.1) * piece.stride + (c.0 - a.0) * 4, last: w - 1, start, step, count }
+}
+
+/// Makes `upper` and `lower` those rows. False when they are not in the client's file.
+fn Painter.mix_few(mut p: Painter, map: scoot.sys.Map, f: Few, upper: i64, lower: i64) -> bool needs { scoot.sys.Sys } {
+    let bytes = 2 * whole_steps(f.count)
+    if p.row.len() < 2 * bytes { p.row.resize_u8(2 * bytes, 0) }
+    if p.upper.row != upper {
+        if p.lower.row == upper { std.mem.swap(mut p.upper, mut p.lower) } else {
+            // On its side the two rows lie beside each other in memory, and are read at once.
+            let both = p.lower.row != lower && lower == upper + 1 && (f.down == 4 || f.down == -4)
+            if !(if both { p.read_both(map, f, upper, bytes) } else { p.read_few(map, f, upper) }) { return false }
+            p.upper.fill_pairs(p.row.view_range(0, bytes), f.count, f.start, f.step)
+            p.upper.row = upper
+            if both {
+                p.lower.fill_pairs(p.row.view_range(bytes, 2 * bytes), f.count, f.start, f.step)
+                p.lower.row = lower
+            }
+        }
+    }
+    if p.lower.row == lower { return true }
+    if !p.read_few(map, f, lower) { return false }
+    p.lower.fill_pairs(p.row.view_range(0, bytes), f.count, f.start, f.step)
+    p.lower.row = lower
+    true
+}
+
+/// Puts the two pixels that each one shown is mixed from, those of row `y`, side by side in `row`.
+priv fn Painter.read_few(mut p: Painter, map: scoot.sys.Map, f: Few, y: i64) -> bool needs { scoot.sys.Sys } {
+    let from = f.from + y * f.down
+    for i in 0..f.count {
+        let at = (f.start + i * f.step) >> 16
+        let (one, two) = (std.num.clamp(at, 0, f.last), std.num.clamp(at + 1, 0, f.last))
+        let to = (i * 8).to_u64()
+        if f.along == 4 && two > one {
+            if !map.read(mut p.row.slice_mut(to, to + 8), (from + one * 4).to_u64()) { return false }
+            continue
+        }
+        if !map.read(mut p.row.slice_mut(to, to + 4), (from + one * f.along).to_u64()) { return false }
+        if !map.read(mut p.row.slice_mut(to + 4, to + 8), (from + two * f.along).to_u64()) { return false }
+    }
+    true
+}
+
+/// The same for row `y` and the one below, which is put `bytes` further.
+priv fn Painter.read_both(mut p: Painter, map: scoot.sys.Map, f: Few, y: i64, bytes: u64) -> bool needs { scoot.sys.Sys } {
+    let from = f.from + y * f.down + std.num.min(f.down, 0)
+    let (upper, lower) = if f.down > 0 { (0u64, 4u64) } else { (4u64, 0u64) }
+    let pair: [u8; 8] = [0; 8]
+    for i in 0..f.count {
+        let at = (f.start + i * f.step) >> 16
+        for k in 0i64..2 {
+            if !map.read(mut pair[0..8], (from + std.num.clamp(at + k, 0, f.last) * f.along).to_u64()) { return false }
+            let to = (i * 8 + k * 4).to_u64()
+            std.bytes.store_u32_le_slice(mut p.row, to, std.bytes.load_u32_le(pair, upper))
+            std.bytes.store_u32_le_slice(mut p.row, bytes + to, std.bytes.load_u32_le(pair, lower))
+        }
+    }
+    true
+}

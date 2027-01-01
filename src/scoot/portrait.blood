@@ -63,7 +63,8 @@ pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) -> bo
     true
 }
 
-/// How many pixels drawing a piece takes: of one made smaller, whole rows of its buffer are read.
+/// How many pixels drawing a piece takes at most: of one made smaller, whole rows of its buffer
+/// are read, unless so few are shown that each is read by itself; see `few`.
 priv fn worth(x: Piece) -> i64 {
     if x.is_plain() { return x.seen.area() }
     let rows = if x.transform == 0 { std.num.min(x.from.height(), 2 * x.seen.height()) } else { x.from.height() }

@@ -52,6 +52,8 @@ test "what a screen lacks of a frame reaches it later, and what was read back is
         guest.say(mut w)
         w.settle()
         assert g.draw(mut p, mut w) == "" && !w.clients[0].failed
+        // What it was copied counts against its client.
+        assert p.plan.copies
         // First only one corner is drawn, then the rest.
         assert g.draw_on(mut p, mut w, to, corner, .None) == "" && shown(file, 0, 0) == 0xff00 && shown(file, 7, 5) == 0x20306f
         assert g.draw_on(mut p, mut w, to, all, .None) == "" && shown(file, 7, 5) == 0xff00

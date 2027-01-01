@@ -122,6 +122,7 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
         if !w.is_drawn(o) { continue }
         p.face(w, o)
         if !p.asked { p.asked = true; scoot.sys.want_large(p.frame) }
+        p.plan.copies = false
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()
         for i in 0..p.plan.parts.len() { p.redraw_all(mut w, p.plan.parts[i]) }
@@ -373,9 +374,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
     // The columns that are needed at all.
     let first = std.num.clamp(from_x >> 16, 0, w - 1)
     let last = std.num.clamp(((from_x + (part.width() - 1) * step_x) >> 16) + 1, 0, w - 1)
-    let line = ((last - first + 1) * 4).to_u64()
     let wide = (part.width() * 4).to_u64()
-    if p.row.len() < line { p.row.resize_u8(line, 0) }
     // What the band above left ready is of use, when no other picture came between.
     let mine: Option<(u64, scoot.world.Rect, i64, i64)> = .Some((piece.key, piece.whole, part.x0, part.x1))
     if p.ready != mine {
@@ -386,6 +385,9 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
     p.ready = mine
     // One pixel for one, as a turned screen has it: there is nothing to mix.
     let even = step_x == 65536 && step_y == 65536 && from_x >= 0 && (from_x >> 16) + part.width() <= w
+    let few: Option<Few> = if !even && is_few(step_x, step_y, sideways) { .Some(few_of(piece, w, h, from_x, step_x, part.width())) } else { .None }
+    let line = ((last - first + 1) * 4).to_u64()
+    if few is .None && p.row.len() < line { p.row.resize_u8(line, 0) }
     if !even {
         p.upper.fit(part.width())
         p.lower.fit(part.width())
@@ -406,6 +408,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
             } else if piece.alpha { lay(row, mut p.frame.slice_mut(at, at + wide), p.bare) } else if sideways { p.frame.copy_from_slice(at, p.band, k, wide) } else { p.frame.copy_from_slice(at, p.row, 0, wide) }
             continue
         }
+        if few is .Some(f) && !p.mix_few(map, f, upper, lower) { return false }
         if p.upper.row != upper {
             if p.lower.row == upper { std.mem.swap(mut p.upper, mut p.lower) } else {
                 let .Some(k) = p.read_row(map, piece, upper, w, h, first, line) else { return false }
