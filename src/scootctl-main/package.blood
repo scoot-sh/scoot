@@ -1,0 +1,7 @@
+/// `scoot msg` and `scoot look` alone, to trace and measure them (bench/).
+Package {
+    name: "scootctl_main"
+    entry: "scootctl_main.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scootctl", source: .Path { path: "../scootctl" }, allow_ffi: true }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }]
+}

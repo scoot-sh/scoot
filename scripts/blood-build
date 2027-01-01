@@ -279,11 +279,11 @@ build() {
     run=$!
     wait "$run" || r=$?
     [ -z "$ahead" ] || { kill "$ahead"; wait "$ahead"; } 2>/dev/null || true
-    # Then Blood built that one's sources, and ends with 0. What came out is not ours.
-    if grep -qE '^warning: .* belongs to workspace ' "$to/log/${names[$1]}"; then
+    # Blood refuses that. 0.0.24 only warned, built that one's sources and ended with 0. What is in bin is not ours either.
+    if grep -qE '^(warning|error): .* belongs to workspace ' "$to/log/${names[$1]}"; then
         r=3
         rm -f "$bin/${names[$1]}" "$new/${names[$1]}"
-        echo "blood-build: this store was made for another checkout, whose sources Blood took: give BLOOD_DB a folder of its own" >&2
+        echo "blood-build: this store was made for another checkout: give BLOOD_DB a folder of its own" >&2
     fi
     [ $r != 0 ] || { (cd "$new" && $sum "${names[$1]}" >"${names[$1]}.is") && mv -f "$new/${names[$1]}" "$bin/"; } || r=$?
     [ $r = 0 ] || cat "$to/log/${names[$1]}"

@@ -1,0 +1,6 @@
+/// Starts scootctl: a package that others take from is no program by itself.
+namespace scootctl_main
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { looks.Notes, ipc.Wire } { scootctl.start() }
+}

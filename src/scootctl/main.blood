@@ -2,14 +2,15 @@
 /// top help page are not here.
 namespace scootctl
 
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+/// The program itself; `src/scootctl-main` starts it.
+pub fn start() -> u8 needs { std.sys.Host, std.os.Libc, looks.Notes, ipc.Wire } {
     scootkit.base.keep_std()
     let args: Vec<str> = []
     for a in std.os.args_bytes() {
         let word = try { std.text.from_utf8_slice(a.view_of())? } catch { std.Malformed { .. } => return refuse("an argument is not UTF-8", 2) }
         args.push(word)
     }
-    provide { looks.Programs, looks.Notes, ipc.Wire } { halves(args) }
+    provide { looks.Programs } { halves(args) }
 }
 
 /// The same for a program that has these halves among others.

@@ -13,7 +13,7 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
                scootnotify, scoot-greet, scootlock
                           -> the same, scoot-zone
                scootbg    -> scoot-zone, scootkit
-               scootctl   -> scoot-ipc, scoot-look
+               scootctl   -> scoot-ipc, scoot-look, scootkit
                scoot-portal -> scoot-dbus, scootkit
                scootlock-check -> scootpam -> scoot-secret, scootkit      (sees the password, so: no fonts, no pictures)
     shared     scootui    -> scoot-svg, scoot-look, scoot-secret, scootkit    surfaces, keyboard, drawing with fonts
@@ -30,6 +30,9 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
 - **A package lists the C functions it declares itself**, and no others; those of what it is built on come with
   `allow_ffi: true`. One that declares none but hands out `Libc` says `ffi: Ffi {}`. `blood check` lets a missing
   name pass; a release build refuses it.
+- **A package that others take from is no program**: Blood gives the machine to a `main` only where no package has it in
+  its `deps`, and the probes in `bench/` take from the programs. So `scootlock-main`, `scootnotify-main`, `scootbg-main`,
+  `scoot-greet-main`, `scoot-look-main` and `scootctl-main` only grant what the program needs and call its `start`.
 - **`scoot` is one package on purpose.** With the wire and the protocols apart, `blood check` after an edit took 27 s
   of processor time, not 3, and the tests no less (f2a481eed). What an edit waits for is the tests that run each time.
 

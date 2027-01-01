@@ -1,6 +1,7 @@
 namespace scootnotify
 
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+/// The program itself; `src/scootnotify-main` starts it.
+pub fn start() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
     scootkit.base.keep_std()
     let args = std.os.args()
     // A rule's command, on its way to becoming one.

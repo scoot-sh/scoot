@@ -1,0 +1,7 @@
+/// The notifications, as a program.
+Package {
+    name: "scootnotify_main"
+    entry: "scootnotify_main.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scootnotify", source: .Path { path: "../scootnotify" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }]
+}

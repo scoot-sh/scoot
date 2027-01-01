@@ -26,7 +26,7 @@ comes with it. That belongs to one version of Blood, so it is not copied here;
 the skill `find-blood-skill`.
 
 `nix develop` has the compiler, on Linux and macOS. `scripts/update-blood`
-moves the repository to the newest release: it writes the pin, locks the
+moves the repository to the newest one that [blood-nix](https://github.com/steveyackey/blood-nix) has: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
 on Linux. On a Mac scoot is its client alone (`PACKAGE.md`, "On a Mac"), and `scripts/blood-test` runs the tests of that.
 
@@ -83,26 +83,17 @@ compared with had no popups. Rust against itself is the control in each comparis
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
 - **0.0.22 could run old code after an edit** that only swaps two things of a kind, `g(A, B)`
-  for `g(B, A)`, and then reported a pass that should be a failure. 0.0.24 did not in 160
-  edits of 24 kinds (`bench/cache-edits.py`), nor 0.0.23 in 39 of our own code (`bench/cache-own.py`).
+  for `g(B, A)`, and then reported a pass that should be a failure. 0.0.24 and 0.0.28
+  did not in 160 edits of 24 kinds (`bench/cache-edits.py`), nor 0.0.23 in 39 of our own code (`bench/cache-own.py`).
   That is no proof, so run what you rely on or ship from nothing:
   `scripts/blood-fresh scripts/blood-test`.
 - **"test verdict cache disabled" and "native link inputs could not be proved"**, at a package that links a library or a C file:
-  since 0.0.24 Blood asks the C compiler (`clang -v --target=...`) before it keeps such a verdict. A wrapper has to answer that
-  and end with 0, as the one in `nix/blood.nix` does; else those tests all run each time. By the same answer a program at `--opt=3`
+  since 0.0.24 Blood asks the C compiler (`clang -v --target=...`, since 0.0.28 with `-###` behind it) before it keeps such a verdict. A wrapper has to answer that
+  and end with 0, as blood-nix's does; else those tests all run each time. By the same answer a program at `--opt=3`
   is cut in one of two ways: ours in the shell in one, the package's in the other (`PACKAGE.md`). No old code was seen in either.
-- **A store belongs to one checkout.** With the `BLOOD_DB` (or `--db`) of checkout `a`, a command in checkout `b` works on the
-  sources of `a` as they are now, writes what it built to where `b` asked, and ends with 0. Only a warning on
-  stderr says so; it is not old code. To see it (0.0.23):
-
-      for t in a b; do
-        mkdir $t; echo 'Package { name: "x", entry: "x.main" }' > $t/package.blood
-        printf 'namespace x\n\npub fn main() -> u8 needs { std.sys.Host } {\n    std.sys.Stdio.eprintln("%s")\n    0\n}\n' $t > $t/main.blood
-        (cd $t && BLOOD_DB=$PWD/../db blood build -o ../x .); ./x
-      done    # a, then a warning and a again
-
-  None of our scripts gives one store to two checkouts, unless its caller names it: `BLOOD_DB` for `blood-build` and `blood-test`,
-  which then fail.
+- **A store belongs to one checkout.** With the `BLOOD_DB` (or `--db`) of checkout `a`, a command in checkout `b` ends with 2 and
+  "belongs to workspace". 0.0.24 only warned, and worked on the sources of `a`. None of our scripts gives one store to two
+  checkouts, unless its caller names it: `BLOOD_DB` for `blood-build` and `blood-test`, which then fail.
 - `blood test` can still turn for ever, on two cores, where the code does not compile.
   `blood check PACKAGE` says at once what is wrong.
 - Two packages of the workspace cannot define the same name.

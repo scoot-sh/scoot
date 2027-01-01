@@ -14,6 +14,7 @@ names a license that is not known here. Stdlib only; tests in
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -172,12 +173,15 @@ def main():
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     a = ap.parse_args()
 
-    pin = (a.root / "nix/blood.nix").read_text()
-    blood = re.search(r'^  version = "([^"]+)";', pin, re.M)
-    archives = re.findall(r'host = "(linux-[^"]+)";\s*sha256 = "([0-9a-f]{64})";', pin)
-    if not blood or len(archives) != 2:
-        return wrong("nix/blood.nix does not pin Blood for two kinds of Linux as this script reads it")
-    blood = blood[1]
+    try:
+        pin = json.loads((a.root / "nix/blood-release.json").read_text())
+        blood = pin["version"]
+        archives = [(at["host"], base64.b64decode(at["hash"].removeprefix("sha256-"), validate=True).hex())
+                    for system, at in sorted(pin["assets"].items()) if system.endswith("-linux")]
+    except (ValueError, KeyError):
+        archives = []
+    if len(archives) != 2 or any(len(digest) != 64 for _, digest in archives):
+        return wrong("nix/blood-release.json does not pin Blood for two kinds of Linux as this script reads it")
     lock = (a.root / "package.lock").read_text()
     packages = locked(lock)
     if not packages or len(packages) != lock.count("LockedDep {"):

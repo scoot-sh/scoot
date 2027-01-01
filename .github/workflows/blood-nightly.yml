@@ -12,7 +12,7 @@
 # a week after they were green (scripts/night-jobs).
 #
 # NOTHING THAT BLOOD COMPILED IS KEPT from one run to the next, no verdict either:
-# Blood 0.0.22 took old code for new; 0.0.23 and 0.0.24 were not seen to (bench/cache-edits.py).
+# Blood 0.0.22 took old code for new; 0.0.23, 0.0.24 and 0.0.28 were not seen to (bench/cache-edits.py).
 # The public cache has only the packages that main built (nix-build.yml); no job here can write to it.
 #
 # By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH
@@ -399,6 +399,11 @@ jobs:
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: scoot-sh
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: The machine sleeps for five minutes in the middle of a password
         run: nix build -L --no-link .#legacyPackages.x86_64-linux.scootgreet-vm.asleep
 

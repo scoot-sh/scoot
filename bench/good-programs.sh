@@ -14,7 +14,7 @@ bad=0
 for name; do
   case " $shipped " in *" $name "*) how=("$top/scripts/blood-build" "$name") at=. ;; *)
     how=(blood build --release -o "$out/$name") at=$probes/$name; [ "$name" != hostile-probe ] || at=hostile/probe
-    [ -d "$at" ] || at=$top/src/$name ;;
+    [ -d "$at" ] || at=$top/src/$name; [ ! -d "$at-main" ] || at=$at-main ;;
   esac
   if said=$(cd "$at" && ${TURN:-} "${how[@]}" 2>&1) && [ -x "$out/$name" ]; then echo "$name built"; else echo "FAILED $name"; tail -20 <<< "$said"; bad=1; fi
 done

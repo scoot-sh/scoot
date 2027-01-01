@@ -14,7 +14,7 @@
   writeShellScriptBin,
   dpkg,
   llvmPackages,
-  # The clang that nix/blood.nix gives the compiler.
+  # The clang that blood-nix gives the compiler.
   blood,
   # Debian's word for the architecture: arm64 or amd64.
   arch,

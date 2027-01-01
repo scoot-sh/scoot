@@ -6,7 +6,7 @@ bodies that change places, in the package itself and in one that it uses. A walk
 these edits and takes them back, in any order, always in the same store, and after each
 the program must print, and the tests must say, what they do from an empty store.
 Blood 0.0.22 gives 9 old answers in 30 steps, at calls, names and used_arguments; 0.0.23
-none in 150, 0.0.24 none in 160. Stops with 1 if an answer was old, with 2 if it could not ask."""
+none in 150, 0.0.24 and 0.0.28 none in 160. Stops with 1 if an answer was old, with 2 if it could not ask."""
 import argparse, os, random, re, shutil, subprocess, sys, tempfile
 a = argparse.ArgumentParser(); a.add_argument("--steps", type=int, default=24); a.add_argument("--seed", type=int, default=1); a.add_argument("--kinds", default=""); a = a.parse_args()
 

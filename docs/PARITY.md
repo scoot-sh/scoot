@@ -588,7 +588,7 @@ of pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of 
 | scootlock/index.md: Screen readers | scootlock/hears.blood Hears.*, table; lock.blood Locker.reader_key | lock-scenes.sh (heard); a11y.sh |
 | scootlock/index.md: Start one from the lock screen | scootlock/reader.blood Reader.*; lock.blood Locker.start_reader, Locker.no_reader; stage.blood Settings.read | "the keys in every order: one reader at the most, and it goes when it is told"; lock-scenes.sh (reader) |
 | scootlock/index.md: Options | scootlock/cli.blood parse; stage.blood load | "the command line reads as the Rust locker's does" |
-| scootlock/index.md: Exit status | scootlock/main.blood main; stage.blood failed; lock.blood run | lock-parity.sh; lock-scenes.sh (second, gone, wrongfd) |
+| scootlock/index.md: Exit status | scootlock/main.blood start; stage.blood failed; lock.blood run | lock-parity.sh; lock-scenes.sh (second, gone, wrongfd) |
 | scootlock/index.md: If scootlock crashes | compositor side; scootlock/stage.blood own_scope | lock-scenes.sh (killed); lock-auto.sh |
 | scootlock/index.md: Limits | scootlock/core.blood Lock.*, cost; scootui/line.blood Line.secret; checker.blood Checker.ask | "the password reaches the checker, whole and once"; "a password's memory is its own page and is wiped" |
 | scootlock/index.md: The backdrop | scootlock/backdrop.blood pick, load; scootui/draw/decode.blood backdrop | "the index names files right beside it, and nothing else"; "a picture is read only where scootbg would put one"; scootui/draw/bake.blood Bake.new, "words that can be read on the look's own background are read over any wallpaper, on any screen", "a bright row under the first of a message is darkened before a message comes"; scoot-greet/screen_tests.blood "what was refused is read over a white wallpaper, and stands on nothing where it is read without"; lock-scenes.sh (picture) |
@@ -596,7 +596,7 @@ of pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of 
 | scootlock/index.md: Motion | scootui/draw/ease.blood; draw/look.blood Look.set; draw/words.blood | "motion starts at nothing and ends whole, and turns back from where it is"; "a file that says nothing of motion has none, and a spring bounces whole"; lock-scenes.sh (still) |
 | scootlock/index.md: Your picture | scootui/draw/decode.blood face, face_of; draw/avatar.blood Avatar.new | "a login that is no file name reads no file"; greet-scenes.sh (face) |
 | scootlock/index.md: Troubleshooting | scootlock/stage.blood words, load, failed; words.blood message; checker.blood | lock-scenes.sh (badlook, noted, reader); lock-faults.sh |
-| scootgreet/index.md: (intro) | scoot-greet/main.blood main; cli.blood command | none for the overview itself; see the rows below |
+| scootgreet/index.md: (intro) | scoot-greet/main.blood start; cli.blood command | none for the overview itself; see the rows below |
 | scootgreet/index.md: What `scootgreet login` does | scoot-greet/login.blood Login.next; talk.blood Talk.reply | "every way a login can go ends clean"; greet.sh |
 | scootgreet/index.md: Install | not Blood code (Nix modules, packaging) | none |
 | scootgreet/login.md: (intro) | scoot-greet/main.blood log_in | greet.sh |
@@ -605,7 +605,7 @@ of pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of 
 | scootgreet/login.md: Answers | scoot-greet/answer.blood Answer.took, Answer.end; main.blood read_line, answers; kernel.blood refuse_dumps | "an answer is taken as it was typed, or not at all"; "an answer is never copied to the heap"; "the kernel protects an answer" |
 | scootgreet/login.md: After a wrong answer | scoot-greet/talk.blood rest, Talk.may_go_on; login.blood Login.rests; lockout.blood is_lockout | "the wait doubles up to its end, and only a session ends it"; "after a refusal it tries again only if there may be an answer" |
 | scootgreet/login.md: Sessions | scoot-greet/sessions.blood find_session, session, without_codes, data_dirs | "a session is its whole command, or nothing" |
-| scootgreet/login.md: Exit status and output | scoot-greet/main.blood main, tell; login.blood Login.complain | "every way a login can go ends clean"; greet.sh |
+| scootgreet/login.md: Exit status and output | scoot-greet/main.blood start, tell; login.blood Login.complain | "every way a login can go ends clean"; greet.sh |
 | scootgreet/login.md: What it guarantees | scoot-greet/talk.blood Talk.cancel, Talk.lost; main.blood cancel_over; shown.blood bare | "one session at the most, and nothing left behind, whatever happens"; "words for a terminal hold nothing that cannot be seen"; "PAM may talk, but not for ever, and not of locks" |
 | scootgreet/login.md: Troubleshooting | scoot-greet/main.blood log_in, answers; login.blood Login.complain; frame.blood read | "a session that does not start is cleared away on the spot"; greet.sh |
 | scootgreet/screen.md: (intro) | scoot-greet/supervise.blood supervise; greeter.blood greet | greet-parity.sh; greet-session.sh |

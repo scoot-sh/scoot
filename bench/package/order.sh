@@ -17,7 +17,7 @@ if [ -z "${LISTS:-}" ]; then
     python3 -B bench/package/order_list.py --fits "$R"
 fi
 D=${BUILT:-$(mktemp -d)}; [ -n "${BUILT:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D"
-# Blood would build the sources of the checkout that the store in there was made for.
+# Blood refuses a store that was made for another checkout, and the programs in there would be that one's.
 [ "$(cat "$D/of" 2>/dev/null || echo "$PWD")" = "$PWD" ] || { echo "order.sh: $D holds programs of $(cat "$D/of"): take another BUILT" >&2; exit 2; }
 echo "$PWD" >"$D/of"
 # As the packages are built: which functions there are depends on the level, and on --symbols.
@@ -41,5 +41,5 @@ while read -r name entry opt; do
 done
 [ -z "${LISTS:-}" ] || exit 0
 # No package has scootctl, but it puts the looks on the desktops that are played.
-[ -x "$D/scootctl" ] || BLOOD_MAP=$D/scootctl.map blood build scootctl.main --release -o "$D/scootctl" >&2 </dev/null
+[ -x "$D/scootctl" ] || BLOOD_MAP=$D/scootctl.map blood build scootctl_main.main --release -o "$D/scootctl" >&2 </dev/null
 unshare -rm "$(command -v python3)" bench/package/order.py "$D" "$R" "${TO:-src/order}" "$@"

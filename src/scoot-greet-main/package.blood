@@ -1,0 +1,7 @@
+/// The login screen for greetd, as a program.
+Package {
+    name: "greet_main"
+    entry: "greet_main.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "greet", source: .Path { path: "../scoot-greet" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }]
+}

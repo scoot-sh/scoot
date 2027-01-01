@@ -1,0 +1,6 @@
+/// Starts scootgreet: a package that others take from is no program by itself.
+namespace greet_main
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, greet.Kernel, secret.line.Pages, scootui.keyboard.Xkb } { greet.start() }
+}

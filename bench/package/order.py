@@ -12,7 +12,7 @@ no real PAM; and portal-probe. What is played is what DOES names: first what eve
 then a day's use, in the other benches' own scenes. FONT and LOOKS as in speed.py. STANDIN_SO is
 a pretended machine for "scoot --tty" (seat.py), MESA Mesa's folder, for its GPU part in software
 (soft-gl.sh), and X11_TOOLS the X programs that xwayland-scenes.sh names; what lacks its tool is
-left out, which is said. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of
+left out, which is said. Needs cc; on x86 nearly all names are the same as on 64-bit ARM (124 of
 the portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
 their own user, and greet-scenes.sh hides the system's bus. DESKTOP is the folder of the package in Blood
 that the program is played on; whether it is one, and TMPDIR on the disk of "/", is asked first (misfit()

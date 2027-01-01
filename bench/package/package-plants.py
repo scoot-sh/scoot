@@ -28,7 +28,7 @@ PLANTS = [
     # The CI job and what starts it.
     ("a blood change runs nothing", CI, "bloodtest.rules)\n                  blood=true ;;",
      "bloodtest.rules) ;;", FILTERS),
-    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-itself.c |", "nix/blood-itself.c |", FILTER_TESTS),
+    ("the compiler's pin does not run blood", CI, "nix/blood-release.json | nix/blood-apps.nix)", "nix/blood-apps.nix)", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
     ("a blood change runs the lab's jobs too", CI, "bloodtest.rules)\n                  blood=true",
      "bloodtest.rules)\n                  docs_site=true\n                  blood=true", FILTER_TESTS),
@@ -50,8 +50,9 @@ PLANTS = [
     ("version.blood stays changed", "src/label.sh", "trap 'cp \"$kept\" \"$file\"; rm", "trap 'rm", LABEL),
     ("a failed build passes", "src/label.sh", '\n"$@"\n', '\n"$@" || true\n', LABEL),
     # How old the lists of the order of functions are.
-    ("a program without a list has those behind it cut otherwise than their lists were traced", "src/link.sh",
-     '|| set -- "$@" -Wl,--as-needed ;;', "|| : ;;", ORDER),
+    ("the code is cut otherwise than the lists were traced", "src/link.sh", '-### ") exit 1 ;;', '-### ") : ;;', ORDER),
+    ("only a program with a list has its code cut as the lists were traced", "src/link.sh",
+     '-### ") exit 1 ;;', '-### ") [ -z "${BLOOD_ORDER:-}" ] || exit 1 ;;', ORDER),
     ("the question what the C compiler is writes over the count", "src/link.sh",
      'if [ -n "$said" ] && [ ${#files[@]} != 0 ]; then', 'if [ -n "$said" ]; then', ORDER),
     ("a list that nobody held against the program is as good as any", "src/link.sh",
@@ -75,10 +76,11 @@ PLANTS = [
     ("a package under a name no Rust one has", "nix/blood-apps.nix", 'binary = "scoot-look";', 'binary = "scootlook";', SWITCH),
     ("the greeter is left out", "nix/blood-apps.nix", "    scootgreet = {", "    scootgreeter = {", SWITCH),
     # Moving to another release of the compiler.
-    ("the hash goes to the wrong system", "scripts/update-blood", "{n;s/sha256", "{s/sha256", UPDATE),
-    ("a system without an archive is let through", "scripts/update-blood", "grep -Eqx '[0-9a-f]{64}' ||", "grep -Eq '' ||", UPDATE),
+    ("the newest version is the last word", "scripts/update-blood", "sort -t . -k1,1n -k2,2n -k3,3n", "sort", UPDATE),
+    ("a system without an archive is let through", "scripts/update-blood", "{43}=\"' ||", "{43}=\"' || true ||", UPDATE),
+    ("a tag that has another Blood is taken", "scripts/update-blood", '[ "$said" = "$version" ] ||', "true ||", UPDATE),
     ("any word is a version", "scripts/update-blood", "grep -Eqx '[0-9]+(\\.[0-9]+)+'", "grep -q .", UPDATE),
-    ("the pin's version line has moved", "nix/blood.nix", '  version = "0.', '   version = "0.', UPDATE),
+    ("the pin's line has moved", "flake.nix", '    url = "github:steveyackey/blood-nix/v', '     url = "github:steveyackey/blood-nix/v', UPDATE),
 ]
 
 

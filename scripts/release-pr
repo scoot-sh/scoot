@@ -114,9 +114,12 @@ def counts(path):
         path = path.removeprefix("blood/")
         if path not in ("workspace.blood", "package.lock") and not path.startswith("bench/"):
             path = "src/" + path
+    # Until January 2027 the compiler's package was here; now flake.lock names it (blood-nix).
+    if path in ("nix/blood.nix", "nix/blood-itself.c"):
+        return True
     if path.startswith("src/"):
         return not (path.startswith("src/licenses/") or path.endswith((".md", "_tests.blood")))
-    return path in ("workspace.blood", "package.lock", "nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+    return path in ("workspace.blood", "package.lock", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
 def undone(subject, body, commit, before):

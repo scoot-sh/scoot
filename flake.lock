@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "blood-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798633209,
+        "narHash": "sha256-iPHJC4HtSEwgSrEooMfRq3xpOeevlD9vK8exNkIOO9I=",
+        "owner": "steveyackey",
+        "repo": "blood-nix",
+        "rev": "3fc0d2b36cf8f7561409764f516783db8702d3d9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "steveyackey",
+        "ref": "v0.0.28",
+        "repo": "blood-nix",
+        "type": "github"
+      }
+    },
     "bloodtest": {
       "inputs": {
         "nixpkgs": [
@@ -39,6 +60,7 @@
     },
     "root": {
       "inputs": {
+        "blood-nix": "blood-nix",
         "bloodtest": "bloodtest",
         "nixpkgs": "nixpkgs"
       }

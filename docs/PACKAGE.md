@@ -12,7 +12,8 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | What is left of the switch between Blood and Rust: `false` is an error that says what to do | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
 | CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
-| The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
+| The compiler, with only the parts of clang that it calls | [blood-nix](https://github.com/steveyackey/blood-nix), an input of `flake.nix`; what it says of the archives, for what runs without Nix: `nix/blood-release.json` |
+| What starts a program that other packages take from: `scootlock`, `scootnotify`, `scootbg`, `scootgreet`, `scoot-look` and, for `bench/`, `scootctl` | `src/scootlock-main` and so on: Blood takes no package for a program that is in the `deps` of another |
 
 A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
 hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that hash, and brings `licenses/`, the texts of Blood's
@@ -32,7 +33,7 @@ Run it:
 
 `.#scoot` is there too, and is what the flake installs on aarch64-darwin: the client. `scoot msg`, `scoot look` and the
 help are the same code as on Linux; the compositor and `record` say that they run only there. It needs macOS 15,
-as all that Blood 0.0.24 builds there; the one in Rust needed 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
+as all that Blood builds there; the one in Rust needed 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
 `.#scoot-look` is there for home-manager, which renders looks with it.
 
 
@@ -98,9 +99,8 @@ part of CI.
   (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds again, under Nix, the programs that are made of what it changed (`compiled` in `nix/blood-apps.nix`): one of the
   bar's sources only the bar, one of `src/scootkit` nearly all.
-- The compiler knows itself by its own file and wants its loader in `/lib`. In Nix's sandbox the loader starts it and
-  `nix/blood-itself.c` tells it its file, so a build needs nothing of the system. Elsewhere it runs under bwrap, for
-  which CI must allow user namespaces.
+- The compiler wants its loader in `/lib`, so blood-nix runs it under bwrap, in Nix's sandbox too. For that the system must
+  allow user namespaces, which Ubuntu 24.04 and later do not by themselves: CI allows them in each job that builds.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
 
 ## CI
@@ -139,7 +139,7 @@ runner. Once a checkout alone took 5.
   again each night until it is green.
 - **The night takes the packages that main built** from the public cache, as far as they are the same, and cannot write there.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main, by the nightly. **Never** a store or a verdict: Blood
-  0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+  0.0.22 took old code for new, and that 0.0.28 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
   it says that it skipped them.
 - No job has a secret, so a pull request from outside runs them all.
@@ -200,22 +200,23 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
   whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
   All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
-- **The same code is cut in two ways,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
-  links the standard library as an archive, as in our shell: the portal has 735 functions. If not, it compiles that anew inside the program:
-  555. `link.sh` always hands words for lld on, so clang tries to link and fails: what we ship is the second, and
-  the lists are traced from that. **It has to be the same answer for all.** Blood asks once for all programs that are built with one cache. Until December 28 a program
-  without a list, `scoot-look`, had a good answer, and the notifier and the portal, built behind it, were cut in the first way: 4,268 functions that the notifier's
-  list did not know. The same question also wrote "nothing is gone or new" over the count, so no build said so. `order-test.sh` and
+- **The same code is cut in two ways,** by what the C compiler answers to `-v --target=... -###`. If it ends with 0, Blood
+  links the standard library as an archive where it has one for the processor, as in our shell. If not, it compiles that anew inside
+  the program. What we ship is the second, on both processors, and the lists are traced from that, so `link.sh` ends that question with 1.
+  Blood then says "cannot verify Clang default config" in the packages' builds: that is this. Up to 0.0.24 the question had no
+  `-###`, and failed by the words for lld that `link.sh` hands on. 0.0.28 answered it in spite of them: on arm64 4,594 functions
+  of the portal were in no list, on x86-64, for which there is no archive at `generic`, 27.
+  **It has to be the same answer for all:** Blood asks once for all programs that are built with one cache. `order-test.sh` and
   `package-plants.py` hold both. `scripts/blood-build`, `blood-fresh` and the tests link without `link.sh` and a list: they are cut in the first way, all of
   them, whatever was built before. None of it is shipped, so do not time or weigh those as what users get. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
-  of its own, as the package does. A `link.sh` that answers well needs new lists for scoot, scootbar, scootnotify, the portal and scootctl.
-  Neither held old code: each came out the same to the byte after other programs, levels and an older revision, in the same cache.
+  of its own, as the package does. A `link.sh` that answers well needs new lists for all programs at `--opt` 2 and 3.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
   were in both had another hash, since their types had changed.
 - **On x86** the names of functions are the same: at most 4 of a list's are gone there. Only what the compiler
-  makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
+  makes for a type is called otherwise, so it is not counted. The lists of January 2027 were
+  traced on x86-64, and hold at rest what the former ones did with the compiler they were traced for, give or take 0.13 MB.
 - Two builds still give the same bytes. The size changes by less than 1 kB.
 - **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
   and starts and keys are not to be told apart. Blood 0.0.22 also passed over a profile without a word when

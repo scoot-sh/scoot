@@ -17,9 +17,13 @@ X
 chmod +x "$T/ld"; mkdir "$T/said"
 export GONE=1 ENDS=0 BLOOD_ORDER= BLOOD_ORDER_SAID=
 is "without a list nothing is asked" "$(bash "$link" "$T/ld" a b 2>/dev/null)" "a b"
-is "but for the question by which the code is cut, which has one answer" "$(bash "$link" "$T/ld" -v --target=x 2>/dev/null)" "-v --target=x -Wl,--as-needed"
+asked() { bash "$link" "$T/ld" -v --target=x '-###' 2>/dev/null; echo "$?"; }
+is "the question by which the code is cut is never answered" "$(asked)" 1
+is "what a link would do is another question" "$(bash "$link" "$T/ld" '-###' -v --target=x -o /dev/null /dev/null 2>/dev/null)" "-### -v --target=x -o /dev/null /dev/null"
 is "a map is asked for" "$(BLOOD_MAP=$T/map bash "$link" "$T/ld" a b 2>/dev/null)" "a b -Wl,-Map=$T/map"
+is "nor with a map" "$(BLOOD_MAP=$T/map asked)" 1
 export BLOOD_ORDER=$T/list BLOOD_ORDER_SAID=$T/said/few
+is "nor with a list" "$(asked)" 1
 is "the list goes to the linker" "$(bash "$link" "$T/ld" a 'b c' 2>"$T/err")" "a b c -Wl,--symbol-ordering-file=$T/list"
 is "what else it says stays" "$(cat "$T/err")" "ld.lld: error: something else"
 : >"$T/x.o"; bash "$link" "$T/ld" "$T/x.o" >/dev/null 2>&1
@@ -69,7 +73,7 @@ X
 export OUT=$T BLOOD_ORDER_SAID=$T/said/few
 bash "$link" "$T/ld" "@$T/words" >/dev/null 2>"$T/err"
 is "who took a name over stands in its place" "$(sed 's/^blood.m_m.//; s/.0123.*//' "$T/used" | tr '\n' ' ')" "Same.one_bbbbbbbb22 Moved.Live.two lost Twin.three kept "
-bash "$link" "$T/ld" -v --target=x >/dev/null 2>&1
+for ask in "-v --target=x -###" "-### -v --target=x -o /dev/null /dev/null" "-v --target=x"; do bash "$link" "$T/ld" $ask >/dev/null 2>&1; done
 is "to be asked what it is with nothing to link takes no count away" "$(head -1 "$T/said/few")" "2 5 0 0"
 is "only what nobody took over is gone" "$(head -1 "$T/said/few")" "2 5 0 0"
 is "of that the linker's words are not shown" "$(cat "$T/err")" ""

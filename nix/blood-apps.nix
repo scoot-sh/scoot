@@ -37,7 +37,8 @@
   llvmPackages,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
-  blood ? callPackage ./blood.nix { },
+  # The compiler: blood-nix's package (flake.nix).
+  blood,
   # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
   # for the release's own choice. See "Which processors" in docs/PACKAGE.md.
   cpu ? "generic",
@@ -89,7 +90,7 @@ let
     # `opt`: with Blood's usual 3 these take more room than they need, and are no
     # faster than with this (docs/DISTRO.md).
     scootbg = {
-      entry = "scootbg.main";
+      entry = "scootbg_main.main";
       opt = "2";
       description = "Wallpaper daemon";
       install = "wrapProgram $scootbg/bin/scootbg --suffix PATH : ${lib.makeBinPath [ curl ]}";
@@ -100,23 +101,23 @@ let
       description = "Launcher and menu";
     };
     scootnotify = {
-      entry = "scootnotify.main";
+      entry = "scootnotify_main.main";
       description = "Notification daemon";
     };
     # The checker lies beside the lock, which looks for it nowhere else.
     scootlock = {
-      entry = "scootlock.main";
+      entry = "scootlock_main.main";
       opt = "s";
       description = "Screen locker";
       also.scootlock-check = "scootlock_check.main";
     };
     scootgreet = {
-      entry = "greet.main";
+      entry = "greet_main.main";
       opt = "s";
       description = "Login screen for greetd";
     };
     scootlook = {
-      entry = "scoot_look.main";
+      entry = "scoot_look_main.main";
       binary = "scoot-look";
       # Home-manager renders looks with it on a Mac too.
       optOnMac = "s";
@@ -248,8 +249,10 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-nj3HbBADcBgIo3NXgEGYFFHAC1zHlp2+N0ycpvcuLnE=";
+    outputHash = "sha256-KUgSjinaJVaB0G8gZlzae7WS5Y1WnXhkuWr+V+Kg98g=";
   };
+
+  record = lib.importJSON ./blood-release.json;
 
   # What whoever gets a program must get with it: our license, what we took from
   # others (../NOTICE), and the licenses of what is compiled in. One for all
@@ -260,6 +263,11 @@ let
     assert lib.assertMsg (
       lib.fileContents (root + "/licenses/VERSION") == blood.version
     ) "src/licenses has those of another Blood than ${blood.version}: run scripts/update-blood";
+    # The copy that is read without Nix (scripts/blood-sbom) says what this compiler is made from.
+    assert lib.assertMsg (
+      record.version == blood.version
+      && record.assets.${stdenv.hostPlatform.system}.hash == (blood.toolchain or blood).src.outputHash
+    ) "nix/blood-release.json is not what blood-nix has: run scripts/update-blood";
     map (name: "${root + "/licenses/${name}"}") [
       "LICENSE"
       "THIRD-PARTY-NOTICES.md"
@@ -443,7 +451,7 @@ let
     ]
     ++ lib.optionals isLinux [
       blood.cc
-      blood.toolchain
+      (blood.toolchain or blood)
     ]
     ++ [ packages ];
     meta = {

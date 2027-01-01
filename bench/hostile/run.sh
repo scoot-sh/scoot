@@ -33,7 +33,7 @@ for part; do
     wire | control | wild) need scoot ;;
     bus) need scoot scootnotify scootbar; tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
     numbers) need scoot scootnotify scootbar scoot-globalshortcuts-portal; probes+=(lock-check:bench/probes/lock-check); tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
-    look) need scootbg; probes+=(scootctl:src/scootctl) ;;
+    look) need scootbg; probes+=(scootctl:src/scootctl-main) ;;
     font | fontfuzz | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
     svg | svgfuzz) probes+=(svg-probe:bench/probes/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
     *) echo "no part ${part%%:*}: there are ${all[*]}" >&2; missing=1 ;;

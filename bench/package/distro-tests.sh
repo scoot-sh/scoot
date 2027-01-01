@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # distro-tests.sh PACKAGE...: the tests of these folders of src/, compiled and
 # run as x86-64 programs in a clean Debian 13 (amd64), by the x86-64 compiler of
-# nix/blood.nix; on another machine under qemu-user, which is slow.
+# nix/blood-release.json; on another machine under qemu-user, which is slow.
 #   STORE     a folder for the images, as for distro.sh (needed)
 #   ARCH      arm64 to compare with that (default: amd64)
 #   PATIENCE  seconds for each folder (default: 1500), LIMIT for all of them:
@@ -11,10 +11,10 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 [ $# -ge 1 ] && [ -n "${STORE:-}" ] || { sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 case ${ARCH:=amd64} in amd64) host=x86_64 ;; arm64) host=aarch64 ;; *) echo "no architecture $ARCH" >&2; exit 2 ;; esac
-version=$(sed -n 's/^  version = "\(.*\)";/\1/p' "$root/nix/blood.nix")
-sum=$(sed -n "/$host-linux = {/,/}/"'s/.*sha256 = "\(.*\)";/\1/p' "$root/nix/blood.nix")
+version=$(sed -n 's/^  "version": "\(.*\)",/\1/p' "$root/nix/blood-release.json")
+sum=$(sed -n "/\"$host-linux\": {/,/}/"'s/.*"hash": "\(.*\)"/\1/p' "$root/nix/blood-release.json")
 url=https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-linux-${host/aarch64/arm64}.tar.gz
-archive=$(nix store prefetch-file --json --hash-type sha256 --expected-hash "$(nix hash convert --hash-algo sha256 --to sri "$sum")" "$url" | sed 's/.*"storePath":"\([^"]*\)".*/\1/')
+archive=$(nix store prefetch-file --json --hash-type sha256 --expected-hash "$sum" "$url" | sed 's/.*"storePath":"\([^"]*\)".*/\1/')
 . "$here/distro-pod.sh"
 image=docker.io/library/debian:13-slim
 cat >"$work/prepare.sh" <<'E'

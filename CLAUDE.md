@@ -126,7 +126,7 @@ and `scripts/pre-push` before every push.
   hand a reviewer a diff or artifact, or its own worktree, never a commit to
   check out.
 - Each worktree or extract builds with its own store (`BLOOD_DB`; our scripts
-  see to it), or Blood silently works on the wrong checkout.
+  see to it): Blood refuses a store that another checkout made.
 - Dispatching agents concurrently: put at least one in its own worktree, and
   have each check for other agents before claiming the `--tty` seat or
   trusting a benchmark. Disjoint file sets are not enough.

@@ -19,7 +19,7 @@ class BloodSbomTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="blood-sbom-test-"))
         self.addCleanup(shutil.rmtree, self.root)
-        listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "NOTICE", "nix/blood.nix", "nix/blood-portable-cc.nix",
+        listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "NOTICE", "nix/blood-release.json", "nix/blood-portable-cc.nix",
                                  "package.lock", "src/*/package.blood", "src/licenses", "src/scoot-protocols/xml",
                                  "src/scoot-cursor/mocu/LICENSE.txt"],
                                 cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
@@ -87,8 +87,7 @@ class BloodSbomTest(unittest.TestCase):
         pins = dict(zip(re.findall(r'^ +name: "(.*)"', lock, re.M), re.findall(r"blake3:([0-9a-f]+)", lock)))
         named = {c["name"]: c["hashes"][0]["content"] for c in bom["components"] if c["bom-ref"].startswith("pkg:github/anomalyco") and "hashes" in c}
         self.assertEqual(named, {n: d for n, d in pins.items() if n != "verify"})
-        pin = (ROOT / "nix/blood.nix").read_text()
-        version = re.search(r'^  version = "(.*)";', pin, re.M)[1]
+        version = json.loads((ROOT / "nix/blood-release.json").read_text())["version"]
         blood = next(c for c in bom["components"] if c["name"] == "blood")
         self.assertEqual(blood["version"], version)
         self.assertEqual(len({r["hashes"][0]["content"] for r in blood["externalReferences"]}), 2)
@@ -117,8 +116,14 @@ class BloodSbomTest(unittest.TestCase):
         self.assertEqual(self.make().returncode, 1)
 
     def test_a_pin_it_cannot_read_is_refused(self):
-        self.change("nix/blood.nix", 'host = "linux-arm64"', 'machine = "linux-arm64"')
-        self.assertEqual(self.make().returncode, 1)
+        for old, new in (('"host": "linux-arm64"', '"machine": "linux-arm64"'), ('"hash": "sha256-', '"hash": "sha256-AAAA'), ("{", "")):
+            with self.subTest(new=new):
+                kept = (self.root / "nix/blood-release.json").read_text()
+                self.change("nix/blood-release.json", old, new)
+                made = self.make()
+                self.assertEqual(made.returncode, 1)
+                self.assertIn("does not pin Blood", made.stderr)
+                (self.root / "nix/blood-release.json").write_text(kept)
 
 
 if __name__ == "__main__":

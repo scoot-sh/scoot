@@ -103,7 +103,7 @@ class ReleasePrTest(unittest.TestCase):
     def test_what_the_released_programs_are_made_of_counts(self):
         for path in ("src/scoot/a.blood", "src/link.sh", "src/order/scoot.txt", "workspace.blood", "package.lock", "nix/blood.nix",
                      "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock",
-                     # Where they were until December 2026.
+                     # Where they were until December 2026, and the compiler until January 2027.
                      "blood/scoot/a.blood", "blood/order/scoot.txt", "blood/workspace.blood", "blood/package.lock"):
             with self.subTest(path=path):
                 self.commit("fix(scoot): mend it", path)

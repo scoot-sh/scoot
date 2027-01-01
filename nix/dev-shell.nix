@@ -3,7 +3,11 @@
 # the same reason vm/compositor-deps.nix exists. Each consumer keeps its own
 # explanation of *why* the library paths are what they are (flake.nix has
 # the long form); this file only says *what*.
-pkgs:
+{
+  pkgs,
+  # The compiler (blood-nix).
+  blood,
+}:
 let
   inherit (pkgs) lib;
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
@@ -11,7 +15,7 @@ in
 rec {
   tools = [
     # What src/ is built with (scripts/update-blood moves it).
-    (pkgs.callPackage ./blood.nix { })
+    blood
     # Its sha256sum uses the processor's own instructions, the shell's plain
     # one does not: a third of `blood-build`'s time.
     pkgs.coreutils-full
