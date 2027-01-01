@@ -22,5 +22,9 @@ __pycache__/
 # mid-copy can leave it behind.
 /.promo-site-assets.stage/
 
+# Blood's own skill, which the flake's shells link (nix/blood-skill.nix).
+/.claude/skills/blood
+/.agents/skills/blood
+
 # Blood's store, which `blood check` makes beside the workspace.
 .blood/

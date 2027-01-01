@@ -67,6 +67,9 @@ rec {
     ''
   );
 
+  # Blood's own skill, for agents.
+  skillHook = import ./blood-skill.nix { inherit lib blood; };
+
   # For the linker.
   libraryPath = lib.makeLibraryPath compositorDeps;
   # Run time: libEGL is opened by name. libglvnd only, never Mesa.

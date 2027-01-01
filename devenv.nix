@@ -25,7 +25,7 @@ in
     LD_LIBRARY_PATH = dev.ldLibraryPath;
   };
 
-  enterShell = dev.xdgRuntimeDirHook + dev.localeHook;
+  enterShell = dev.xdgRuntimeDirHook + dev.localeHook + dev.skillHook;
 
   enterTest = ''
     blood --version

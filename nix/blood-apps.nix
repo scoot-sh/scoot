@@ -626,7 +626,10 @@ in
     LLD = "${llvmPackages.bintools}/bin/ld";
     # The tests' sockets lie here, and a socket's path has 107 bytes at most:
     # `nix develop` makes a folder of its own that is too long for some.
-    shellHook = "export TMPDIR=/tmp";
+    shellHook = ''
+      export TMPDIR=/tmp
+      ${import ./blood-skill.nix { inherit lib blood; }}
+    '';
   };
   packages = lib.mapAttrs' (output: p: lib.nameValuePair (binaryOf output) (one output p)) programs;
 }
