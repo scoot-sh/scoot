@@ -107,8 +107,8 @@ priv fn sum(text: str) -> str {
 
 test "the long pages are the Rust program's to the letter" {
     // Of its output: length, and h = h * 31 + byte in 32 bits.
-    assert sum(usage()) == "7553 2480918577"
-    assert sum(page(["--json"])) == "14164 2431739185"
+    assert sum(usage()) == "7583 3919913319"
+    assert sum(page(["--json"])) == "14241 4206466132"
     assert sum("${LOOK_HELP}\n") == "12614 175076271"
 }
 

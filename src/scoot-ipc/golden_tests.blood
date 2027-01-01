@@ -4,7 +4,7 @@ namespace ipc
 struct Case { given: str, answer: str }
 
 /// Every request, action and reply, bare and full.
-const TAKEN: [Case; 186] = [
+const TAKEN: [Case; 187] = [
     Case { given: "Q{\"type\":\"action\",\"action\":\"close_focused\"}", answer: "={\"type\":\"action\",\"action\":\"close_focused\"}" },
     Case { given: "Q{\"type\":\"action\", \"action\":\"close_focused\",\"more\":{\"deep\":[1,{}]}}", answer: "={\"type\":\"action\",\"action\":\"close_focused\"}" },
     Case { given: "Q{\"type\":\"action\",\"action\":\"consume_or_expel\",\"direction\":\"left\"}", answer: "={\"type\":\"action\",\"action\":\"consume_or_expel\",\"direction\":\"left\"}" },
@@ -67,6 +67,7 @@ const TAKEN: [Case; 186] = [
     Case { given: "Q{\"type\" :\"action\",\"action\":\"show_keymap\"}", answer: "={\"type\":\"action\",\"action\":\"show_keymap\"}" },
     Case { given: "Q{\"type\":\"action\",\"action\":\"spawn\",\"command\":[]}", answer: "={\"type\":\"action\",\"action\":\"spawn\",\"command\":[]}" },
     Case { given: "Q{\"type\":\"action\",\"command\":[\"Z'\\\\\\u0000\\t\\f\\\"\\\"\"],\"action\":\"spawn\"}", answer: "={\"type\":\"action\",\"action\":\"spawn\",\"command\":[\"Z'\\\\\\u0000\\t\\f\\\"\\\"\"]}" },
+    Case { given: "Q{\"type\":\"action\",\"action\":\"switcher\",\"step\":\"prev_same_app\"}", answer: "={\"type\":\"action\",\"action\":\"switcher\",\"step\":\"prev_same_app\"}" },
     Case { given: "Q{\"type\":\"action\",\"action\":\"switcher\",\"step\":\"prev\"}", answer: "={\"type\":\"action\",\"action\":\"switcher\",\"step\":\"prev\"}" },
     Case { given: "Q{\"type\":\"action\",\"action\":\"switcher\",\"step\":\"cancel\",\"window\":11987342236256530123}", answer: "={\"type\":\"action\",\"action\":\"switcher\",\"step\":\"cancel\",\"window\":11987342236256530123}" },
     Case { given: "Q{\"type\":\"action\",\"action\":\"toggle_floating\"}", answer: "={\"type\":\"action\",\"action\":\"toggle_floating\"}" },

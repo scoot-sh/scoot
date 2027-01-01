@@ -15,7 +15,7 @@ Every layout action and its arguments. One grammar serves
 focus-column|move-column|consume-or-expel   left|right
 focus-window|move-window                    up|down
 focus-workspace|move-window-to-workspace    up|down
-focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+focus-recent N | switcher next|prev|next-same-app|prev-same-app|cancel | switcher commit [ID]
 focus-window-id ID | focus-workspace-index N [--output ID] | move-window-to-workspace-index N | focus-output ID | move-window-to-output ID | focus-output-index N | move-window-to-output-index N | focus-output-left | focus-output-right | move-window-to-output-left | move-window-to-output-right | cycle-column-width | set-column-width N | scroll-view-to-column N | toggle-fullscreen | set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off | close | spawn COMMAND... | show-keymap | lock | quit
 toggle-floating | set-floating ID on|off | toggle-floating-focus
 move-floating ID X Y | resize-floating ID WIDTH HEIGHT
@@ -116,11 +116,13 @@ previous window, `0` the most recent one. Like `focus-window-id` it
 switches workspace and output to reach the window. On the wire:
 `{"action":"focus_recent","n":1}`.
 
-**The window switcher.** `switcher next|prev|commit|cancel` drives the
+**The window switcher.** `switcher STEP` drives the
 window switcher without a keyboard, the way <kbd>Alt</kbd>+<kbd>Tab</kbd>
 does (see [Windows](../scoot/windows.md#window-switcher)). `next` opens
 it on the previous window, or moves the selection on; `prev` opens it on
-the oldest window, or moves back; `commit` switches to the selected
+the oldest window, or moves back. `next-same-app` and `prev-same-app` do
+the same, but open it with only the windows that have the focused window's
+app id. `commit` switches to the selected
 window and closes it; `cancel` closes it without switching.
 `commit ID` switches to window `ID` instead, which must be in the open
 switcher. A switcher opened here shows at once and stays open until
@@ -129,9 +131,10 @@ for 10 seconds with no `switcher` action, when it cancels. A user who
 presses a switcher key with a modifier held takes it over, and it
 switches when that modifier comes up. `commit` with no switcher open, or
 an `ID` not in it, is refused with an `error`; `next` with no window to
-cycle opens nothing and answers `ok`. Follow it with `scoot msg
+cycle, or `next-same-app` with no window focused, opens nothing and answers `ok`. Follow it with `scoot msg
 switcher` or the `switcher` [event](./events.md). On the wire:
 `{"action":"switcher","step":"next"}`,
+`{"action":"switcher","step":"next_same_app"}`,
 `{"action":"switcher","step":"commit","window":7}`.
 
 **Spawn and the keymap.** `spawn` splits its command on whitespace and

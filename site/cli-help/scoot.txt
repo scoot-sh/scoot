@@ -122,7 +122,8 @@ ACTIONS:
     focus-window|move-window                    up|down
     focus-workspace|move-window-to-workspace    up|down
     focus-window-id ID | focus-workspace-index N [--output ID]
-    focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+    focus-recent N | switcher next|prev|next-same-app|prev-same-app|cancel
+    switcher commit [ID]
     move-window-to-workspace-index N | focus-output ID
     move-window-to-output ID | focus-output-index N
     move-window-to-output-index N | focus-output-left | focus-output-right
@@ -273,7 +274,8 @@ ACTIONS:
     focus-window|move-window                    up|down
     focus-workspace|move-window-to-workspace    up|down
     focus-window-id ID | focus-workspace-index N [--output ID]
-    focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+    focus-recent N | switcher next|prev|next-same-app|prev-same-app|cancel
+    switcher commit [ID]
     move-window-to-workspace-index N | focus-output ID
     move-window-to-output ID | focus-output-index N
     move-window-to-output-index N | focus-output-left | focus-output-right
@@ -614,8 +616,8 @@ ACTIONS:
         focus a window by id (see `windows`)
     focus-recent N
         focus the window at rank N of the focus history (1 is the previous window)
-    switcher next|prev|cancel | commit [ID]
-        drive the window switcher (Alt+Tab): open or step, focus the selection, or close
+    switcher next|prev|next-same-app|prev-same-app|cancel | commit [ID]
+        drive the window switcher (Alt+Tab): open it (same-app: on the focused app's windows only) or step, focus the selection, or close
     focus-workspace-index N [--output ID]
         switch to workspace N (0-based) on the focused or named output
     move-window-to-workspace-index N

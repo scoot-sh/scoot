@@ -562,6 +562,16 @@ if [ "$(focused_window)" != "$first_id" ] || [ "$("$SCOOT" msg switcher | jq -r 
     echo "BUG: switcher cancel moved focus or left the switcher open"
     exit 1
 fi
+# Both windows are foot's, so the keys for one program flip between them too.
+for want in "$second_id" "$first_id"; do
+    "$SCOOT" msg key super+grave
+    "$SCOOT" msg wait-idle --quiet-ms 300 --timeout-ms 10000
+    if [ "$(focused_window)" != "$want" ]; then
+        echo "BUG: super+grave did not flip to foot's other window ($want)"
+        "$SCOOT" msg windows
+        exit 1
+    fi
+done
 "$SCOOT" msg action focus-recent 1 >/dev/null
 "$SCOOT" msg action focus-recent 1 >/dev/null
 "$SCOOT" msg wait-idle --quiet-ms 300 --timeout-ms 10000
@@ -569,7 +579,7 @@ if [ "$(focused_window)" != "$first_id" ]; then
     echo "BUG: focus-recent 1 twice did not come back to window $first_id"
     exit 1
 fi
-echo "ok: alt+Tab, super+Tab, switcher next/cancel and focus-recent all follow the focus history"
+echo "ok: alt+Tab, super+Tab, super+grave, switcher next/cancel and focus-recent all follow the focus history"
 
 # At this point (after the super+h test above) $first_id is focused and
 # $second_id is not. Sampling the *top* of each window's ring rather than a
