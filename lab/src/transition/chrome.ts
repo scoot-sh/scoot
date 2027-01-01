@@ -94,6 +94,7 @@ function withFullPalette(look: Look): Look {
   const p = resolveLook(look).palette
   const palette: Look["palette"] = {}
   for (const role of PALETTE_ROLES) palette[role] = p[role]
+  if (look.palette.agent !== undefined) palette.agent = look.palette.agent
   return { ...look, palette, shape: { ...look.shape, "ring-glow": look.shape["ring-glow"] ?? 0 } }
 }
 

@@ -46,6 +46,7 @@ opacity.terminal
 palette
 palette.accent
 palette.accent-fg
+palette.agent
 palette.background
 palette.border
 palette.dim

@@ -30,7 +30,7 @@ fn World.round_of(w: World, o: u64, r: Root) -> scoot.corner.Round {
     if r.around.is_empty() { return scoot.corner.Round {} }
     let s = w.shape(o, r.around)
     if s.radius <= 0 { return scoot.corner.Round {} }
-    let (color, wide) = w.frame_of(r.active)
+    let (color, wide) = w.frame_around(r.shell, r.active)
     scoot.corner.Round { clip: s.clip, radius: s.radius, profile: w.look.profile, edge: if wide <= 0 { .Stair } else if color >> 24 < 255 { .Mixed } else { .Under } }
 }
 
@@ -40,7 +40,7 @@ const WIDEST: i64 = 256
 /// The part of the frame that lies over the window's corners.
 fn add_fringe(w: World, o: u64, r: Root, k: scoot.corner.Round, mut out: Vec<Piece>, mut art: scoot.art.Art) {
     if k.radius <= 0 || !(k.edge is .Under) || k.radius > WIDEST { return }
-    let color = painted(w.frame_of(r.active).0)
+    let color = painted(w.frame_around(r.shell, r.active).0)
     for i in 0u32..4 { add_art(w, o, key_for(r.shell, 40 + i), art.image(.Fringe { radius: k.radius, profile: k.profile }, i, color), corner_at(k.clip, i, k.radius, k.radius), mut out, art) }
 }
 
@@ -48,9 +48,9 @@ fn add_fringe(w: World, o: u64, r: Root, k: scoot.corner.Round, mut out: Vec<Pie
 priv fn corner_at(r: Rect, i: u32, w: i64, h: i64) -> Rect { Rect.sized(if i & 1 != 0 { r.x1 - w } else { r.x0 }, if i & 2 != 0 { r.y1 - h } else { r.y0 }, w, h) }
 
 /// No surface has such a key.
-priv fn key_for(shell: u64, part: u32) -> u64 { 1 << 63 | shell << 6 | part.to_u64() }
+fn key_for(shell: u64, part: u32) -> u64 { 1 << 63 | shell << 6 | part.to_u64() }
 
-priv fn add_art(w: World, o: u64, key: u64, i: u64, whole: Rect, mut out: Vec<Piece>, art: scoot.art.Art) {
+fn add_art(w: World, o: u64, key: u64, i: u64, whole: Rect, mut out: Vec<Piece>, art: scoot.art.Art) {
     let seen = whole.both(w.screen(o))
     if seen.is_empty() { return }
     let (id, wide, high) = (art.images[i].id, art.images[i].w, art.images[i].h)
@@ -72,7 +72,7 @@ priv fn add_color(w: World, o: u64, key: u64, whole: Rect, color: u32, mut out: 
 }
 
 fn add_ring(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.Art) {
-    let (own, ring) = w.frame_of(r.kind is .ActiveRing)
+    let (own, ring) = w.frame_around(r.shell, r.kind is .ActiveRing)
     if ring <= 0 { return }
     let s = w.shape(o, r.around)
     if s.radius > 0 { add_round_ring(w, o, r, s, own, ring, mut out, mut art); return }
@@ -157,24 +157,24 @@ fn add_shade(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.
 /// Top, bottom, left and right.
 priv fn side_of(i: u32) -> (scoot.shade.Side, u32) { match i { 0 => (.Across, 0), 1 => (.Across, 2), 2 => (.Along, 0), _ => (.Along, 1) } }
 
-/// The glow of the frame around the window in focus.
+/// The glow of the frame around the window in focus, or an agent's.
 fn add_glow(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.Art) {
-    let (own, ring) = w.frame_of(true)
-    if ring <= 0 || w.look.glow <= 0.0f32 { return }
+    let ((own, ring), strength) = (w.frame_around(r.shell, true), w.glow_around(r.shell))
+    if ring <= 0 || strength <= 0.0f32 { return }
     let s = w.shape(o, r.around)
     if s.clip.is_empty() || s.radius > WIDEST { return }
     let (scale, color, radius) = (w.outputs[o].scale, painted(own), s.radius)
-    let reach = scoot.shade.glow_reach(color, scale, w.look.glow)
+    let reach = scoot.shade.glow_reach(color, scale, strength)
     if reach <= 0 { return }
     let (c, side) = (s.clip, reach + radius)
     let all = Rect { x0: c.x0 - reach, y0: c.y0 - reach, x1: c.x1 + reach, y1: c.y1 + reach }
-    let sketch = scoot.art.Sketch.Glow { radius, scale, strength: w.look.glow, reach, side: .Corner }
+    let sketch = scoot.art.Sketch.Glow { radius, scale, strength, reach, side: .Corner }
     for i in 0u32..4 { add_art(w, o, key_for(r.shell, 24 + i), art.image(sketch, i, color), corner_at(all, i, side, side), mut out, art) }
     let sides = [Rect { x0: c.x0 + radius, y0: all.y0, x1: c.x1 - radius, y1: c.y0 }, Rect { x0: c.x0 + radius, y0: c.y1, x1: c.x1 - radius, y1: all.y1 }, Rect { x0: all.x0, y0: c.y0 + radius, x1: c.x0, y1: c.y1 - radius }, Rect { x0: c.x1, y0: c.y0 + radius, x1: all.x1, y1: c.y1 - radius }]
     for i in 0u32..4 {
         if sides[i.to_u64()].is_empty() { continue }
         let (which, flip) = side_of(i)
-        add_art(w, o, key_for(r.shell, 28 + i), art.image(.Glow { radius, scale, strength: w.look.glow, reach, side: which }, flip, color), sides[i.to_u64()], mut out, art)
+        add_art(w, o, key_for(r.shell, 28 + i), art.image(.Glow { radius, scale, strength, reach, side: which }, flip, color), sides[i.to_u64()], mut out, art)
     }
 }
 

@@ -31,9 +31,33 @@ watch(
 
 const windows = computed(() => placeWindows(workspace.value, area.value, widths.value, t.value.desktop.layout.gap, subjectSide(t.value)))
 
-// The window an agent acts on (gap:agent-presence): the first window of the
-// first column that is not focused, so focus and agent are told apart.
-const agentTarget = computed(() => windows.value.find((w) => !w.focused)?.key ?? null)
+// The window an agent acts on while one is at work: the first window of the
+// first column that is not focused, so focus and agent are told apart, or
+// the only one.
+const agentTarget = computed(() => (state.surfaces.agent ? ((windows.value.find((w) => !w.focused) ?? windows.value[0])?.key ?? null) : null))
+
+// Its glow: the focused ring's shape in the agent's color, never weaker than
+// AGENT_GLOW, also in a look whose rings do not glow (src/scoot/agent.blood).
+const AGENT_GLOW = 0.6
+const agentGlow = computed(() => {
+  const th = t.value
+  const c = th.comp
+  const w = windows.value.find((w) => w.key === agentTarget.value)
+  const { hex, alpha } = splitAlpha(c.agentColor)
+  if (!w || alpha === 0 || clampRing(2, th.desktop.layout.gap) <= 0) return null
+  return {
+    key: `agent-glow-${w.key}`,
+    style: {
+      left: `${w.rect.x}px`,
+      top: `${w.rect.y}px`,
+      width: `${w.rect.w}px`,
+      height: `${w.rect.h}px`,
+      borderRadius: `${clampRadius(c.cornerRadius, w.rect.w, w.rect.h)}px`,
+      boxShadow: `0 0 12px 1px ${rgba(hex, (alpha / 255) * Math.max(c.ringGlow, AGENT_GLOW) * 0.55)}`,
+      transition: anim.value,
+    },
+  }
+})
 
 // The focused ring's glow (shape.ring-glow, appearance.focus_ring_glow;
 // native: decorations/glow.rs): the window's rounded rect grown 1 px and
@@ -48,7 +72,7 @@ const glow = computed(() => {
   const th = t.value
   const c = th.comp
   const f = windows.value.find((w) => w.focused)
-  if (!f || c.ringGlow <= 0 || clampRing(c.ringWidth, th.desktop.layout.gap) <= 0) return null
+  if (!f || f.key === agentTarget.value || c.ringGlow <= 0 || clampRing(c.ringWidth, th.desktop.layout.gap) <= 0) return null
   const { hex, alpha } = splitAlpha(c.activeColor)
   if (alpha === 0) return null
   const color = tintedRing(hex, f.model.app, c.ringTint)
@@ -112,10 +136,11 @@ const anim = computed(() => slideCss(t.value.desktop.animation, isStill(t.value.
   <div class="strip" data-surface="windows" :key="state.activeWorkspace">
     <div v-for="s in tiledShadows" :key="s.key" class="window-shadow" :style="s.style" />
     <div v-if="glow" :key="glow.key" class="ring-glow" :style="glow.style" />
-    <Window v-for="w in tiled" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
+    <div v-if="agentGlow" :key="agentGlow.key" class="ring-glow" :style="agentGlow.style" />
+    <Window v-for="w in tiled" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="w.key === agentTarget" :transition="anim" />
     <template v-for="w in floating" :key="w.key">
       <div v-if="floatingShadow.get(w.key)" class="window-shadow" :style="floatingShadow.get(w.key)!.style" />
-      <Window :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
+      <Window :rect="w.rect" :model="w.model" :focused="w.focused" :agent="w.key === agentTarget" :transition="anim" />
     </template>
   </div>
 </template>

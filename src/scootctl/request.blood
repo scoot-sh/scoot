@@ -57,6 +57,7 @@ pub fn Job.parse(args: [str]) -> Job fails { Usage } {
         .Action => .Show(.Action(action(mut w)?))
         .Screenshot => screenshot(mut w)?
         .Toast => toast(mut w)?
+        .Agent => .Show(agent(mut w)?)
         .Pointer => .Show(pointer(mut w)?)
         .Key => .Show(.Key(combo(w.need("a key combination")?)?))
         .Type => .Show(.Type(joined(w.rest(), " ")))
@@ -165,6 +166,24 @@ priv fn toast(mut w: Words) -> Job fails { Usage } {
     let .Some(source) = source else { fail missing("a toast source") }
     let message: Option<str> = if words.len() == 0 { .None } else { .Some(joined(words, " ")) }
     .Show(.Toast { source, message, value, max, muted })
+}
+
+priv fn agent(mut w: Words) -> ipc.Request fails { Usage } {
+    let .Some(what) = w.next() else { return .Agent }
+    if what == "end" { w.done()?; return .AgentEnd }
+    if what != "status" { fail hinted("agent request", what, ["status", "end"], "help agent") }
+    let words: Vec<str> = []
+    let idle_ms: Option<u32> = .None
+    while w.next() is .Some(word) {
+        if word == "--idle-ms" {
+            idle_ms = .Some(w.small(word)?)
+        } else if word.starts_with("--") {
+            fail hinted("flag", word, ["--idle-ms"], "help agent")
+        } else {
+            words.push(word)
+        }
+    }
+    .AgentStatus { text: joined(words, " "), idle_ms }
 }
 
 priv fn pointer(mut w: Words) -> ipc.Request fails { Usage } {

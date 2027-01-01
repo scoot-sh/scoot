@@ -31,6 +31,7 @@ let
     "focus_ring_inactive_width"
     "focus_ring_active_color"
     "focus_ring_inactive_color"
+    "agent_color"
     "corner_radius"
     "cursor_theme"
     "cursor_size"

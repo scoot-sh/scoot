@@ -17,6 +17,8 @@ pub struct Look {
     /// it glows; both from 0 to 1.
     pub tint: f32 = 0.0
     pub glow: f32 = 0.0
+    /// What an agent at work is drawn in, as it was given.
+    pub agent: u32 = 0xffa9_9bff
     pub shadow: scoot.shade.Style = .None
     /// In logical pixels; 0 leaves windows square.
     pub radius: i64 = 0

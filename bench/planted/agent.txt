@@ -1,0 +1,57 @@
+# What the screen and the bar show of an agent at work (scoot/agent, scootbar/agent).
+
+<<<< scoot/agent.blood  # an agent's frame stays when it has done nothing for its time
+    w.agent.phase = .Idle
+    w.agent.turned = true
+====
+    w.agent.phase = .Idle
+>>>>
+
+<<<< scoot/agent.blood  # it is shown over a locked screen
+{ w.agent.phase is .Live && !w.guard.is_shut() }
+====
+{ w.agent.phase is .Live }
+>>>>
+
+<<<< scoot/agent.blood  # input of somebody who is no agent makes one
+pub fn World.agent_acts(mut w: World, points: bool) {
+    if w.agent.phase is .Off { return }
+====
+pub fn World.agent_acts(mut w: World, points: bool) {
+>>>>
+
+<<<< scoot/agent.blood  # a window that is gone is still the one it acts on
+if w.agent.window != 0 && w.window_at
+====
+if w.agent.window == 0 && w.window_at
+>>>>
+
+<<<< scoot/agent.blood  # a picture without a pointer leaves the agent's out for good
+    if w.agent.bare != shown || !shown
+====
+    if w.agent.bare || !shown
+>>>>
+
+<<<< scoot/pointer.blood  # two pointers, one on the other
+.Hidden || w.agent_holds() { return true }
+====
+.Hidden { return true }
+>>>>
+
+<<<< scootbar/agent.blood  # the chip stays of an agent that is idle
+    a.live = phase.eq(b"live")
+====
+    a.live = !phase.eq(b"off")
+>>>>
+
+<<<< scootbar/agent.blood  # an older scoot is asked again and again
+    if said.eq(b"error") { return .None }
+====
+    if said.eq(b"error") { return .Some(true) }
+>>>>
+
+<<<< scoot/agent.blood  # no pointer at all is seen with a color that is clear
+w.agent_shows() && w.look.agent >> 24 != 0 && w.agent.place
+====
+w.agent_shows() && w.agent.place
+>>>>

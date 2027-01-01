@@ -14,6 +14,6 @@ pub fn Modules.sheet(mut m: Modules, who: scootbar.module.Module, c: scootbar.co
         }
         .Tray => m.buses.tray.menu.sheet(mut out)
         .Looks => m.looks.sheet(c.looks, mut out)
-        .Workspaces | .Clock | .Battery | .Brightness | .Title | .Minimap | .Media | .Bluetooth | .Custom(_) => {}
+        .Workspaces | .Clock | .Battery | .Brightness | .Title | .Minimap | .Media | .Bluetooth | .Agent | .Custom(_) => {}
     }
 }

@@ -105,6 +105,12 @@ test "a program with a font of its own is not given the look's font file" {
     assert !l.notify(i).contains("font-file") && l.notify(i).contains("font = \"Mono\"") && l.launch(i).contains("font-file = \"/f.ttf\"") && l.launch(i).contains("font-size = 14\n")
 }
 
+test "an agent's color goes to the compositor, and only if the look has one" {
+    let i = Inputs { wallpaper: "/w/wall.webp" }
+    let l = look_of(PLAIN.replace("surface = \"#202028\"", "surface = \"#202028\"\nagent = \"#a99bff\""))?
+    assert l.scoot(i)?.contains("agent_color = \"#a99bff\"\n") && !l.bar(i).contains("agent") && !look_of(PLAIN)?.scoot(i)?.contains("agent")
+}
+
 test "the login screen writes away from what the picture shows" {
     let l = look_of(PLAIN)?
     assert l.greet(Inputs { subject: .Some(.Right) }).contains("text-side = \"left\"") && l.greet(Inputs { subject: .Some(.Left) }).contains("text-side = \"right\"") && !l.greet(Inputs {}).contains("text-side")

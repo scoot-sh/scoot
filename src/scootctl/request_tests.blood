@@ -82,3 +82,11 @@ test "any words are a request or a refusal" {
         looked && asked
     }) == ""
 }
+
+test "an agent says that it is there, what it does and that it is done" {
+    assert outcome("agent") == "={\"type\":\"agent\"}||false|false" && outcome("agent~end") == "={\"type\":\"agent_end\"}||false|false"
+    assert outcome("agent~status") == "={\"type\":\"agent_status\",\"text\":\"\"}||false|false"
+    assert outcome("agent~status~runs~the tests~--idle-ms~5000") == "={\"type\":\"agent_status\",\"text\":\"runs the tests\",\"idle_ms\":5000}||false|false"
+    assert outcome("agent~stats").contains("did you mean `status`") && outcome("agent~status~--idle~5").contains("did you mean `--idle-ms`")
+    assert outcome("agent~status~--idle-ms").starts_with("!missing") && outcome("agent~status~--idle-ms~x").starts_with("!invalid") && outcome("agent~end~x").starts_with("!unknown")
+}

@@ -55,6 +55,7 @@ pub struct Config {
     pub light: scootbar.light.Settings = scootbar.light.Settings {}
     pub title: scootbar.windows.Settings = scootbar.windows.Settings {}
     pub map: scootbar.minimap.Settings = scootbar.minimap.Settings {}
+    pub agent: scootbar.agent.Settings = scootbar.agent.Settings {}
     pub network: scootbar.network.Settings = scootbar.network.Settings {}
     pub power: scootbar.power.Settings = scootbar.power.Settings {}
     pub media: scootbar.media.Settings = scootbar.media.Settings {}

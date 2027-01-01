@@ -16,7 +16,7 @@ const MOVING: str = "scootnotify scootlaunch"
 
 pub const APP_KEYS: [AppKey; 48] = [
     AppKey { apps: "scoot", keys: "appearance.focus_ring_width appearance.focus_ring_inactive_width appearance.corner_radius", rule: .Whole { low: 0, high: 64 } },
-    AppKey { apps: "scoot", keys: "appearance.focus_ring_active_color appearance.focus_ring_inactive_color", rule: .Tint },
+    AppKey { apps: "scoot", keys: "appearance.focus_ring_active_color appearance.focus_ring_inactive_color appearance.agent_color", rule: .Tint },
     AppKey { apps: "scoot", keys: "appearance.background_color appearance.cursor_color wallpaper.color wallpaper.fill wallpaper.glow", rule: .Color },
     AppKey { apps: "scoot", keys: "appearance.focus_ring_app_tint appearance.focus_ring_glow", rule: UNIT },
     AppKey { apps: "scoot", keys: "appearance.window_shadow", rule: .OneOf { of: SHADOWS } },

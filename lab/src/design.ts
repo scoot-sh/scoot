@@ -373,10 +373,10 @@ export function seededLook(seeds: { base: string; accent: string; contrast?: num
   for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
   // generateFromSeeds sets every palette role, so background, accent and hover are there.
   const p = look.palette as Required<Look["palette"]>
+  if (current.palette.agent !== undefined) look.palette.agent = look.terminal?.colors?.[13] ?? p.accent
   if (look.lab) {
     const lab: LabExt = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
     // The lab's other color tokens were the base look's hexes: repaint them from the seeds.
-    if (lab["agent-color"] !== undefined) lab["agent-color"] = look.terminal?.colors?.[13] ?? p.accent
     if (lab["ring-gradient"] !== undefined) lab["ring-gradient"] = [p.accent, p.hover]
     if (lab["wallpaper-gradient"] !== undefined) lab["wallpaper-gradient"] = [p.background, p.surface, p.accent]
     look.lab = lab

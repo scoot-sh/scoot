@@ -12,7 +12,7 @@ export type ModClass = "normal" | "warn" | "urgent" | "muted"
 
 export interface ModView {
   id: string
-  kind: "std" | "ws" | "tray" | "minimap" | "bell"
+  kind: "std" | "ws" | "tray" | "minimap" | "bell" | "agent"
   /** The bell's badge: the unread count, absent at 0. */
   badge?: number
   /** The bell's badge class: urgent while a counted notification is critical. */
@@ -31,7 +31,7 @@ export interface ModView {
 export const ALL_MODULES = {
   left: ["workspaces", "minimap", "window-title", "media"],
   center: ["clock"],
-  right: ["tray", "notifications", "looks", "microphone", "volume", "brightness", "bluetooth", "network", "battery", "power"],
+  right: ["agent", "tray", "notifications", "looks", "microphone", "volume", "brightness", "bluetooth", "network", "battery", "power"],
 }
 
 /** Pick a level glyph from a `|`-joined list (empty → full). */
@@ -52,6 +52,8 @@ export interface Sample {
   /** The bell module's state: the unread count and do-not-disturb. */
   unread: number
   dnd: boolean
+  /** What an agent at work says it does; null while none is. */
+  agent: string | null
 }
 
 export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boolean): ModView | null {
@@ -116,6 +118,10 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
         binding: true,
         label: "Notifications",
       }
+    case "agent":
+      // scootbar's agent module: a chip while an agent is at work, else no space.
+      if (s.agent === null) return null
+      return { id, kind: "agent", text: s.agent ? `Agent · ${s.agent}` : "Agent", cls: "normal", binding: false, maxWidth: 280, label: "Agent" }
     case "looks":
       return { id, kind: "std", icon: DEFAULT_GLYPHS.looks, text: s.look, cls: "normal", binding: true, popup: "looks", label: "Looks" }
     case "power":

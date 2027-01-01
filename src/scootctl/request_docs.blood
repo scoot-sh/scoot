@@ -5,7 +5,7 @@ namespace scootctl
 @derive(Copy, Eq, ipc.Word)
 pub enum Verb {
     Version, Outputs, Windows, Reload, Keyboard, Locked, Lock, Switcher, Binds, OutputPower, OutputScale,
-    Action, Screenshot, Toast, Pointer, Key, Type, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
+    Action, Screenshot, Toast, Agent, Pointer, Key, Type, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
     ShortcutUnregister, Shortcuts, ShortcutBind
 }
 
@@ -96,6 +96,12 @@ pub fn Verb.doc(v: Verb) -> RequestDoc {
             description: "a brief, history-free confirmation on a corner (the [toast] config gates it)"
             example: "scoot msg toast clipboard \"Screenshot copied\""
             reply: "`{\"type\":\"toast\",\"source\":\"clipboard\",...}` (or `{\"type\":\"ok\"}` when the config turns it off)"
+        }
+        .Agent => RequestDoc {
+            syntax: "agent [status [TEXT...] [--idle-ms N] | end]"
+            description: "say that an agent works the desktop and what it does, or that it is done; alone: who does"
+            example: "scoot msg agent status \"running the tests\""
+            reply: "`{\"type\":\"agent\",\"state\":\"live\",\"status\":\"running the tests\",...}`"
         }
         .Pointer => RequestDoc {
             syntax: "pointer move X Y | pointer click X Y [left|right|middle|back|forward]"

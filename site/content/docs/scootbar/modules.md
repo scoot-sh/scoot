@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power — plus pointer, popups, tooltips, button, push and exec."
+description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power, agent — plus pointer, popups, tooltips, button, push and exec."
 url: /scootbar/modules/
 sidebar_label: "Modules"
 order: 3
@@ -26,6 +26,7 @@ Each module has its own section here. Place a module by id in `--left`/`--center
 | `bluetooth` | The adapter's power and the connected devices over BlueZ ([below](./modules.md#bluetooth)) |
 | `power` | Lock, log out, suspend, restart and shut down from a popup menu with a confirm step ([below](./modules.md#power)) |
 | `looks` | The active look, and the catalog as a picker ([below](./modules.md#looks)) |
+| `agent` | What an agent working on this desktop says it does (scoot only, [below](./modules.md#agent)) |
 
 Every module takes the five [interaction keys](./modules.md#pointer-input).
 The config can also define modules of its own by name: a [`button`, a `push`
@@ -282,6 +283,32 @@ show-empty = false
 > **Symptom:** the log says `minimap: scoot refused the columns
 > subscription`. The running scoot is older than the bar: update scoot
 > (the two are released together).
+
+## Agent
+
+A chip that says what an agent does, while one works on this desktop:
+`Agent · running the tests`, in the agent's color. It is there from
+`scoot msg agent status` until `agent end`, or until the agent goes idle, and
+takes no space otherwise ([Show what an agent
+does](../agents/index.md#show-what-an-agent-does)).
+
+```toml title="bar.toml"
+right = ["agent", "network", "volume", "clock"]
+
+[agent]
+max-width = 280   # the chip's, 32 to 1024 logical pixels
+```
+
+- **The text** is cut with an ellipsis past `max-width`; the tooltip has all
+  of it. Without a status the chip says `Agent`.
+- **The color** is scoot's [`agent_color`](../scoot/appearance.md), which a look sets.
+- **No actions of its own.** Bind a click like any module's
+  ([Pointer input](./modules.md#pointer-input)). It takes no icon.
+- **It needs scoot**: it subscribes to scoot's `agent`
+  [event](../msg/events.md). Elsewhere it is left out with a note in the log;
+  with an older scoot it stays empty.
+- `agent` is a built-in name now: a `button`, `push`, `exec` or `bell` module
+  of your own called `agent` needs another.
 
 ## Volume
 

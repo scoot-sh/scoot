@@ -76,7 +76,7 @@ priv fn is_plain(message: str) -> bool {
 
 /// On one line and no longer than a glance: white space and control
 /// characters become one space.
-priv fn one_line(message: str) -> str {
+pub fn one_line(message: str) -> str {
     if is_plain(message) { return message.clone() }
     let out = ""
     let (n, space) = (0u64, false)

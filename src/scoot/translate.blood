@@ -65,7 +65,7 @@ pub fn button(b: ipc.PointerButton) -> u32 {
 
 /// A bit for each kind of event.
 pub fn bit(k: ipc.EventKind) -> u32 {
-    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512, .Agent => 1024 }
 }
 
 /// Beyond any screen, and no arithmetic goes wrong.

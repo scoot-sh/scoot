@@ -22,6 +22,7 @@ pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
         if s.desk.begins(from) is .Some(kinds) {
             if kinds & scoot.translate.bit(.Switcher) != 0 { s.desk.answer(from, scoot.report.switcher(s.world, s.cycle, true)) }
             if kinds & scoot.translate.bit(.Accessibility) != 0 { s.desk.answer(from, s.options.wishes()) }
+            if kinds & scoot.translate.bit(.Agent) != 0 { s.desk.answer(from, scoot.report.agent(s.world)) }
         }
     }
     s.desk.finish(std.sys.Clock.now(), s.last_commit_ns)
@@ -51,31 +52,62 @@ fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs {
         .Action(action) => {
             if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
             s.act(action, .Socket)?
+            s.world.agent_acts(false)
         }
         .Screenshot { output, cursor } => {
             let id = output ?? s.world.outputs[0].id
             let .Some(o) = s.world.output_at(id) else { fail no("output ${id} cannot be captured: this session has no such output") }
             if !s.world.outputs[o].powered { fail no("output ${id} cannot be captured: it is powered off (power it on first)") }
-            if s.world.changed { s.paint() }
+            let pointers = cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT
+            // An agent's is part of the picture, and the other is laid on it.
+            s.world.agent_points(pointers)
+            if s.world.changed { s.world.settle(); s.paint() }
             s.recall()
-            let png = s.painter.png(mut s.world, o, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)
+            let png = s.painter.png(mut s.world, o, pointers, mut s.shapes)
+            s.world.agent_points(true)
             return .Screenshot(ipc.Screenshot { width: s.world.outputs[o].width.to_u32(), height: s.world.outputs[o].height.to_u32(), png })
         }
-        .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
-        .PointerButton { button, pressed } => s.push(.Hand, scoot.translate.button(button), pressed)
+        .PointerMove { x, y } => {
+            s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
+            s.world.agent_acts(true)
+        }
+        .PointerButton { button, pressed } => {
+            // Before the press: that may move the window away.
+            s.world.agent_acts(true)
+            s.push(.Hand, scoot.translate.button(button), pressed)
+        }
         .Click { x, y, button } => {
             s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
+            s.world.agent_acts(true)
             s.push(.Hand, scoot.translate.button(button), true)
             s.push(.Hand, scoot.translate.button(button), false)
         }
-        .Scroll { dx, dy } => s.scroll(scoot.translate.near(dx), scoot.translate.near(dy))
+        .Scroll { dx, dy } => {
+            s.world.agent_acts(true)
+            s.scroll(scoot.translate.near(dx), scoot.translate.near(dy))
+        }
         .Key(combo) => {
             let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
             s.left = .None
             let _ = s.play(chord)
+            s.world.agent_acts(false)
             if s.after_leaving()? is .Some(answer) { return answer }
         }
-        .Type(text) => s.typed(text)?
+        .Type(text) => {
+            // Also what is refused half way has reached the window.
+            s.world.agent_acts(false)
+            s.typed(text)?
+        }
+        .Agent => { return scoot.report.agent(s.world) }
+        .AgentStatus { text, idle_ms } => {
+            if idle_ms is .Some(ms) && (ms < ipc.AGENT_IDLE_MIN_MS || ms > ipc.AGENT_IDLE_MAX_MS) { fail no("refused: idle_ms must be from ${ipc.AGENT_IDLE_MIN_MS} to ${ipc.AGENT_IDLE_MAX_MS}, not ${ms}") }
+            s.world.agent_says(scoot.toast.one_line(text), if idle_ms is .Some(ms) { .Some(ms.to_u64() * 1_000_000) } else { .None })
+            return scoot.report.agent(s.world)
+        }
+        .AgentEnd => {
+            s.world.agent_ends()
+            return scoot.report.agent(s.world)
+        }
         .OutputScale { output, scale } => s.rescale(output, scale)?
         .OutputPower { output, powered } => {
             if output is .Some(id) && s.world.output_at(id) is .None { fail no("no such output: ${id}") }

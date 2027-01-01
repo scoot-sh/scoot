@@ -115,9 +115,9 @@ else if !o.fractions && !o.viewports {
 >>>>
 
 <<<< scootbar/lacks.blood
-.Battery | .Power => c.look.tip_delay > 0
+.Battery | .Power | .Agent => c.look.tip_delay > 0
 ====
-.Battery | .Power => true
+.Battery | .Power | .Agent => true
 >>>>
 
 <<<< scootkit/path.blood

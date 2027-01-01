@@ -135,9 +135,9 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   windows use foot's alpha over the sharp wallpaper (0.86 to 0.92).
 - **Source-aware notifications** (`gap:notify-origin`, free). A tiny strip
   glyph in the card header marks the sender's column.
-- **Agent presence** (`gap:agent-presence`, cheap). An agent-colored ring
-  and "Agent" tag on the window an AI agent acts on, a second cursor, and a
-  bar chip saying what it is doing.
+- **Agent presence** (native). A ring and glow in the agent color
+  (`palette.agent`) on the window an AI agent acts on, a pointer in the same
+  color where it points, and a bar chip saying what it is doing.
 - **One app, one color** (native). One OKLCH hue per app name
   (`scoot_look::app_color`, twin `src/tokens/app-color.ts`), searched per
   look to a readable lightness: the notification tile, halo, wash and

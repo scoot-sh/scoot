@@ -53,6 +53,7 @@ pub fn Look.scoot(l: Look, inputs: Inputs) -> str fails { Bad } {
     l.carry(mut s, at, "focus_ring_inactive_width", "shape", "ring-inactive-width")
     s.put_text(at, "focus_ring_active_color", l.ring())
     s.put_text(at, "focus_ring_inactive_color", l.ring_idle())
+    l.carry(mut s, at, "agent_color", "palette", "agent")
     l.carry(mut s, at, "background_color", "palette", "background")
     l.carry(mut s, at, "corner_radius", "shape", "radius")
     l.carry(mut s, at, "focus_ring_app_tint", "shape", "ring-tint")

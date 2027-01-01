@@ -15,7 +15,7 @@ const TOAST_MAX: i64 = 10_000
 @derive(Copy, Eq, Show)
 pub enum Key {
     Gap, ColumnWidths, DefaultColumnWidth, RingWidth, RingIdleWidth, RingColor, RingIdleColor, RingTint,
-    RingGlow, WindowShadow, Background, CornerRadius, CornerProfile, CursorSize, CursorColor, CursorTheme,
+    RingGlow, AgentColor, WindowShadow, Background, CornerRadius, CornerProfile, CursorSize, CursorColor, CursorTheme,
     CursorHide, PreferNoCsd, Scale, Backend, Card, Xwayland, XwaylandFractional, Animation, AnimationLength,
     AnimationEasing, ReduceTransparency, ReduceMotion, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
     ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep, SwitcherScope,
@@ -24,7 +24,7 @@ pub enum Key {
     FloatingModifier
 }
 
-pub const ROWS: [Row; 55] = [
+pub const ROWS: [Row; 56] = [
     Row {
         key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
         help: """
@@ -77,6 +77,13 @@ pub const ROWS: [Row; 55] = [
         A soft glow of the ring color around the focused window, in the gaps
         around it: 0.0 is none, 1.0 the strongest. Drawn only where the focused
         window has a ring.
+        """
+    },
+    Row {
+        key: .AgentColor, name: "appearance.agent_color", kind: .Color, usual: "\"#a99bff\"",
+        help: """
+        What an agent at work (`scoot msg agent status`) is marked in: the ring
+        around the window it acts on, its pointer and the bar's agent module.
         """
     },
     Row {
