@@ -48,9 +48,10 @@ at 30 frames per second (`maxFps`; `0` lifts the cap).
 ![The output chooser over the session in afterglow: the launcher's dmenu list naming each output, on a dark panel with an amber field](/images/screencast-chooser.webp)
 
 When the app asks for windows too, the menu lists them below the screens,
-each by its title. A shared window is sent by itself, also while something
-lies over it or it is on another workspace. `slurp` and `none` choose
-screens only.
+each by its title. A shared window is sent by itself, without what lies over
+it. Many programs stop drawing while their window is on another workspace;
+the call then keeps the last picture. `slurp` and `none` choose screens
+only.
 
 From an agent or a script, `scoot msg screenshot` captures an output
 over the IPC socket with no portal or picker; see

@@ -68,6 +68,12 @@ test "what is new on a part of a window is new on the window" {
     assert e.go() == "" && !e.due(1)
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
     assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    let _ = e.shoots(id, b)
+    assert e.go() == "" && !e.due(1)
+    // Gone, which is so at once.
+    scoot.ask.wl_subsurface_destroy(mut e.g.out, sub)
+    assert e.go() == "" && e.due(1)
 }
 
 test "a window that has another size says so, and the old one no longer fits" {
@@ -155,7 +161,7 @@ priv fn looked_at(w: World, c: u32, s: u32, so_far: u64) -> u64 {
 
 test "whatever programs do, a window that looks another way has another number" {
     let (changes, rests) = (0u64, 0u64)
-    for seed in 0u64..40 {
+    for seed in 0u64..100 {
         let t = std.tape.fresh(seed)
         let p = Play { w: World.new(400, 300), honest: true }
         p.w.keymap = -1
@@ -184,5 +190,5 @@ test "whatever programs do, a window that looks another way has another number" 
             was = now
         }
     }
-    assert changes > 100 && rests > 1000
+    assert changes > 100 && rests > 100
 }

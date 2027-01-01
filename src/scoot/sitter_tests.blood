@@ -133,6 +133,8 @@ priv fn piled(off: i32, comes: bool) needs { Machine, scoot.sys.Mine, std.sys.St
         scoot.ask.wl_surface_attach(mut o, part, 9, 0, 0)
         scoot.ask.wl_surface_commit(mut o, part)
     }
+    // Parts that stick out would make it larger.
+    scoot.ask.xdg_surface_set_window_geometry(mut o, 11, 0, 0, 100, 100)
     scoot.ask.wl_surface_commit(mut o, 10)
     say(g.0, o)
     h.run()
