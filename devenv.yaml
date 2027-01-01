@@ -11,7 +11,7 @@ inputs:
   # The Blood compiler, of the same commit as in flake.nix; scripts/update-blood
   # moves both.
   blood-nix:
-    url: git+https://github.com/steveyackey/blood-nix?rev=3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f&shallow=1
+    url: git+https://github.com/steveyackey/blood-nix?rev=a022f1482203368603b78510ae6df6babdb8f426&shallow=1
     inputs:
       nixpkgs:
         follows: nixpkgs

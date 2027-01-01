@@ -2,7 +2,7 @@
 namespace scootkit.sys
 
 /// A non-blocking realtime timer.
-pub fn timer() -> std.os.Fd needs { Sys } fails { std.os.Errno } {
+pub fn timer() -> std.os.Fd needs { Sys, std.os.Libc } fails { std.os.Errno } {
     std.os.from_raw(Sys.timerfd_create(0, 0x80800)?)
 }
 

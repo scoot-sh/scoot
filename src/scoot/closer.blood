@@ -185,7 +185,7 @@ pub fn Closer.leave(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } 
 }
 
 /// Whether closing `fd` waits for nobody. Asks the kernel alone, never whoever plays its disk.
-fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs, std.os.Libc } {
     if is_quick(fd) { return true }
     let what = std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? ""
     // No path begins like this. A dma-buf's name does look like one.
@@ -196,4 +196,4 @@ fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs } {
 fn is_quick(fd: i32) -> bool needs { Sys } { (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 }
 
 /// Whether reading and writing `fd` waits for nobody, once it was told not to.
-pub fn is_prompt(fd: i32) -> bool needs { Sys, std.sys.Fs } { ends_at_once(fd) || (std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "").starts_with("socket:") }
+pub fn is_prompt(fd: i32) -> bool needs { Sys, std.sys.Fs, std.os.Libc } { ends_at_once(fd) || (std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "").starts_with("socket:") }

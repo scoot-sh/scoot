@@ -133,8 +133,8 @@ test "what was destroyed before its buffer was made takes nothing from who has i
         scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, m, x)
         scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, fd, 0, 0, 400, 0, 0)
         scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, 100, 100, XRGB, 0)
-        // It does not wait for the answer, which comes all the same.
-        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, x)
+        // All but the last do not wait for the answer, which comes all the same.
+        if fd < 72 { scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, x) }
         assert e.go() == "" && e.g.times(x, 0) == 1
     }
     assert e.w.clients[0].loose == 0

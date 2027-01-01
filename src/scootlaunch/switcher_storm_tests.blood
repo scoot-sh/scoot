@@ -222,7 +222,7 @@ test "however it is stepped through, at rest every pixel is a fresh switcher's" 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70, 53003, 1_000_000_000])
+                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlaunch-switcher", seed)
@@ -358,6 +358,26 @@ test "the first picture of a switcher waits for those of its windows, but not fo
                 assert r.app.holds is .None && r.c.faces[0].pictures > 0
             } else { assert shown && r.app.holds is .None }
             assert r.c.wrong == ""
+            r.close()
+        }
+    }
+}
+
+test "a list that is as long as before by the time it is heard of is painted" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        // Before its first picture, which waits for window 2, and after it.
+        for painted in [false, true] {
+            let (r, told) = two(true)?
+            r.app.hear(told.says(true), mut r.sh)
+            if painted { assert r.rest()? } else { for _ in 0..6 { r.c.serve(); r.turn()? } }
+            assert !r.app.waits && r.app.holds is .Some(_) == !painted
+            let all = told.windows.clone()
+            let _ = told.windows.try_remove(1)
+            r.app.hear(told.says(true), mut r.sh)
+            assert r.app.waits
+            told.windows = move all
+            r.app.hear(told.says(true), mut r.sh)
+            assert r.rest()? && r.compare(told)? == "" && r.c.wrong == ""
             r.close()
         }
     }

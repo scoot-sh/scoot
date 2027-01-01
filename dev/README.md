@@ -43,12 +43,7 @@ most 2 GB, and the stores of each checkout, at most 5 GB together. The shell and
 scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
 `.blood` folder in `blood/`, where the programs were until December 2026, is from before Blood 0.0.23, and nothing reads it: delete both.
 
-On Ubuntu 24.04 and later the first `nix develop` stops with an error of `bwrap`: bloodtest, below, is
-built with an older Blood that starts in a user namespace. `nix develop .#blood-ci` has no bloodtest and
-needs none. For the full shell, allow them until the next start:
-`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
-
-That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
+`nix develop` also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
 only the tests that your edits can reach, in Blood, TypeScript, Python, Lean and TLA+:
 
 ```sh
@@ -85,7 +80,7 @@ result/bin/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
 For every change of a program, on Linux:
 
 ```sh
-nix develop .#blood-ci -c bash -c '(cd src && blood check) && scripts/blood-fresh scripts/blood-test --timeout 60'
+nix develop .#blood-ci -c scripts/blood-fresh scripts/blood-test --timeout 60
 nix build .#scoot-blood-all.tests.smoke       # the finished programs, driven by scripts/smoke-test.sh
 nix build .#scoot-blood-all.tests.site        # what the site says of flags and config keys
 ```

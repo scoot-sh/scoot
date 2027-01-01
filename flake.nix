@@ -25,14 +25,14 @@
   # Picks the tests that an edit can reach, for `nix develop` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/d6e3e6494e5a809d321913463f112f071adb307a";
+    url = "github:steveyackey/bloodtest/534a8b5724c0b1721461460dae84d031a5542a97";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   # The Blood compiler, by blood-nix's commit: what it mends between two releases of
   # Blood has no tag. `scripts/update-blood` moves this.
   inputs.blood-nix = {
-    url = "github:steveyackey/blood-nix/3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f";
+    url = "github:steveyackey/blood-nix/a022f1482203368603b78510ae6df6babdb8f426";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 

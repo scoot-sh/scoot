@@ -161,7 +161,8 @@ fn App.place(mut a: App, mut sh: scootui.shell.Shell) {
     if a.id == 0 { a.id = sh.layer(output, wish) } else { sh.dress(a.id, wish) }
     a.width = size.0
     a.height = size.1
-    a.waits = true
+    // Back at the size that it has before another came, it is told none.
+    a.waits = if sh.size(a.id) is .Some(now) { (px(size.0, now.scale120), px(size.1, now.scale120)) != (now.width, now.height) } else { true }
 }
 
 fn App.hide(mut a: App, mut sh: scootui.shell.Shell) needs { secret.line.Pages, scootkit.sys.Sys } {

@@ -2,7 +2,7 @@
 # Move this repository to another release of Blood.
 #
 #     scripts/update-blood            # the newest that blood-nix has
-#     scripts/update-blood 0.0.28     # this one
+#     scripts/update-blood 0.0.30     # this one
 #     scripts/update-blood --pin-only [VERSION]
 #
 # The compiler comes from https://github.com/steveyackey/blood-nix; it follows a
