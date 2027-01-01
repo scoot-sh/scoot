@@ -5,7 +5,7 @@ namespace scootctl
 struct Case { given: str, answer: str }
 
 /// What is sent, where a picture goes, and the two flags.
-const LINES: [Case; 147] = [
+const LINES: [Case; 148] = [
     Case { given: "binds", answer: "={\"type\":\"binds\"}||false|false" },
     Case { given: "keyboard", answer: "={\"type\":\"keyboard\"}||false|false" },
     Case { given: "lock", answer: "={\"type\":\"action\",\"action\":\"lock\"}||false|false" },
@@ -57,6 +57,7 @@ const LINES: [Case; 147] = [
     Case { given: "output-power~1~off", answer: "={\"type\":\"output_power\",\"output\":1,\"powered\":false}||false|false" },
     Case { given: "action~move-window-to-workspace~down", answer: "={\"type\":\"action\",\"action\":\"move_window_to_workspace\",\"direction\":\"down\"}||false|false" },
     Case { given: "shortcuts~--json", answer: "={\"type\":\"shortcuts\"}||true|false" },
+    Case { given: "action~switcher~next-same-app", answer: "={\"type\":\"action\",\"action\":\"switcher\",\"step\":\"next_same_app\"}||false|false" },
     Case { given: "action~switcher~next", answer: "={\"type\":\"action\",\"action\":\"switcher\",\"step\":\"next\"}||false|false" },
     Case { given: "shortcut-unregister~foot~\"q\"", answer: "={\"type\":\"shortcut_unregister\",\"app_id\":\"foot\",\"shortcut_id\":\"\\\"q\\\"\"}||false|false" },
     Case { given: "action~move-window-to-output~4294967295", answer: "={\"type\":\"action\",\"action\":\"move_focused_window_to_output\",\"output\":4294967295}||false|false" },
@@ -166,7 +167,7 @@ const WRONG_LINES: [Case; 260] = [
     Case { given: "action~move-window-to-output", answer: "!missing an output id (try --help)" },
     Case { given: "action~move-window-to-workspace-index", answer: "!missing a workspace index (try --help)" },
     Case { given: "action~set-floating", answer: "!missing a window id (try --help)" },
-    Case { given: "action~switcher", answer: "!missing next, prev, commit or cancel (try --help)" },
+    Case { given: "action~switcher", answer: "!missing next, prev, next-same-app, prev-same-app, commit or cancel (try --help)" },
     Case { given: "pointer", answer: "!missing a pointer request (try --help)" },
     Case { given: "action~move-floating~0~7~-", answer: "!invalid a y coordinate: `-`" },
     Case { given: "acion~resize-floating~-2147483648", answer: "!unknown request `acion` (did you mean `action`? see `help requests`)" },

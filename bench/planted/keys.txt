@@ -163,3 +163,50 @@ symbol < F1 + 12
 symbol < F1 + 11
 >>>>
 
+
+<<<< scoot/act.blood  # same-app-nameless
+(x.app.is_empty() || x.app != w.windows[i].app)
+====
+x.app != w.windows[i].app
+>>>>
+
+<<<< scoot/hands.blood  # same-app-as-all
+if same { at } else { .None }
+====
+.None
+>>>>
+
+<<<< scoot/hands.blood  # same-app-no-focus
+if same && at is .None { return }
+====
+>>>>
+
+<<<< scoot/obey.blood  # same-app-backwards
+s.turn_cycle(step is .NextSameApp, true, by)
+====
+s.turn_cycle(step is .PrevSameApp, true, by)
+>>>>
+
+<<<< scoot/hands.blood  # same-app-not-held
+step.onward() is .Some(_) && s.cycle.is_open()
+====
+step is .Next | .Prev && s.cycle.is_open()
+>>>>
+
+<<<< scoot/hands.blood  # same-app-held-forward
+s.turn_cycle(step.onward() ?? true, false, by)
+====
+s.turn_cycle(true, false, by)
+>>>>
+
+<<<< scoot/bind.blood  # same-app-shift-forward
+("super+shift+grave", "switcher prev-same-app")
+====
+("super+shift+grave", "switcher next-same-app")
+>>>>
+
+<<<< scoot/hands.blood  # switcher-shift-ignored
+.Step { next: next != turned }
+====
+.Step { next: next }
+>>>>

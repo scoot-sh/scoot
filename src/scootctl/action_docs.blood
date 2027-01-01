@@ -25,7 +25,7 @@ pub fn Deed.doc(d: Deed) -> ActionDoc {
         .MoveWindowToWorkspace => ActionDoc { args: "up|down", description: "send the focused window to the workspace above or below" }
         .FocusWindowId => ActionDoc { args: "ID", description: "focus a window by id (see `windows`)" }
         .FocusRecent => ActionDoc { args: "N", description: "focus the window at rank N of the focus history (1 is the previous window)" }
-        .Switcher => ActionDoc { args: "next|prev|cancel | commit [ID]", description: "drive the window switcher (Alt+Tab): open or step, focus the selection, or close" }
+        .Switcher => ActionDoc { args: "next|prev|next-same-app|prev-same-app|cancel | commit [ID]", description: "drive the window switcher (Alt+Tab): open it (same-app: on the focused app's windows only) or step, focus the selection, or close" }
         .FocusWorkspaceIndex => ActionDoc { args: "N [--output ID]", description: "switch to workspace N (0-based) on the focused or named output" }
         .MoveWindowToWorkspaceIndex => ActionDoc { args: "N", description: "send the focused window to workspace N (0-based)" }
         .FocusOutput => ActionDoc { args: "ID", description: "focus an output by id (see `outputs`)" }

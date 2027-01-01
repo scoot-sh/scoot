@@ -176,8 +176,8 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
         }
         .Err(.Switcher { step, window }) => {
             match step {
-                .Next => s.turn_cycle(true, by)
-                .Prev => s.turn_cycle(false, by)
+                .Next | .Prev => s.turn_cycle(step is .Next, false, by)
+                .NextSameApp | .PrevSameApp => s.turn_cycle(step is .NextSameApp, true, by)
                 .Commit => s.commit(window, by)?
                 .Cancel => s.shut_cycle(.None)
             }

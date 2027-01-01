@@ -60,7 +60,7 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
         let (action, repeat) = (s.binds.at(i).action.clone(), s.binds.at(i).repeat)
         s.hands.kept.push(key)
         s.perform(action, mods)
-        let goes_on = if action is .Switcher { step, .. } { step is .Next | .Prev && s.cycle.is_open() } else { repeat && scoot.bind.repeats(action) }
+        let goes_on = if action is .Switcher { step, .. } { step.onward() is .Some(_) && s.cycle.is_open() } else { repeat && scoot.bind.repeats(action) }
         if lasts && goes_on { s.hands.again = .Some(Again { by, key, action, due: now + DELAY_NS }) }
         return true
     }
@@ -99,7 +99,7 @@ fn Server.go_on(mut s: Server) needs { Machine, std.Unsafe } {
     if a.action is .Switcher { step, .. } {
         if !s.cycle.is_open() { return }
         let by = s.cycle.by
-        s.turn_cycle(step is .Next, by)
+        s.turn_cycle(step.onward() ?? true, false, by)
     } else { s.perform(a.action, 0) }
     s.hands.again = .Some(Again { due: std.sys.Clock.now() + EVERY_NS, ..a })
 }
@@ -113,7 +113,7 @@ priv fn Server.steer(mut s: Server, symbol: u32, mods: u32, now: u64) -> Option<
             let hold = mods & (scoot.keys.M_CTRL | scoot.keys.M_ALT | scoot.keys.M_SUPER)
             // Once a key with modifiers steers it, letting go of them ends it.
             let by: scoot.switcher.By = if s.cycle.by is .Socket && hold != 0 { .Keys { hold } } else { s.cycle.by }
-            s.turn_cycle(next, by)
+            s.turn_cycle(next, false, by)
         }
         .Commit => s.commit(.None, .Keys { hold: 0 }) ?? ()
         .Cancel => s.shut_cycle(.None)
@@ -128,7 +128,7 @@ priv fn Server.bound_step(s: Server, symbol: u32, mods: u32) -> scoot.switcher.P
     for turned in [false, true] {
         if turned && mods & scoot.keys.M_SHIFT == 0 { break }
         let .Some(i) = s.binds.find(if turned { mods & ~scoot.keys.M_SHIFT } else { mods }, .Key { symbol }) else { continue }
-        if s.binds.at(i).action is .Switcher { step, .. } { return match step { .Next => .Step { next: !turned }, .Prev => .Step { next: turned }, .Commit => .Commit, .Cancel => .Cancel } }
+        if s.binds.at(i).action is .Switcher { step, .. } { return if step.onward() is .Some(next) { .Step { next: next != turned } } else if step is .Commit { .Commit } else { .Cancel } }
     }
     .Other
 }
@@ -196,15 +196,19 @@ pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
 
 // The switcher, with the windows it goes through.
 
-fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { Machine, std.Unsafe } {
+/// Opens it, or moves on in the one that is open. `same` opens it with the
+/// windows of the focused one's program only.
+fn Server.turn_cycle(mut s: Server, next: bool, same: bool, by: scoot.switcher.By) needs { Machine, std.Unsafe } {
     let now = std.sys.Clock.now()
     if s.cycle.is_open() {
         s.cycle.step(next, by, now)
         s.say_cycle(false)
     } else {
         s.world.settle()
-        let all = s.world.recent(s.options.scope)
-        let focused: Option<u64> = if s.world.focused() is .Some(i) { .Some(s.world.windows[i].id) } else { .None }
+        let at = s.world.focused()
+        if same && at is .None { return }
+        let all = s.world.recent(s.options.scope, if same { at } else { .None })
+        let focused: Option<u64> = if at is .Some(i) { .Some(s.world.windows[i].id) } else { .None }
         if !s.cycle.open(all, focused, next, by, now) { return }
         s.cycle.output = (s.world.layout.focused_output() ?? scoot_core.OutputId { n: 0 }).n
         s.call_artist(now)

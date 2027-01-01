@@ -26,7 +26,7 @@ pub struct Table { priv all: Vec<Bind> = [], priv scrolls: u64 = 0 }
 pub struct Refused { pub why: str }
 
 /// In the order `scoot msg binds` lists them.
-const BUILT_IN: [(str, str); 34] = [
+const BUILT_IN: [(str, str); 38] = [
     ("super+h", "focus-column left"), ("super+l", "focus-column right"), ("super+j", "focus-window down"), ("super+k", "focus-window up"),
     ("super+shift+h", "move-column left"), ("super+shift+l", "move-column right"), ("super+shift+j", "move-window down"), ("super+shift+k", "move-window up"),
     ("super+alt+h", "consume-or-expel left"), ("super+alt+l", "consume-or-expel right"),
@@ -37,6 +37,7 @@ const BUILT_IN: [(str, str); 34] = [
     ("super+shift+slash", "show-keymap"), ("super+shift+t", "spawn scoot look next"), ("super+shift+p", "spawn scoot look pick"),
     ("super+shift+e", "quit"), ("super+Escape", "lock"),
     ("alt+Tab", "switcher next"), ("alt+shift+Tab", "switcher prev"), ("super+Tab", "switcher next"), ("super+shift+Tab", "switcher prev"),
+    ("alt+grave", "switcher next-same-app"), ("alt+shift+grave", "switcher prev-same-app"), ("super+grave", "switcher next-same-app"), ("super+shift+grave", "switcher prev-same-app"),
     ("super+comma", "focus-output-left"), ("super+period", "focus-output-right"),
     ("super+shift+comma", "move-window-to-output-left"), ("super+shift+period", "move-window-to-output-right"),
 ]
@@ -271,7 +272,10 @@ pub fn written(a: ipc.Action) -> str {
         .MoveWindow { direction } => "move-window ${along(direction)}"
         .FocusWindowId { id } => "focus-window-id ${id}"
         .FocusRecent { n } => "focus-recent ${n}"
-        .Switcher { step, window } => if window is .Some(id) { "switcher ${step.name()} ${id}" } else { "switcher ${step.name()}" }
+        .Switcher { step, window } => {
+            let word = step.name().replace("_", "-")
+            if window is .Some(id) { "switcher ${word} ${id}" } else { "switcher ${word}" }
+        }
         .FocusWorkspace { direction } => "focus-workspace ${along(direction)}"
         .FocusWorkspaceIndex { index } => "focus-workspace-index ${index}"
         .FocusOutputWorkspaceIndex { output, index } => "focus-workspace-index ${index} --output ${output}"

@@ -9,9 +9,19 @@ pub enum Horizontal { Left, Right }
 pub enum Vertical { Up, Down }
 
 /// What a step of the window switcher does: open it or move on, take the
-/// selection, or close it.
+/// selection, or close it. `SameApp` opens it with the windows of the focused
+/// one's program only.
 @derive(Copy, Eq, ipc.Word, ipc.Json)
-pub enum SwitcherStep { Next, Prev, Commit, Cancel }
+pub enum SwitcherStep { Next, Prev, NextSameApp, PrevSameApp, Commit, Cancel }
+
+/// Whether it moves on (true) or back; nothing when it does not move.
+pub fn SwitcherStep.onward(s: SwitcherStep) -> Option<bool> {
+    match s {
+        .Next | .NextSameApp => .Some(true)
+        .Prev | .PrevSameApp => .Some(false)
+        .Commit | .Cancel => .None
+    }
+}
 
 @derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum PointerButton { Left, Right, Middle, Back, Forward }
