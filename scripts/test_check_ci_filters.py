@@ -466,11 +466,8 @@ class LabReadsTest(unittest.TestCase):
 class ScriptsReadByNoJobTest(unittest.TestCase):
     """The paths the classify step runs nothing for are read by no code a
     job builds or tests: a mention under lab/, site/, src/, nix/ or vm/ must
-    be a comment, or a reader listed here whose job the path runs, or that reads nothing git has."""
-    READERS = {
-        # Its own links there, which git ignores; and in CI it does nothing.
-        ".claude/": {"nix/blood-skill.nix"},
-    }
+    be a comment, or a reader listed here whose job the path runs."""
+    READERS = {}
     COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
 
     def test_nothing_reads_them_but_the_listed_readers(self):

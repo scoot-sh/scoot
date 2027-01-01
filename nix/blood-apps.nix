@@ -249,7 +249,7 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-KUgSjinaJVaB0G8gZlzae7WS5Y1WnXhkuWr+V+Kg98g=";
+    outputHash = "sha256-0vV2N9tRmiX+zkBUuTbedntxoCKQfPaq11PBrwWcBJ8=";
   };
 
   record = lib.importJSON ./blood-release.json;

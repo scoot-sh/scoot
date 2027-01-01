@@ -2,7 +2,7 @@
 namespace looks
 
 /// Which descriptor of this process is open on `path`.
-priv fn open_on(path: str) -> i32 needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn open_on(path: str) -> i32 needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
     let want = std.sys.Fs.lstat(path)?
     for n: i32 in 0..256 {
         let fd = std.os.from_raw(n)

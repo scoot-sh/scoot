@@ -12,7 +12,7 @@
 # a week after they were green (scripts/night-jobs).
 #
 # NOTHING THAT BLOOD COMPILED IS KEPT from one run to the next, no verdict either:
-# Blood 0.0.22 took old code for new; 0.0.23, 0.0.24 and 0.0.28 were not seen to (bench/cache-edits.py).
+# Blood 0.0.22 took old code for new; later ones up to 0.0.30 were not seen to (bench/cache-edits.py).
 # The public cache has only the packages that main built (nix-build.yml); no job here can write to it.
 #
 # By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH

@@ -64,7 +64,7 @@ pub fn Link.paper(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, 
 const F_DUPFD_CLOEXEC: i32 = 1030
 
 /// Gives `file` away as a buffer; that and its pool.
-priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32) {
+priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32) needs { std.os.Libc } {
     let pool = l.id(.Other, 0)
     l.wire.begin(l.shm, 0)
     l.wire.uint(pool)
