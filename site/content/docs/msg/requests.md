@@ -41,7 +41,8 @@ work as `scoot msg <request>`.
 | `pointer button left\|right\|middle\|back\|forward press\|release` | Half a click, for drags. |
 | `pointer scroll DX DY` | Scroll by a delta, sent as a wheel scroll with detents (`pointer scroll 0 15` is exactly one detent), so clients that only count steps see it. It runs [scroll binds](../scoot/keybindings.md#scroll-binds) as a wheel does: a matching bind takes the scroll and no client sees it. It presses no modifier itself, so it fires only a bind with no modifier, or one whose modifier is physically held. |
 | `key COMBO` | Press one key combination; see [`type` vs `key`](#type-vs-key). |
-| `type TEXT` | Type text on the active keyboard layout. |
+| `type TEXT` | Type text on the active keyboard layout, [up to 16,384 characters](./troubleshooting.md#what-the-socket-refuses) at a time. |
+| `to-window ID key COMBO \| type TEXT \| click X Y [BUTTON] \| scroll X Y DX DY` | The same input for one window alone, wherever the focus and the pointer are; see [Input for one window](#input-for-one-window). |
 | `wait-idle [--quiet-ms N] [--timeout-ms N]` | Block until nothing on screen has redrawn for `--quiet-ms` (default 200), giving up after `--timeout-ms` (default 5000, at most 60000). |
 | `subscribe [EVENT...]` | Dedicate this connection to events of the named kinds (`output` when none are named); see [Events](./events.md). |
 
@@ -57,6 +58,7 @@ scoot msg toast clipboard "Screenshot copied"
 scoot msg agent status "running the tests"
 scoot msg agent end
 scoot msg type "hello"
+scoot msg to-window 7 type "hello"
 scoot msg keyboard
 scoot msg locked
 scoot msg switcher
@@ -117,6 +119,59 @@ Keybindings fire on an injected combination as on a real one. One to
 avoid from an agent: `key super+escape` is the default lock bind, and
 nothing over IPC unlocks the session, so an agent that sends it locks
 itself out until someone types the password.
+
+## Input for one window
+
+`scoot msg to-window ID ...` gives keys, text, a click or a scroll to one
+window and leaves everything else where it is: the window focus, the
+keyboard, the pointer and what you are typing elsewhere. The window can be
+behind others, scrolled off the screen or on another workspace.
+
+```sh
+scoot msg to-window 7 key ctrl+s
+scoot msg to-window 7 type "hello"
+scoot msg to-window 7 click 120 40
+scoot msg to-window 7 scroll 120 40 0 15
+```
+
+`ID` is the `id` in `scoot msg windows`. `X` and `Y` are logical pixels from
+the top left corner of that window's `rect`, not from the screen's. On the
+wire the input is an object of its own:
+
+```json
+{"type":"to_window","window":7,"input":{"type":"key","keys":"ctrl+s"}}
+{"type":"to_window","window":7,"input":{"type":"type","text":"hello"}}
+{"type":"to_window","window":7,"input":{"type":"click","x":120,"y":40,"button":"left"}}
+{"type":"to_window","window":7,"input":{"type":"scroll","x":120,"y":40,"dx":0,"dy":15}}
+```
+
+It answers `ok`, and differs from `key`, `type` and `pointer` in this:
+
+- No keybinding runs, and nothing held on your keyboard counts: not Shift,
+  not Caps Lock.
+- `type` types all of the text or, when it cannot, none of it.
+- A menu that it opens stays open while you work elsewhere, and gets the keys
+  sent to its window. When you focus the window, it becomes a menu like any
+  other.
+- Copy and paste work, and share the one clipboard with you.
+- A program cannot use it to bring itself to the front. A new window that the
+  program opens takes the focus as always.
+
+It is refused, with an `error` that says why and nothing sent, when:
+
+| Case | What to do |
+| --- | --- |
+| The session is locked. | Wait until it is unlocked. |
+| The window is an X11 window (`--xwayland`). | Focus it, then use `key`, `type` or `pointer`. |
+| A mouse button, a drag or a pointer lock is held in the same program. | Try again when it is let go. |
+| The program has not read the input it was sent before. | Wait until it is no longer busy. |
+| Nothing of the window is at `X` `Y`, or it has shown nothing yet. | Look at its `rect` again. |
+| The text is [too long for one request](./troubleshooting.md#what-the-socket-refuses). | Split it. |
+
+A window that is out of sight gets no new frames to draw, and some programs
+(games above all) answer input only when they draw. They catch up when the
+window is shown again. A `screenshot` shows only what is on a screen, so read
+the result of input to a hidden window by other means, or show the window.
 
 ## What the replies carry
 

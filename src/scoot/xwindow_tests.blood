@@ -996,3 +996,12 @@ test "a picture that waits when X says which window it is of comes up in that wi
     assert b.w.clients[b.g.c].line.is_empty()
     assert fault(b.w) == "" && b.w.windows[0].phase is .Shown
 }
+
+test "an X11 window takes no input of its own, and says what does work" {
+    let b = two_servers(120)
+    let i = b.open(false)
+    let id = b.w.windows[b.window(i)].id
+    let why = try { let _ = b.w.lend_keyboard(id, 1, [0; 4])?; "" } catch { Unlent { why } => why }
+    let click = try { let _ = b.w.lend_pointer(id, 1, 5.0, 5.0)?; "" } catch { Unlent { why } => why }
+    assert why == click && why.contains("`action focus-window-id ${id}`") && b.run() == ""
+}

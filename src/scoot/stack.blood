@@ -217,7 +217,7 @@ pub fn World.under(w: World, x: f64, y: f64, among: Among) -> Option<Hit> {
     .None
 }
 
-priv fn surface_under(w: World, c: u32, s: u32, left: i64, top: i64, x: f64, y: f64) -> Option<Hit> {
+fn surface_under(w: World, c: u32, s: u32, left: i64, top: i64, x: f64, y: f64) -> Option<Hit> {
     if w.clients[c].surfaces[s].buffer == NONE { return .None }
     let i = w.clients[c].surfaces[s].children.len()
     let below = w.clients[c].surfaces[s].below
@@ -285,6 +285,7 @@ pub fn World.settle(mut w: World) {
     w.rescaled = false
     if w.owing { configure_windows(mut w) }
     if moved {
+        w.own_menus()
         w.yield_menus()
         w.refit_popups()
         w.travel()

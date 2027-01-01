@@ -97,6 +97,8 @@ pub struct Popup {
     pub geometry: Rect = Rect {}
     pub phase: Phase = .New
     pub grabs: bool = false
+    /// Of a window that is not in focus: it has only the input that is for that; see `World.borrows`.
+    pub lent: bool = false
 }
 
 pub const MAX_POPUPS: u64 = 128
@@ -346,6 +348,7 @@ pub fn World.popup_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_p
         }
         .Grab { serial, .. } => {
             if w.popups[i].phase is .Shown { w.fail(c, id, scoot.xdg_popup.ERROR_INVALID_GRAB, "the popup is up already"); return }
+            if w.borrows(i, serial) { w.popups[i].lent = true; return }
             // Only for an answer to something the user did there, and never
             // over another client's menu.
             let others = w.menu() is .Some(k) && w.popups[k].client != c

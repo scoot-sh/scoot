@@ -148,3 +148,13 @@ test "an agent's messages come back as they are written" {
     assert outcome("R{\"type\":\"agent\",\"state\":\"off\"}") == "={\"type\":\"agent\",\"state\":\"off\",\"status\":\"\",\"color\":\"\"}"
     assert outcome("R{\"type\":\"agent\",\"state\":\"away\"}").starts_with("!unknown variant")
 }
+
+test "input for one window comes back as it is written" {
+    for line in ["{\"type\":\"key\",\"keys\":\"ctrl+s\"}", "{\"type\":\"type\",\"text\":\"a b\"}", "{\"type\":\"scroll\",\"x\":1.0,\"y\":2.5,\"dx\":0.0,\"dy\":-3.0}"] {
+        let all = "{\"type\":\"to_window\",\"window\":7,\"input\":${line}}"
+        assert outcome("Q${all}") == "=${all}"
+    }
+    // The left button, when none is named.
+    assert outcome("Q{\"type\":\"to_window\",\"window\":7,\"input\":{\"type\":\"click\",\"x\":1,\"y\":2}}").contains("\"button\":\"left\"")
+    for bad in ["\"window\":7", "\"input\":{\"type\":\"type\",\"text\":\"a\"}", "\"window\":7,\"input\":{\"type\":\"drag\"}", "\"window\":7,\"input\":{\"type\":\"click\",\"x\":1}"] { assert outcome("Q{\"type\":\"to_window\",${bad}}").starts_with("!") }
+}

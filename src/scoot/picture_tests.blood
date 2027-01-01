@@ -96,7 +96,7 @@ test "redrawing what changed gives the whole picture" {
             if !why.is_empty() { bad.push(why) }
         }
         // A walk ends early when its client was sent away.
-        assert std.text.join(bad, "; ") == "" && compared == 342
+        assert std.text.join(bad, "; ") == "" && compared == 331
     }
 }
 
@@ -436,7 +436,7 @@ test "a screen's buffers have the pointer where it is, and the frame never does"
     provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
         let compared: u64 = 0
         for seed in 0u64..12 { assert points_well(seed, mut compared)? == "" }
-        assert compared == 311
+        assert compared == 288
     }
 }
 

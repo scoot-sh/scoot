@@ -90,3 +90,13 @@ test "an agent says that it is there, what it does and that it is done" {
     assert outcome("agent~stats").contains("did you mean `status`") && outcome("agent~status~--idle~5").contains("did you mean `--idle-ms`")
     assert outcome("agent~status~--idle-ms").starts_with("!missing") && outcome("agent~status~--idle-ms~x").starts_with("!invalid") && outcome("agent~end~x").starts_with("!unknown")
 }
+
+test "input for one window is asked for as it is for the whole desk" {
+    assert outcome("to-window~7~key~ctrl+s") == "={\"type\":\"to_window\",\"window\":7,\"input\":{\"type\":\"key\",\"keys\":\"ctrl+s\"}}||false|false"
+    assert outcome("to-window~7~type~hello~there").contains("\"text\":\"hello there\"") && outcome("to-window~7~click~1~2~right").contains("\"x\":1.0,\"y\":2.0,\"button\":\"right\"")
+    assert outcome("to-window~7~click~1~2").contains("\"button\":\"left\"") && outcome("to-window~7~scroll~1~2~0~-3").contains("\"dx\":0.0,\"dy\":-3.0")
+    for short in ["to-window", "to-window~7", "to-window~7~key", "to-window~7~click~1", "to-window~7~scroll~1~2~3"] { assert outcome(short).starts_with("!missing") }
+    assert outcome("to-window~7~typ~x").contains("did you mean `type`") 
+    assert outcome("to-window~7~click~1~2~left~4") == "!unknown argument `4` (try --help)"
+    assert outcome("to-window~x~key~a") == "!invalid a window id: `x`"
+}

@@ -546,7 +546,8 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
     if t.pick(12) == 0 { p.w.release(if t.bool() { .Some(.ScrollViewToColumn { index: t.pick(4) }) } else { .None }) }
     p.w.advance(p.w.idle.now)
     p.w.mind_guard()
-    match t.pick(14) {
+    match t.pick(16) {
+        14 | 15 => lends(mut p, mut t)
         12 | 13 => if !p.fixed { replug(mut p, mut t) }
         0 | 1 | 2 => {
             let all = p.w.desktop()
@@ -560,6 +561,25 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
         9 => p.w.presented(p.time)
         _ => { let _ = p.w.act(action(mut t, p.w.last_window)) }
     }
+}
+
+/// Input for one window, which nobody but its client hears of.
+priv fn lends(mut p: Play, mut t: std.Tape) {
+    let id = t.pick(p.w.last_window + 2)
+    let was = ((p.w.seat.keyboard, p.w.seat.pointer), (p.w.seat.keys.clone(), p.w.seat.buttons.clone(), p.w.focused()))
+    try {
+        if t.bool() {
+            let l = p.w.lend_keyboard(id, stroke_bytes(1), p.w.seat.mods)?
+            let key = 30 + t.pick(3).to_u32()
+            for down in [true, false] { p.w.lend_key(l, p.time, key, down); p.w.lend_mods(mut l, [t.pick(2).to_u32(), 0, 0, 0]) }
+            p.w.return_keyboard(l)
+        } else {
+            let l = p.w.lend_pointer(id, p.time, t.pick(120).to_f64() - 10.0, t.pick(120).to_f64() - 10.0)?
+            if t.bool() { for down in [true, false] { p.w.lend_button(l, p.time, 0x110, down) } } else { p.w.scroll_on(l.spot, p.time, 0.0, 15.0) }
+            p.w.return_pointer(l, p.time)
+        }
+    } catch { Unlent { .. } => {} }
+    if was != ((p.w.seat.keyboard, p.w.seat.pointer), (p.w.seat.keys.clone(), p.w.seat.buttons.clone(), p.w.focused())) { p.broken = "input for one window moved the seat" }
 }
 
 /// Any look at all.

@@ -1,0 +1,72 @@
+# Input for one window alone (scoot/lend, scoot/obey).
+
+<<<< scoot/lend.blood  # a locked screen's windows take input
+    if w.guard.is_shut() { fail Unlent { why: "refused: the session
+====
+    if false { fail Unlent { why: "refused: the session
+>>>>
+
+<<<< scoot/lend.blood  # keys go to an X11 window that is not in focus, and are lost
+    if w.windows[i].x != 0 { fail
+====
+    if false { fail
+>>>>
+
+<<<< scoot/lend.blood  # who has the keyboard on another window of the program loses it for good
+    if l.shares && w.has_id(old) { w.enter_keyboards() }
+====
+>>>>
+
+<<<< scoot/lend.blood  # a key that is held at the desk is pressed twice
+    if l.here && w.is_held_there(key) {
+====
+    if false {
+>>>>
+
+<<<< scoot/lend.blood  # a click comes between a press and its release
+!w.seat.buttons.is_empty() && (shares
+====
+false && (shares
+>>>>
+
+<<<< scoot/lend.blood  # the pointer's place that a program knows is an old one
+        w.seat.told_x = x
+        w.seat.told_y = y
+        w.seat.behind = false
+====
+        let _ = (x, y)
+>>>>
+
+<<<< scoot/lend.blood  # such a menu never becomes one like others
+w.popups[i].lent = false; w.popups[i].grabs = !(w.popups[i].phase is .Over)
+====
+w.popups[i].lent = true
+>>>>
+
+<<<< scoot/popup.blood  # such a menu takes the keyboard from whoever types
+            if w.borrows(i, serial) { w.popups[i].lent = true; return }
+====
+>>>>
+
+<<<< scoot/obey.blood  # text is typed as far as it goes, without a word on its length
+            let l = s.lend_keyboard(id, bytes)?
+====
+            let l = s.lend_keyboard(id, 0)?
+>>>>
+
+<<<< scoot/obey.blood  # more is typed into the window in focus than its program can be told: it is cut off
+    if !s.world.has_room_to_type(bytes) { fail
+====
+    if false { fail
+>>>>
+
+<<<< scoot/keys.blood  # a key left down by one request counts for the next
+    let _ = Xkb.update_mask(k.aside, 0, 0, 0, 0, 0, k.layout)
+====
+>>>>
+
+<<<< scoot/lend.blood  # clicks without end cut off a program that is busy
+    if w.clients[c].out.bytes.len() + AROUND + A_CLICK
+====
+    if 0 * A_CLICK
+>>>>

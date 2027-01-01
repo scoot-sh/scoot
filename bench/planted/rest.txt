@@ -28,12 +28,10 @@ if w.seat.press_client
 <<<< scoot/seat.blood
     w.stir()
     w.catch_up_pointer()
-    let at = w.seat.pointer
-    if !w.has_id(at) || dx
+    w.scroll_on(
 ====
     w.stir()
-    let at = w.seat.pointer
-    if !w.has_id(at) || dx
+    w.scroll_on(
 >>>>
 
 <<<< scoot/seat.blood

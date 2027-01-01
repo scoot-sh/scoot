@@ -55,6 +55,14 @@ pub const REQUEST_GRAMMAR: str = """
                                         hold (shift+1, not exclam)
         type TEXT                       types text, working out each character's
                                         own modifiers from the active layout
+        to-window ID key COMBO | to-window ID type TEXT
+        to-window ID click X Y [left|right|middle|back|forward]
+        to-window ID scroll X Y DX DY
+                                        input for one window alone, in focus or
+                                        not: the focus, your keyboard and your
+                                        pointer stay where they are. X and Y
+                                        count from its top left corner; no
+                                        keybinding runs; X11 windows refuse it
         wait-idle [--quiet-ms N] [--timeout-ms N]
         subscribe [EVENT...]          stream events until killed (default: output;
                                         known events: output, keyboard, workspace,

@@ -181,8 +181,14 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
         // The clipboard belongs to who has the keyboard.
         w.offer_all(c)
     }
-    for i in 0..w.clients[c].keyboards.len() { enter_keyboard(mut w, c, w.clients[c].keyboards[i]) }
+    w.enter_keyboards()
     w.enter_inputs()
+}
+
+/// Tells who has the keyboard that it does.
+fn World.enter_keyboards(mut w: World) {
+    let c = w.seat.keyboard.client
+    for i in 0..w.clients[c].keyboards.len() { enter_keyboard(mut w, c, w.clients[c].keyboards[i]) }
 }
 
 /// Who should have the keyboard: an open menu, a layer surface that insists,
@@ -322,10 +328,10 @@ fn World.keeps_pointer(w: World) -> bool {
 priv fn World.is_pressed_on(w: World) -> bool { !w.seat.buttons.is_empty() && !w.seat.press_bare && w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 
 /// Where on its surface the pointer is.
-priv fn World.spot_on(w: World) -> (f64, f64) { (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) }
+fn World.spot_on(w: World) -> (f64, f64) { (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) }
 
 /// Tells who has the pointer where it is.
-priv fn say_motion(mut w: World, time: u32) {
+fn say_motion(mut w: World, time: u32) {
     let c = w.seat.pointer.client
     let k = w.zoom(c).to_f64()
     let (x, y) = w.spot_on()
@@ -365,12 +371,17 @@ priv fn refocus_pointer(mut w: World, moved: bool) -> bool {
         let (x, y) = w.spot_on()
         w.seat.told_x = x
         w.seat.told_y = y
-        let serial = w.next_serial()
-        w.seat.entered = serial
-        for i in 0..w.clients[next.client].pointers.len() { enter_pointer(mut w, next.client, w.clients[next.client].pointers[i], serial) }
+        w.enter_pointers()
         w.catch_pointer()
     }
     true
+}
+
+/// Tells who has the pointer that it does.
+fn World.enter_pointers(mut w: World) {
+    let (c, serial) = (w.seat.pointer.client, w.next_serial())
+    w.seat.entered = serial
+    for i in 0..w.clients[c].pointers.len() { enter_pointer(mut w, c, w.clients[c].pointers[i], serial) }
 }
 
 /// The pointer is there from now on, and behind the lock the keyboard goes along with it.
@@ -490,7 +501,11 @@ priv fn click(mut w: World) {
 pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
     w.stir()
     w.catch_up_pointer()
-    let at = w.seat.pointer
+    w.scroll_on(w.seat.pointer, time, dx, dy)
+}
+
+/// The same for what is on surface `at`.
+fn World.scroll_on(mut w: World, at: Spot, time: u32, dx: f64, dy: f64) {
     if !w.has_id(at) || dx == 0.0 && dy == 0.0 { return }
     let clicks = [w.notch(at, 0, narrow(round(dy * PER_PIXEL))), w.notch(at, 1, narrow(round(dx * PER_PIXEL)))]
     for i in 0..w.clients[at.client].pointers.len() {

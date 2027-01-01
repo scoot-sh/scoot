@@ -222,6 +222,11 @@ pub struct Client {
     pub fars: Vec<Far> = []
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
+    /// From the first to the last serial of what it was sent for one window of its alone;
+    /// see `World.is_lent`.
+    lent: [u32; 2] = [0; 2]
+    /// It has the keyboard for the moment of such input.
+    borrows: bool = false
     pub pid: i32 = 0
     /// Started by scoot to lock the session: some of what all share is kept for
     /// it.

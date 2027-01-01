@@ -21,7 +21,7 @@ fn World.data_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_
 fn World.data_device_request(mut w: World, c: u32, id: u32, r: scoot.wl_data_device.Request) {
     match r {
         .StartDrag { source, icon, serial, .. } => w.start_drag(c, id, source, icon, serial)
-        .SetSelection { source, .. } => w.pick(c, id, CLIPBOARD_PICK, source)
+        .SetSelection { source, serial } => w.pick(c, id, CLIPBOARD_PICK, source, serial)
         .Release => w.drop_device(c, id)
     }
 }
@@ -43,7 +43,7 @@ fn World.primary_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
 
 fn World.primary_device_request(mut w: World, c: u32, id: u32, r: scoot.zwp_primary_selection_device_v1.Request) {
     match r {
-        .SetSelection { source, .. } => w.pick(c, id, PRIMARY_PICK, source)
+        .SetSelection { source, serial } => w.pick(c, id, PRIMARY_PICK, source, serial)
         .Destroy => w.drop_device(c, id)
     }
 }

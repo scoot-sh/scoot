@@ -1,0 +1,263 @@
+/// Input for one window: what its client hears, and that nobody and nothing else
+/// notices.
+namespace scoot.world
+
+/// What the keyboard and then the pointer of a client heard: enter, leave, key, modifiers;
+/// enter, leave, motion, button, axis.
+priv fn news(g: Guest) -> str {
+    let (keys, hand) = ("", "")
+    for (object, opcode, _) in g.heard {
+        if object == KEYBOARD { keys = "${keys}${match opcode { 1 => "e", 2 => "l", 3 => "k", 4 => "m", _ => "" }}" }
+        if object == POINTER { hand = "${hand}${match opcode { 0 => "e", 1 => "l", 2 => "m", 3 => "b", 4 => "a", _ => "" }}" }
+    }
+    "${keys}|${hand}"
+}
+
+/// Two windows of one client, the second in focus; the first is `e.s`.
+priv fn twins() -> Stage {
+    let e = up()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    let _ = e.go()
+    e
+}
+
+priv fn World.tap(mut w: World, id: u64, key: u32) fails { Unlent } {
+    let l = w.lend_keyboard(id, stroke_bytes(1), [0; 4])?
+    w.lend_mods(mut l, [1, 0, 0, 0])
+    w.lend_key(l, 5, key, true)
+    w.lend_key(l, 5, key, false)
+    w.lend_mods(mut l, [0; 4])
+    w.return_keyboard(l)
+}
+
+priv fn World.tick(mut w: World, id: u64, x: f64, y: f64) fails { Unlent } {
+    let l = w.lend_pointer(id, 5, x, y)?
+    w.lend_button(l, 5, 0x110, true)
+    w.lend_button(l, 5, 0x110, false)
+    w.return_pointer(l, 5)
+}
+
+priv fn why_not(mut w: World, id: u64, x: f64 = 20.0) -> (str, str) {
+    (try { w.tap(id, 30)?; "" } catch { Unlent { why } => why }, try { w.tick(id, x, 20.0)?; "" } catch { Unlent { why } => why })
+}
+
+/// What a person at the desk could notice.
+priv fn seat_of(w: World) -> ((Spot, Spot, Option<u64>), (Vec<u32>, [u32; 4], f64)) { ((w.seat.keyboard, w.seat.pointer, w.focused()), (w.seat.keys.clone(), w.seat.mods, w.seat.x)) }
+
+test "a window that is not in focus hears keys and clicks, and nobody else anything" {
+    let d = desk()
+    d.w.point(1, 220.0, 50.0)
+    d.w.key(2, 40, true)
+    assert d.go() == ""
+    let was = seat_of(d.w)
+    assert was.0.0.client == 1 && was.0.1.client == 1
+    let id = d.w.windows[0].id
+    d.w.tap(id, 30)?
+    assert d.go() == "" && news(d.guests[0]) == "emmkkml|" && news(d.guests[1]) == "|" && seat_of(d.w) == was
+    d.w.tick(id, 20.0, 30.0)?
+    // Where it was said to be.
+    assert d.go() == "" && news(d.guests[0]) == "|embbl" && news(d.guests[1]) == "|" && seat_of(d.w) == was
+    let hand = d.guests[0].hands[d.guests[0].hands.find_index({ h => h.id == POINTER }) ?? 9].clone()
+    assert hand.x == 20 * 256 && hand.y == 30 * 256
+    // A key that somebody holds elsewhere does not matter.
+    d.w.tap(id, 40)?
+    assert d.go() == "" && seat_of(d.w) == was
+}
+
+test "one on another workspace has them too" {
+    let d = desk()
+    let id = d.w.windows[0].id
+    let _ = d.w.act(.FocusWorkspace { dir: .Down })
+    assert d.go() == "" && !d.w.windows[0].visible && d.w.focused() is .None
+    d.w.tap(id, 30)?
+    d.w.tick(id, 20.0, 20.0)?
+    assert d.go() == "" && news(d.guests[0]) == "emmkkml|embbl" && !d.w.windows[0].visible && d.w.focused() is .None
+}
+
+test "a program with the keyboard and the pointer on another of its windows has them back" {
+    let e = twins()
+    let (id, slot) = (e.w.windows[0].id, e.w.windows[1].slot)
+    e.w.point(1, slot.x0.to_f64() + 10.0, slot.y0.to_f64() + 10.0)
+    e.w.key(2, 40, true)
+    assert e.go() == ""
+    let was = seat_of(e.w)
+    e.w.tap(id, 30)?
+    assert e.go() == "" && news(e.g) == "lemmkkmlem|" && seat_of(e.w) == was
+    // The key that was held all the time is down for it again.
+    assert e.g.hands.any { h => h.id == KEYBOARD && h.down == [40] }
+    e.w.tick(id, 20.0, 20.0)?
+    assert e.go() == "" && news(e.g) == "|lembble" && seat_of(e.w) == was
+    // Its surface had moved below the resting pointer, and the new place is the one it has now.
+    e.w.seat.told_x -= 5.0
+    e.w.seat.behind = true
+    e.w.tick(id, 20.0, 20.0)?
+    assert e.go() == "" && !e.w.seat.behind && (e.w.seat.told_x, e.w.seat.told_y) == e.w.spot_on()
+    e.w.key(3, 40, false)
+    e.w.button(4, 0x110, true)
+    e.w.button(5, 0x110, false)
+    assert e.go() == ""
+}
+
+test "the window in focus hears them in between, and keeps what is held on it" {
+    let e = up()
+    let id = e.w.windows[0].id
+    e.w.point(1, 50.0, 50.0)
+    e.w.key(2, 30, true)
+    assert e.go() == ""
+    let was = seat_of(e.w)
+    e.w.tap(id, 31)?
+    assert e.go() == "" && news(e.g) == "mmkkmm|" && seat_of(e.w) == was
+    // The very key that is held: up, and down again.
+    e.w.tap(id, 30)?
+    assert e.go() == "" && e.g.times(KEYBOARD, 3) == 2 && e.g.hands.any { h => h.id == KEYBOARD && h.down == [30] }
+    e.w.tick(id, 20.0, 20.0)?
+    assert e.go() == "" && news(e.g) == "|mbbm" && seat_of(e.w) == was
+    assert e.g.hands.any { h => h.id == POINTER && h.x == (50 - 12) * 256 }
+    e.w.key(3, 30, false)
+    assert e.go() == "" && e.g.times(KEYBOARD, 3) == 1
+}
+
+test "a window without a picture, one that is gone and a locked screen refuse" {
+    let e = up()
+    let id = e.w.windows[0].id
+    assert why_not(mut e.w, id + 7) == ("no such window: ${id + 7}", "no such window: ${id + 7}")
+    let (_, _, _) = e.g.open(mut e.w)
+    assert why_not(mut e.w, e.w.windows[1].id).0.contains("shows nothing yet")
+    let (keys, click) = why_not(mut e.w, id, 101.0)
+    assert keys == "" && click.contains("it is 100 by 100") && why_not(mut e.w, id, -1.0).1.contains("nothing of window")
+    assert e.go() == ""
+    let _ = e.g.locks(mut e.w)
+    e.w.settle()
+    let (keys, click) = why_not(mut e.w, id)
+    assert e.w.guard.is_shut() && keys.contains("locked") && click.contains("locked")
+}
+
+test "no click is put between the press and the release of a hand in the same program" {
+    let e = twins()
+    let id = e.w.windows[0].id
+    let slot = e.w.windows[1].slot
+    e.w.point(1, slot.x0.to_f64() + 10.0, slot.y0.to_f64() + 10.0)
+    e.w.button(2, 0x110, true)
+    assert e.go() == ""
+    assert why_not(mut e.w, id).1.contains("held in the program") && e.go() == "" && !news(e.g).contains("b")
+    e.w.button(3, 0x110, false)
+    assert why_not(mut e.w, id) == ("", "") && e.go() == ""
+    // Of another program it does not matter.
+    let d = desk()
+    d.w.point(1, 220.0, 50.0)
+    d.w.button(2, 0x110, true)
+    assert why_not(mut d.w, d.w.windows[0].id) == ("", "") && d.go() == "" && news(d.guests[1]) == "|emb"
+}
+
+test "nobody is told more than there is room for" {
+    let e = up()
+    let id = e.w.windows[0].id
+    let why = try { let _ = e.w.lend_keyboard(id, scoot.wire.MOST, [0; 4])?; "" } catch { Unlent { why } => why }
+    assert why.contains("split the text") && e.go() == "" && news(e.g) == "|"
+    assert e.w.has_room_to_type(1000) && !e.w.has_room_to_type(scoot.wire.MOST)
+    // One that reads nothing is asked no more before it would be cut off.
+    for _ in 0..10_000 {
+        let (keys, click) = why_not(mut e.w, id)
+        if keys.contains("busy") && click.contains("busy") { break }
+    }
+    let (keys, click) = why_not(mut e.w, id)
+    assert keys.contains("busy") && click.contains("busy") && !e.w.clients[0].out.over && !e.w.clients[0].failed
+}
+
+test "a menu that such a click opens leaves the keyboard where it is, and has the keys for its window" {
+    let e = twins()
+    let id = e.w.windows[0].id
+    let was = e.w.seat.keyboard
+    e.w.tick(id, 20.0, 20.0)?
+    let (s, _, menu) = e.menu(e.w.clients[0].lent[1])
+    assert e.go() == "" && e.w.seat.keyboard == was && e.w.menu() is .None && e.w.popups[0].phase is .Shown
+    let l = e.w.lend_keyboard(id, 100, [0; 4])?
+    assert l.spot.surface == slot_of(e.w, e.g, s)
+    e.w.return_keyboard(l)
+    // The menu lies over the window, and what is on it is pressed there.
+    let l = e.w.lend_pointer(id, 5, 15.0, 15.0)?
+    assert l.spot.surface == slot_of(e.w, e.g, s)
+    e.w.return_pointer(l, 5)
+    // A click elsewhere is not about it.
+    e.w.point(6, 399.0, 299.0)
+    e.w.button(7, 0x110, true)
+    e.w.button(8, 0x110, false)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.popups[0].phase is .Shown
+    // With its window in focus it is a menu like others.
+    let _ = e.w.act(.FocusWindowId(scoot_core.WindowId { n: id }))
+    assert e.go() == "" && e.w.menu() is .Some(_) && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    e.w.point(9, 399.0, 299.0)
+    e.w.button(10, 0x110, true)
+    e.w.button(11, 0x110, false)
+    assert e.go() == "" && e.w.menu() is .None
+}
+
+test "a menu of the window in focus is one like others" {
+    let e = up()
+    e.w.tick(e.w.windows[0].id, 20.0, 20.0)?
+    let (s, _, _) = e.menu(e.w.clients[0].lent[1])
+    assert e.go() == "" && e.w.menu() is .Some(_) && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+}
+
+test "what is copied by such a key is copied, and it pastes what there is" {
+    let d = desk()
+    let (device, source) = d.gives(0, ["text/plain"])
+    let (own, mine) = d.gives(1, ["text/html"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, mine, 1)
+    assert d.go() == "" && d.w.picks[0].client == 1 && d.pastes(0, device, 0) == 0
+    let id = d.w.windows[0].id
+    d.w.tap(id, 46)?
+    assert d.go() == "" && d.pastes(0, device, 0) != 0
+    // Not with any other serial.
+    let serial = d.w.clients[0].lent[1]
+    scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, device, source, serial + 40)
+    assert d.go() == "" && d.w.picks[0].client == 1
+    scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, device, source, serial)
+    assert d.go() == "" && d.w.picks[0].client == 0 && d.w.seat.keyboard.client == 1
+}
+
+test "such input brings nobody to the front" {
+    let e = twins()
+    let id = e.w.windows[0].id
+    e.w.tick(id, 20.0, 20.0)?
+    let serial = e.w.clients[0].lent[1]
+    assert e.go() == ""
+    let (front, t) = (REGISTRY + 32, e.g.fresh())
+    scoot.ask.xdg_activation_v1_get_activation_token(mut e.g.out, front, t)
+    scoot.ask.xdg_activation_token_v1_set_serial(mut e.g.out, t, serial, SEAT)
+    scoot.ask.xdg_activation_token_v1_commit(mut e.g.out, t)
+    e.g.say(mut e.w)
+    scoot.ask.xdg_activation_v1_activate(mut e.g.out, front, e.w.tokens.first_name(), e.s)
+    assert e.go() == "" && e.w.focused() == .Some(1)
+}
+
+test "an agent is shown at the window it gives input to, wherever the focus is" {
+    let e = twins()
+    let id = e.w.windows[0].id
+    e.w.tap(id, 30)?
+    assert e.w.agent.window == 0
+    e.w.agent_says("fills in a form", .None)
+    e.w.tap(id, 30)?
+    assert e.w.agent.window == id && e.w.agent.place is .None
+    e.w.tick(id, 20.0, 30.0)?
+    assert e.w.agent.place == .Some((32.0, 42.0)) && e.w.seat.x != 32.0
+    // None is drawn where it cannot be seen.
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    assert e.go() == ""
+    e.w.tick(id, 40.0, 40.0)?
+    assert e.w.agent.place == .Some((32.0, 42.0))
+}
+
+test "warm input for one window takes no memory" {
+    let d = desk()
+    let id = d.w.windows[0].id
+    for _ in 0..3 { d.w.tap(id, 30)?; d.w.tick(id, 20.0, 20.0)?; d.w.clients[0].out.bytes.clear() }
+    lends_warm(mut d.w, id)?
+}
+
+@budget(max_heap_allocs: 0)
+priv fn lends_warm(mut w: World, id: u64) fails { Unlent } {
+    w.tap(id, 30)?
+    w.tick(id, 20.0, 20.0)?
+}

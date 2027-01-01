@@ -1,0 +1,66 @@
+/// Input for one window, asked for on the socket.
+namespace scoot.server
+
+priv fn to(id: u64, input: str) -> str { "{\"type\":\"to_window\",\"window\":${id},\"input\":{${input}}}" }
+
+/// A line too long to be read at once, and the answer.
+priv fn House.asks_at_length(mut h: House, line: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
+    let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+    let m = scoot.sys.Message.new()
+    assert m.send(fd, std.bytes.of_str("${line}\n"), -1)? == line.len() + 1
+    let got: Vec<u8> = []
+    for _ in 0..20 { if got.is_empty() { h.run(); got = heard(fd) ?? [] } }
+    scoot.sys.close(fd)
+    h.run()
+    std.text.from_utf8_lossy(got)
+}
+
+test "a window in the background gets what is asked for it, and no key binding runs" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[binds]\nq = \"close\"\n")?
+        r.has_pointer()
+        let (other, file) = r.house.guest(0xff336699)?
+        let id = r.house.server.world.windows[0].id
+        assert r.house.server.world.focused() == .Some(1)
+        // Keys: the modifiers that are held at the desk are not its own.
+        r.house.server.press(scoot.keys.SHIFT, true)
+        let _ = r.counts(7, [1, 2])
+        assert r.house.asks(to(id, "\"type\":\"key\",\"keys\":\"q\""))?.starts_with("{\"type\":\"ok\"")
+        assert (r.heard(), r.house.server.world.windows.len()) == (2, 2)
+        assert r.house.asks(to(id, "\"type\":\"type\",\"text\":\"aB\""))?.starts_with("{\"type\":\"ok\"") && r.counts(7, [3, 1]) == [6, 1]
+        assert r.house.server.keyboard.mods()[0] == 1
+        r.house.server.press(scoot.keys.SHIFT, false)
+        // And the pointer.
+        let slot = r.house.server.world.windows[1].slot
+        r.house.server.world.point(1, slot.x0.to_f64() + 5.0, slot.y0.to_f64() + 5.0)
+        let _ = r.heard()
+        let was = (r.house.server.world.seat.x, r.house.server.world.seat.y)
+        assert r.house.asks(to(id, "\"type\":\"click\",\"x\":20,\"y\":20"))?.contains("\"ok\"") && r.counts(13, [3, 1]) == [2, 1]
+        assert r.house.asks(to(id, "\"type\":\"scroll\",\"x\":20,\"y\":20,\"dx\":0,\"dy\":2"))?.contains("\"ok\"") && r.counts(13, [4, 1]) == [1, 1]
+        assert was == (r.house.server.world.seat.x, r.house.server.world.seat.y) && r.house.server.world.focused() == .Some(1)
+        scoot.sys.close(other)
+        scoot.sys.close(file)
+        r.close()
+    } }
+}
+
+test "text that a program cannot take whole is refused whole, and cuts nobody off" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        let id = r.house.server.world.windows[0].id
+        let long = "A".repeat(16_384)
+        for line in [to(id, "\"type\":\"type\",\"text\":\"${long}\""), "{\"type\":\"type\",\"text\":\"${long}\"}"] {
+            assert r.house.asks_at_length(line)?.contains("split the text")
+            assert r.heard() == 0
+        }
+        // The last sign is one no key has: nothing is typed before it either.
+        assert r.house.asks(to(id, "\"type\":\"type\",\"text\":\"ab語\""))?.contains("no key for") && r.heard() == 0
+        assert r.house.asks_at_length(to(id, "\"type\":\"type\",\"text\":\"${"A".repeat(17_000)}\""))?.contains("at most 16384")
+        assert r.house.asks(to(id, "\"type\":\"key\",\"keys\":\"nosuch\""))?.contains("unknown key") && r.house.asks(to(99, "\"type\":\"key\",\"keys\":\"a\""))?.contains("no such window: 99")
+        r.tap(X)
+        assert r.heard() == 2
+        r.close()
+    } }
+}

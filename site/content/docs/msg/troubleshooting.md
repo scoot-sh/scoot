@@ -18,7 +18,10 @@ other shortens a wait.
 - **One request line may be at most 1 MiB.** Past that the connection
   is told so and closed.
 - **`type` text is limited to 16,384 characters per request.** Split
-  longer text across several `type` requests.
+  longer text across several `type` requests. Text that holds a modifier
+  for nearly every character (all capitals) can be refused from about
+  6,000 characters on, with nothing typed, as the program would be told
+  more than it can take at once.
 - **One screenshot per connection per 16 ms frame.** A second one inside
   the same frame is refused, not queued; retry after a frame. The
   refusal arrives *before* the reply to the capture it follows, so a

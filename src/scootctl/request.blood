@@ -61,6 +61,7 @@ pub fn Job.parse(args: [str]) -> Job fails { Usage } {
         .Pointer => .Show(pointer(mut w)?)
         .Key => .Show(.Key(combo(w.need("a key combination")?)?))
         .Type => .Show(.Type(joined(w.rest(), " ")))
+        .ToWindow => .Show(to_window(mut w)?)
         .WaitIdle => wait_idle(mut w)?
         .Subscribe => .Follow(subscribe(mut w)?)
         .ShortcutRegister => shortcut_register(mut w)?
@@ -205,6 +206,24 @@ priv fn pointer(mut w: Words) -> ipc.Request fails { Usage } {
         }
         _ => fail hinted("pointer request", kind, ["move", "click", "button", "scroll"], "help pointer")
     }
+}
+
+priv fn to_window(mut w: Words) -> ipc.Request fails { Usage } {
+    let window = whole_word(w.need("a window id")?, "a window id")?
+    let kind = w.need("key, type, click or scroll")?
+    let input: ipc.WindowInput = match kind {
+        "key" => .Key(combo(w.need("a key combination")?)?)
+        "type" => .Type(joined(w.rest(), " "))
+        "click" => {
+            let x = w.real("x")?
+            let y = w.real("y")?
+            .Click { x, y, button: if w.next() is .Some(name) { button(name)? } else { .Left } }
+        }
+        "scroll" => .Scroll { x: w.real("x")?, y: w.real("y")?, dx: w.real("dx")?, dy: w.real("dy")? }
+        _ => fail hinted("input", kind, ["key", "type", "click", "scroll"], "help to-window")
+    }
+    if w.next() is .Some(more) { fail unknown(more) }
+    .ToWindow { window, input }
 }
 
 priv fn button(name: str) -> ipc.PointerButton fails { Usage } {

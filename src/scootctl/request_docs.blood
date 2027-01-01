@@ -5,7 +5,7 @@ namespace scootctl
 @derive(Copy, Eq, ipc.Word)
 pub enum Verb {
     Version, Outputs, Windows, Reload, Keyboard, Locked, Lock, Switcher, Binds, OutputPower, OutputScale,
-    Action, Screenshot, Toast, Agent, Pointer, Key, Type, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
+    Action, Screenshot, Toast, Agent, Pointer, Key, Type, ToWindow, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
     ShortcutUnregister, Shortcuts, ShortcutBind
 }
 
@@ -119,6 +119,12 @@ pub fn Verb.doc(v: Verb) -> RequestDoc {
             syntax: "type TEXT"
             description: "type text on the active keyboard layout"
             example: "scoot msg type \"hello\""
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .ToWindow => RequestDoc {
+            syntax: "to-window ID key COMBO | type TEXT | click X Y [BUTTON] | scroll X Y DX DY"
+            description: "input for one window alone, in focus or not: the focus, your keyboard and your pointer stay where they are (X and Y count from the window's top left corner)"
+            example: "scoot msg to-window 7 type \"hello\""
             reply: "`{\"type\":\"ok\",...}`"
         }
         .WaitIdle => RequestDoc {

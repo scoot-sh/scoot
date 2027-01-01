@@ -58,6 +58,8 @@ pub const SUPER: u32 = 125
 
 pub struct Keyboard {
     priv state: u64
+    /// For keys that are for one window alone: nothing is down or locked on it.
+    priv aside: u64
     pub text: str
     /// One for each layout.
     priv sheets: Vec<Sheet> = []
@@ -131,10 +133,25 @@ fn systems(all: Vec<str>, own: Vec<str>) -> Vec<str> {
 pub fn Keyboard.succeed(mut k: Keyboard, old: Keyboard) needs { Xkb } {
     if old.layout.to_u64() < k.sheets.len() { k.layout = old.layout }
     let _ = Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4), 0, 0, k.layout)
-    Xkb.drop_state(old.state)
+    old.drop()
 }
 
-pub fn Keyboard.drop(k: Keyboard) needs { Xkb } { Xkb.drop_state(k.state) }
+pub fn Keyboard.drop(k: Keyboard) needs { Xkb } {
+    Xkb.drop_state(k.state)
+    Xkb.drop_state(k.aside)
+}
+
+/// The modifiers of a keyboard of its own, with the layout in use and nothing held.
+pub fn Keyboard.clear_aside(k: Keyboard) -> [u32; 4] needs { Xkb } {
+    let _ = Xkb.update_mask(k.aside, 0, 0, 0, 0, 0, k.layout)
+    [0, 0, 0, k.layout]
+}
+
+/// And as they are with this key of it down or up.
+pub fn Keyboard.press_aside(k: Keyboard, key: u32, down: bool) -> [u32; 4] needs { Xkb } {
+    let _ = Xkb.update_key(k.aside, key.saturating_add(8), if down { 1 } else { 0 })
+    [Xkb.mods(k.aside, 1), Xkb.mods(k.aside, 2), Xkb.mods(k.aside, 4), Xkb.layout(k.aside, 128)]
+}
 
 /// What clients are to be told of the modifiers.
 pub fn Keyboard.mods(k: Keyboard) -> [u32; 4] needs { Xkb } { [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), k.layout] }
@@ -142,11 +159,11 @@ pub fn Keyboard.mods(k: Keyboard) -> [u32; 4] needs { Xkb } { [Xkb.mods(k.state,
 fn Keyboard.on(map: u64) -> Keyboard needs { Xkb } fails { NoKeymap } {
     if map == 0 { fail NoKeymap {} }
     let text = Xkb.keymap_text(map, 1).to_str() ?? ""
-    let state = Xkb.state(map)
-    // The state keeps it.
+    let (state, aside) = (Xkb.state(map), Xkb.state(map))
+    // The states keep it.
     Xkb.drop_keymap(map)
-    if state == 0 || text.is_empty() { fail NoKeymap {} }
-    let k = Keyboard { state, text }
+    if state == 0 || aside == 0 || text.is_empty() { fail NoKeymap {} }
+    let k = Keyboard { state, aside, text }
     for i in 0..std.num.max(Xkb.layouts(map), 1) { k.sheets.push(Sheet.of(map, i)) }
     k
 }

@@ -119,7 +119,7 @@ priv fn say(fd: i32, o: scoot.wire.Out) needs { scoot.sys.Sys } {
 fn House.pixel(h: House, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(h.server.painter.frame, (y * 200 + x) * 4) & 0xffffff }
 
 /// What the client hears; `.None` once it was cut off.
-priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
+fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
     let all: Vec<u8> = []
     let chunk: [u8; 4096] = [0; 4096]
     while true {

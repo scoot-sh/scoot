@@ -57,6 +57,14 @@ pub fn World.agent_acts(mut w: World, points: bool) {
     w.agent_turns(on)
 }
 
+/// It did something in window `window`, which need not be in focus, and there at `place`.
+fn World.agent_lent(mut w: World, window: u64, place: Option<(f64, f64)>) {
+    if w.agent.phase is .Off { return }
+    w.agent_wakes()
+    if place is .Some(_) && w.agent.place != place { w.agent.place = place; w.changed = true }
+    w.agent_turns(window)
+}
+
 priv fn World.agent_turns(mut w: World, window: u64) {
     if w.agent.window == window { return }
     w.agent.window = window
