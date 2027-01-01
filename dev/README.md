@@ -55,7 +55,8 @@ bloodtest list --since main     # what this branch can have broken
 For `src/`, what you report still comes from `scripts/blood-test`
 (`docs/TESTS.md`). With bloodtest name
 packages, and stay in this shell, as its own has too long a `TMPDIR`.
-Of a package that others use, it runs only those of them that the changed function can reach.
+When a package that others use changes, it runs those of them whose code reaches the changed
+function; a package without tests of its own counts as a whole.
 Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
 bloodtest would have chosen (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at

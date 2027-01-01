@@ -81,7 +81,7 @@ def judge(picked, all, groups, failed):
     keys = {path: k for k, path in all.items()}; passed_over = lambda p: keys.get(folder(p)) not in picked
     for group, packages in failed.items():
         if not packages:
-            left = sorted(p for p in groups[group] if folder(p) in keys and passed_over(p))
+            left = sorted(p for p in groups[group] if passed_over(p))
             if left: unsure.append(f"`{group}` failed and does not name a package; not picked of it: {', '.join(left)}")
         for p in sorted(packages):
             if folder(p) not in keys: unsure.append(f"`{p}` failed, which bloodtest does not know")

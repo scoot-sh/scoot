@@ -72,7 +72,9 @@ def known(found, a):
             like = places[m[1], m[3], m[4] or ""]
             # Lines move; a name that is there once does not.
             like = like if len(like) == 1 else [p for p in like if p.line == int(m[2])]
-            if like: by.setdefault((like[0].list, like[0].line), m[6])
+            # Of "time: TEST" and "memory: TEST" the test; "time" alone names none.
+            test = re.sub("^(time|memory)(: |$)", "", m[6])
+            if like and test: by.setdefault((like[0].list, like[0].line), test)
     return by
 
 
@@ -118,17 +120,17 @@ def main():
                 finally: open(file, "w").write(was)
             finally: copies.put(c)
             test = by.get((p.list, p.line), ""); own = p.path.split("/")[0]; names = {n for n, _ in got}
-            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [own] if own in tests else users(own); lost = [w for w in whose if w not in names]
+            word = test.split(".")[0]; whose = [at[word]] if word in at else [own] if own in tests else users(own); lost = [w for w in whose if w not in names]
             with lock:
                 share.append(len(names)); picks.write(f"{p.list}:{p.line}\t{p.path}\t{' '.join(sorted(names))}\n")
-                if test: told.append(p)
+                if word in at: told.append(p)
                 if not whose: alone.append(p)
-                if test and whose != [own]: far.append(p)
+                if word in at and whose != [own]: far.append(p)
                 if lost:
                     missed.append(p); print(f"PASSED OVER {p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {' '.join(lost)} is not picked, {f'caught by {test}' if test else 'though it is the one to see it'}; picked: {' '.join(sorted(names)) or 'nothing'}", flush=True)
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, asked))
     finally: shutil.rmtree(top, ignore_errors=True)
-    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); that no test could catch, so not judged: {len(alone)}; passed over: {len(missed)}")
+    print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; the other {len(asked) - len(told)} are judged by their own package alone; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); that no test could catch, so not judged: {len(alone)}; passed over: {len(missed)}")
     return 1 if missed else 0
 
 

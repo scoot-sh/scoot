@@ -56,6 +56,10 @@ class Judged(unittest.TestCase):
         self.assertEqual(self.judge(log, "blood test src/scoot")[1:], (["scoot"], []))
         missed, unsure = audit.judge({}, {k: v for k, v in ALL.items() if v != "src/scoot"}, GROUPS, audit.failures(log, GROUPS))
         self.assertEqual((missed, len(unsure)), ([], 1))
+        # Nor is it silent when the group does not say who failed.
+        known = {k: v for k, v in ALL.items() if v != "src/scoot"}
+        missed, unsure = audit.judge(known, known, GROUPS, {"scoot-1": set()})
+        self.assertEqual((missed, len(unsure)), ([], 1))
 
     def test_a_refusal_names_no_file_but_a_test(self):
         log = f"refused scootlaunch.a test's name: [lower] rejected emit\nui, 2 s: {BAD}\n"
