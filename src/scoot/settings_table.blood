@@ -17,14 +17,14 @@ pub enum Key {
     Gap, ColumnWidths, DefaultColumnWidth, RingWidth, RingIdleWidth, RingColor, RingIdleColor, RingTint,
     RingGlow, WindowShadow, Background, CornerRadius, CornerProfile, CursorSize, CursorColor, CursorTheme,
     CursorHide, PreferNoCsd, Scale, Backend, Card, Xwayland, XwaylandFractional, Animation, AnimationLength,
-    AnimationEasing, ReduceTransparency, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
+    AnimationEasing, ReduceTransparency, ReduceMotion, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
     ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep, SwitcherScope,
     SwitcherCommand, LockCommand, IdleTimeout, BeforeSleep, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
     SwipeSensitivity, ClientGestures, VirtualInput, VirtualInputBinds, Autostart, FloatingAuto,
     FloatingModifier
 }
 
-pub const ROWS: [Row; 54] = [
+pub const ROWS: [Row; 55] = [
     Row {
         key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
         help: """
@@ -195,6 +195,15 @@ pub const ROWS: [Row; 54] = [
         reduce-transparency makes scootnotify's frosted and translucent
         surfaces (the notification cards, their pill and the center) opaque.
         It follows the setting over IPC the moment a reload changes it.
+        """
+    },
+    Row {
+        key: .ReduceMotion, name: "accessibility.reduce-motion", kind: .Flag, usual: "false",
+        help: """
+        reduce-motion turns off what moves by itself, whatever the look and
+        `[animation]` say: window slides and fades, a look's crossfade, the
+        `[wallpaper]` transition, the bar's popups, the launcher, notification
+        cards and the center. The lock screen's field only fades. Live on reload.
         """
     },
     Row {

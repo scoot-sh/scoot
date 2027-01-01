@@ -1,0 +1,83 @@
+/// The wish for no motion, against a scoot that the test plays.
+namespace scootkit.control
+
+priv const YES: str = "{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":true}"
+priv const NO: str = "{\"type\":\"accessibility\",\"reduce_transparency\":true,\"reduce_motion\":false}"
+
+test "only a plain yes is one" {
+    assert read_still(YES) == .Is(true) && read_still(NO) == .Is(false)
+    for unsure in ["{\"type\":\"accessibility\"}", "{\"type\":\"accessibility\",\"reduce_motion\":1}", "{\"type\":\"accessibility\",\"reduce_motion\":null}"] { assert read_still(unsure) == .Is(false) }
+    for other in ["", "[]", "4", "nonsense", "{}", "{\"type\":4}", "{\"type\":\"subscribed\",\"events\":[\"accessibility\"]}"] { assert read_still(other) == .Other }
+    assert read_still("{\"type\":\"error\",\"message\":\"bad request: unknown variant `accessibility`, expected `ok`\"}") == .Refused
+    for full in ["{\"type\":\"error\",\"message\":\"refused: too many\"}", "{\"type\":\"error\"}", "{\"type\":\"error\",\"message\":4}"] { assert read_still(full) == .NotNow }
+}
+
+/// scoot, once it let in who asks and heard the question.
+priv fn answers(mut scoot: Server, line: str) needs { std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } {
+    scoot.accept()
+    let i = scoot.len() - 1
+    scoot.receive(i)
+    let asked: Vec<u8> = []
+    if scoot.next_line(i, mut asked) { assert "${std.text.from_utf8_lossy(asked)}\n" == ASKS }
+    scoot.reply(i, std.bytes.of_str("${line}\n"))
+    scoot.flush(i)
+}
+
+test "the answer is followed, survives scoot, and is asked for again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("s") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("SCOOT_SOCKET", "${dir}/s")?) } {
+            let s = Stillness {}
+            // No scoot at all: nothing to wait for.
+            s.ask(0)
+            assert s.fd() < 0 && s.wakes() is .None && !s.hear(9 * S) && !s.on
+            let scoot = Server.claim("scoot", "${dir}/s")?
+            s.ask(0)
+            assert s.fd() >= 0 && !s.hear(0)
+            answers(mut scoot, "{\"type\":\"subscribed\",\"events\":[\"accessibility\"]}\n${YES}")
+            assert s.hear(0) && s.on && !s.hear(0)
+            answers(mut scoot, "${NO}\n${YES}\n${NO}")
+            assert s.hear(0) && !s.on
+            answers(mut scoot, YES)
+            assert s.hear(0) && s.on
+            scoot.release()
+            assert !s.hear(5 * S) && s.on && s.fd() < 0 && s.wakes() == .Some(6 * S)
+            // Not before its time, and then to a scoot that wants it no more.
+            let next = Server.claim("scoot", "${dir}/s")?
+            assert !s.hear(6 * S - 1) && s.fd() < 0 && !s.hear(6 * S) && s.fd() >= 0
+            answers(mut next, NO)
+            assert s.hear(6 * S) && !s.on
+            // One that has no place left is asked again, later each time.
+            s.ask(0)
+            answers(mut next, "{\"type\":\"error\",\"message\":\"refused: too many connections\"}")
+            assert !s.hear(0) && s.fd() < 0 && s.wakes() == .Some(1 * S) && !s.hear(1 * S) && s.fd() >= 0
+            answers(mut next, "{\"type\":\"error\",\"message\":\"refused: too many connections\"}")
+            assert !s.hear(1 * S) && s.fd() < 0 && s.wakes() == .Some(3 * S) && !s.hear(3 * S)
+            answers(mut next, YES)
+            assert s.hear(3 * S) && s.on
+            // An older one does not know the question, and is left alone.
+            s.ask(0)
+            answers(mut next, "{\"type\":\"error\",\"message\":\"unknown variant `accessibility`\"}")
+            assert !s.hear(0) && s.fd() < 0 && s.wakes() is .None
+            next.release()
+        }
+    }? }
+}
+
+test "one that opens for a moment has its answer, or goes on without" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("s") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("SCOOT_SOCKET", "${dir}/s")?) } {
+            let scoot = Server.claim("scoot", "${dir}/s")?
+            for (said, on) in [("{\"type\":\"subscribed\"}\n${YES}", true), ("{\"type\":\"subscribed\"}\n${NO}", false), ("{\"type\":\"subscribed\"}", false), ("{\"type\":\"error\"}", false)] {
+                let s = Stillness {}
+                s.ask(0)
+                answers(mut scoot, said)
+                assert s.settle(20) == on && s.fd() < 0 && s.wakes() is .None
+            }
+            // One that says nothing.
+            let s = Stillness {}
+            s.ask(0)
+            assert !s.settle(1) && s.fd() < 0
+            scoot.release()
+        }
+    }? }
+}

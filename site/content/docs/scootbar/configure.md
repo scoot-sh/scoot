@@ -531,6 +531,8 @@ motion-bounce = 0.6
 - **Popups open with a slide** toward rest from the bar; `spring`
   overshoots briefly. There is no exit animation: a pick, a click outside
   or Escape closes at once. Tooltips have no shadow or motion.
+  [`[accessibility] reduce-motion`](../scoot/configure.md#reduced-motion) in
+  scoot's config opens popups in place, whatever `motion` says.
 - **The radius is cut back to fit** when `--height` or the compositor
   gives the bar less than twice the file's `radius`.
 - **Popups round separately**: that is `[bar] popup-radius`

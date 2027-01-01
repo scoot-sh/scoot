@@ -40,12 +40,25 @@ pub fn Screen.look_behind(mut s: Screen) {
 /// The wallpaper changed, maybe.
 pub fn Screen.see_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } { if s.frost.hear() { s.look_behind() } }
 
-/// The user wants less transparency, or no longer.
-pub fn Screen.reduce(mut s: Screen, on: bool) {
-    if s.frost.reduce == on { return }
-    s.frost.reduce = on
-    s.look_behind()
+/// The user wants less transparency or motion, or no longer.
+pub fn Screen.reduce(mut s: Screen, less: Less) {
+    if s.frost.reduce != less.glass {
+        s.frost.reduce = less.glass
+        s.look_behind()
+    }
+    if s.still != less.motion {
+        s.still = less.motion
+        s.calm()
+        // What was on its way is where it belongs.
+        s.dress()
+        s.renew_cards()
+        s.stale = true
+        s.dress_center()
+    }
 }
+
+/// Has the look move things only if the user lets it.
+pub fn Screen.calm(mut s: Screen) { s.closet.look.curve = if s.still { .None } else { s.curve } }
 
 /// Gives the wallpaper back once there is nothing over it.
 pub fn Screen.thaw(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } { if s.surface == 0 && s.pane.surface == 0 && s.frost.holds() { s.frost.release() } }

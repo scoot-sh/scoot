@@ -210,7 +210,7 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
             r.h.s.tell(mut r.h.link.conn, now)
             "bring back or forget"
         }
-        22 => { r.h.screen[0].reduce(t.pick(3) == 0); "less transparency or more" }
+        22 => { r.h.screen[0].reduce(Less { glass: t.pick(3) == 0, motion: t.pick(3) == 0 }); "less transparency or motion, or more" }
         _ => {
             let bar = Rect { x: 0, y: 0, w: 640, h: 32 }
             let spots: Vec<BellSpot> = []
@@ -275,7 +275,7 @@ priv fn Rig.against_fresh(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock
     // No card goes by itself.
     for c in mut f.h.s.desk.cards { c.ms = .None; c.stay = .Ever }
     f.bar.bells = r.bar.bells.clone()
-    f.h.screen[0].reduce(r.h.screen[0].frost.reduce)
+    f.h.screen[0].reduce(Less { glass: r.h.screen[0].frost.reduce, motion: r.h.screen[0].still })
     f.h.s.moved = true
     if r.h.screen[0].pane.is_open() {
         // It keeps the side it was opened on.

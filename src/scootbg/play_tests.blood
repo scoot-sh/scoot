@@ -68,6 +68,38 @@ test "a way in goes on while its end is wished for, and ends with that wish" {
     }
 }
 
+test "once nothing may move, what was on its way in is there, and nothing comes in after it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("SCOOT_SOCKET", "${dir}/scoot")?) } {
+            let b = red(dir)?
+            defer b.server.release()
+            let scoot = scootkit.control.Server.claim("scoot", "${dir}/scoot")?
+            defer scoot.release()
+            b.still.ask(0)
+            scoot.accept()
+            let buffers = [b.d.id(.Piece { head: 1, which: 0 }), b.d.id(.Piece { head: 1, which: 1 })]
+            b.heads[0].play = .Some(Play { target: of_color(BLUE), child: scootkit.proc.Child.none(), file: -1, buffers, shows: .Some(0) })
+            b.heads[0].screen.entering = .Some(.Fade)
+            b.heads[0].screen.drawn = .Some(Drawn { content: .Between, size: SCREEN, scale: .Whole { n: 1 } })
+            b.wish(.None, .Some(.Plain { color: BLUE }))
+            // It says how it is; then the user wants no motion.
+            for on in [false, true] {
+                scoot.reply(0, std.bytes.of_str("{\"type\":\"accessibility\",\"reduce_transparency\":false,\"reduce_motion\":${on}}\n"))
+                scoot.flush(0)
+                b.hear_still(0)
+                b.settle()?
+                assert (b.heads[0].play is .None) == on
+            }
+            assert b.heads[0].screen.drawn == .Some(of_color(BLUE))
+            // One that is asked for by name is there at once too.
+            b.adopt(Wish { show: .Some(.Plain { color: RED }), made: b.next_made(), entrance: Entrance { kind: .Fade, ms: 60_000 } })
+            b.settle()?
+            assert b.heads[0].play is .None && b.heads[0].screen.drawn == .Some(of_color(RED)) && b.words.is_empty()
+            b.still.close()
+        }
+    }? }
+}
+
 test "workspaces are asked for once one has a wallpaper, and not before" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         let b = red(dir)?

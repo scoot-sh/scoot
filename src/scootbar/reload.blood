@@ -128,7 +128,7 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, f
     let shown = b.config.look.theme()
     b.config = config
     // With no bar to be seen there is nobody to fade for.
-    let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden { .None } else { fade }, std.sys.Clock.now())
+    let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden || b.still.on { .None } else { fade }, std.sys.Clock.now())
     b.config.look.wear(first)
     if same {
         b.painter.follow(b.config)
@@ -167,9 +167,9 @@ priv fn Bar.pace_fade(mut b: Bar) needs { std.sys.Clock } {
     if b.glide.next(std.sys.Clock.now()) is .Some(at) { b.waits.wake(.Fade, at) } else { b.waits.still(.Fade) }
 }
 
-/// Shows the next colors of a fade.
-pub fn Bar.fade(mut b: Bar) needs { std.sys.Clock } {
-    let .Some(theme) = b.glide.step(std.sys.Clock.now()) else { return }
+/// Shows the colors of a fade as they are at `now`.
+pub fn Bar.fade(mut b: Bar, now: u64) needs { std.sys.Clock } {
+    let .Some(theme) = b.glide.step(now) else { return }
     b.config.look.wear(theme)
     b.painter.recolor(b.config.look)
     b.pops.undressed = true

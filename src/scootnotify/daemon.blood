@@ -356,11 +356,11 @@ priv fn House.found(mut h: House, reply: str) {
     h.feed.point(if from is .Some(f) { .Some(Mark { window: f.window, hue: if hue == scootkit.hue.NONE { .None } else { .Some(hue) } }) } else { .None })
 }
 
-/// Asks scoot to tell of toasts and of less transparency.
+/// Asks scoot to tell of toasts, and of less transparency and motion.
 fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(path) = scootkit.control.scoot_path() else { return }
     try { h.told.push(scootkit.control.Call.to(path, h.ear.question())?) } catch { std.os.Errno { code } => {
-        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts and reduced transparency are off until a restart") }
+        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts, reduced transparency and reduced motion are off until a restart") }
     } }
 }
 
@@ -377,7 +377,7 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Clock, std.sys.Fs, std.sy
                 let why = h.screen[0].pop(t.clone(), std.sys.Clock.now())
                 if why != "" { warn(why) }
             }
-            .Reduce(on) => h.screen[0].reduce(on)
+            .Reduce(less) => h.screen[0].reduce(less)
             .Other => {}
             .Refused => {
                 let (left, why) = h.ear.lost(line is .Some(l) && l.len() <= MAX_TOLD)
@@ -386,7 +386,7 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Clock, std.sys.Fs, std.sy
                 h.told[0].close()
                 h.told.clear()
                 if left != .Deaf { h.listen() }
-                if h.told.len() == 0 { h.screen[0].reduce(false) }
+                if h.told.len() == 0 { h.screen[0].reduce(Less {}) }
             }
         }
     }

@@ -158,11 +158,15 @@ export interface NixExportOptions {
 /** The look.nix home-manager module for a look and its desktop config. */
 export function lookNix(look: Look, d: DesktopConfig, opts: NixExportOptions = {}): string {
   const dir = opts.dir ?? `./scoot-looks/${look.name}`
+  // Only when set: the default is scoot's own.
+  const accessibility = {
+    ...(d.accessibility.reduceTransparency ? { "reduce-transparency": true } : {}),
+    ...(d.accessibility.reduceMotion ? { "reduce-motion": true } : {}),
+  }
   const settings = {
     layout: { gap: d.layout.gap, column_widths: d.layout.columnWidths, default_column_width: d.layout.defaultColumn },
     animation: { enabled: d.animation.enabled, duration_ms: d.animation.durationMs, easing: d.animation.easing },
-    // Only when set: the default is scoot's own.
-    ...(d.accessibility.reduceTransparency ? { accessibility: { "reduce-transparency": true } } : {}),
+    ...(Object.keys(accessibility).length ? { accessibility } : {}),
   }
   const lines: string[] = [
     `# scoot look "${look.name}"${look.title ? ` (${look.title})` : ""}, exported by the scoot design lab.`,

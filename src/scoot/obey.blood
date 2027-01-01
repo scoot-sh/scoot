@@ -21,7 +21,7 @@ pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
         // Some of what a subscriber asked for it hears at once, as it is.
         if s.desk.begins(from) is .Some(kinds) {
             if kinds & scoot.translate.bit(.Switcher) != 0 { s.desk.answer(from, scoot.report.switcher(s.world, s.cycle, true)) }
-            if kinds & scoot.translate.bit(.Accessibility) != 0 { s.desk.answer(from, .Accessibility { reduce_transparency: s.options.reduce_transparency }) }
+            if kinds & scoot.translate.bit(.Accessibility) != 0 { s.desk.answer(from, s.options.wishes()) }
         }
     }
     s.desk.finish(std.sys.Clock.now(), s.last_commit_ns)

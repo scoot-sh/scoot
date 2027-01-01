@@ -598,9 +598,9 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 ====
 >>>>
 <<<< scootnotify/daemon.blood  # House.hear_scoot
-                if h.told.len() == 0 { h.screen[0].reduce(false) }
+                if h.told.len() == 0 { h.screen[0].reduce(Less {}) }
 ====
-                if h.told.len() == 0 { h.screen[0].reduce(true) }
+                if h.told.len() == 0 { h.screen[0].reduce(Less { glass: true }) }
 >>>>
 <<<< scootnotify/motion.blood  # Moves.back
     if p.trim > 0 && at.1 >= r.y + std.num.max(r.h - p.trim - p.cap, 0) { at.1 += p.trim }
