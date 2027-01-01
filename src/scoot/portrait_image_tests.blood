@@ -1,19 +1,20 @@
 /// A window of which a part lies in a dma-buf, drawn by itself: either way as from plain memory.
 namespace scoot.world
 
-/// A window of 40 by 30 in plain memory, and on it a part of 20 by 10 from the same bytes.
-priv fn patched(file: i32, in_pool: bool, patch_alone: bool) -> World {
+/// A window of 40 by 30 in plain memory, and on it a part of 20 by 10 from the same bytes,
+/// which are in the dma-buf `image` too if there is one.
+priv fn patched(pool: i32, image: Option<i32>, patch_alone: bool) -> World {
     let w = World.new(200, 100)
     w.keymap = -1
-    let g = greet(mut w, file)
+    let g = greet(mut w, pool)
     let (s, x, _) = g.open(mut w)
     let small = g.fresh()
-    if in_pool { scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, small, 4800, 20, 10, 80, 0) } else {
+    if image is .Some(file) {
         small += 1
         scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, small - 1)
         scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, small - 1, file, 0, 4800, 80, 0, 0)
         scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut g.out, small - 1, small, 20, 10, ARGB, 0)
-    }
+    } else { scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, small, 4800, 20, 10, 80, 0) }
     g.say(mut w)
     if patch_alone { g.show(mut w, s, x, small); return w }
     let plain = g.fresh()
@@ -65,14 +66,14 @@ priv fn both_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, 
     let why = ""
     for alone in [false, true] {
         let none: Option<scoot.glass.Gpu> = .None
-        let want = sat(patched(plain, true, alone), mut none)
+        let want = sat(patched(plain, .None, alone), mut none)
         let planes: [Plane; 4] = [Plane {}; 4]
         planes[0] = Plane { there: true, fd: file, offset: 4800, stride: 80 }
         if g.take() is .Some(x) {
             if !x.take_in(1, Trial { client: 0, params: 0, code: ARGB, modifier: LINEAR, width: 20, height: 10, flipped: false, planes }) { why = "the GPU will not" }
             g = .Some(x)
         }
-        let got = sat(patched(file, false, alone), mut g)
+        let got = sat(patched(memory, .Some(file), alone), mut g)
         if g.take() is .Some(x) { x.forget(1); g = .Some(x) }
         if want.is_empty() || got.len() != want.len() { return "no picture" }
         let d = apart(got, want, if alone { 20 } else { 40 })
