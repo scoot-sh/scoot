@@ -137,7 +137,7 @@ test "the switcher takes its keys while it is open, and gives all others back" {
         r.house.server.press(scoot.keys.ALT, false)
         assert !r.house.server.cycle.is_open() && r.house.server.cycle.turn == 3
         // Opened over the socket it waits for its time.
-        r.house.server.turn_cycle(true, .Socket)
+        r.house.server.turn_cycle(true, false, .Socket)
         assert r.house.server.cycle.visible && r.house.server.cycle.due is .Some(_)
         r.house.server.ring_cycle()
         assert !r.house.server.cycle.is_open()
@@ -151,7 +151,7 @@ test "the switcher takes its keys while it is open, and gives all others back" {
         r.house.run()
         r.house.run()
         scoot.sys.close(fd)
-        assert r.house.server.world.recent(.All).len() == 2
+        assert r.house.server.world.recent(.All, .None).len() == 2
         for unplugged in [false, true] {
             let before = r.house.server.world.focused()
             r.house.server.press(scoot.keys.ALT, true)
@@ -163,6 +163,105 @@ test "the switcher takes its keys while it is open, and gives all others back" {
             assert r.house.server.world.focused() == before
         }
         scoot.sys.close(guest)
+        r.close()
+    } }
+}
+
+const GRAVE: u32 = 41
+
+/// Its windows, in the order they came, are of these programs; the last has the focus.
+priv fn Room.peopled(mut r: Room, apps: [str]) -> Vec<i32> needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let guests: Vec<i32> = []
+    for _ in 1..apps.len() {
+        let (fd, file) = r.house.guest(0xff112233)?
+        scoot.sys.close(file)
+        guests.push(fd)
+    }
+    for i in 0..apps.len() { r.house.server.world.windows[i].app = std.bytes.of_str(apps[i]) }
+    guests
+}
+
+/// Which window has the focus, by when it came.
+priv fn Room.front(r: Room) -> u64 { r.house.server.world.focused() ?? 99 }
+
+test "the keys for one program go through its windows only, the last used first" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[switcher]\ncommand = []\n")?
+        let guests = r.peopled(["foot", "web", "foot", "", "", "foot"])?
+        assert r.front() == 5
+        for hold in [scoot.keys.ALT, scoot.keys.SUPER] {
+            // A tap goes to the one before, and the next tap back.
+            r.house.server.press(hold, true)
+            r.tap(GRAVE)
+            assert r.house.server.cycle.windows.len() == 3 && !r.house.server.cycle.visible
+            r.house.server.press(hold, false)
+            assert r.front() == 2
+            r.house.server.press(hold, true)
+            r.tap(GRAVE)
+            r.house.server.press(hold, false)
+            assert r.front() == 5
+        }
+        // Further on, back with shift, and tab goes on among the same.
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(GRAVE)
+        r.tap(TAB)
+        assert r.house.server.cycle.chosen == 2
+        r.house.server.press(scoot.keys.SHIFT, true)
+        r.tap(GRAVE)
+        assert r.house.server.cycle.chosen == 1 && r.house.server.cycle.windows.len() == 3
+        r.house.server.press(scoot.keys.SHIFT, false)
+        r.tap(ESCAPE)
+        // Opened with shift, it begins at the far end.
+        r.house.server.press(scoot.keys.SHIFT, true)
+        r.tap(GRAVE)
+        r.house.server.press(scoot.keys.SHIFT, false)
+        r.house.server.press(scoot.keys.ALT, false)
+        assert r.front() == 0
+        // In a switcher of all windows they move on like tab.
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(TAB)
+        r.tap(GRAVE)
+        assert r.house.server.cycle.windows.len() == 6 && r.house.server.cycle.chosen == 2
+        r.tap(ESCAPE)
+        r.house.server.press(scoot.keys.ALT, false)
+        // One of a kind stays where it is, and so does one that names no program.
+        for alone in [1u64, 3] {
+            r.house.server.act(.FocusWindowId { id: r.house.server.world.windows[alone].id }, .Socket)?
+            r.house.server.press(scoot.keys.ALT, true)
+            r.tap(GRAVE)
+            assert r.house.server.cycle.windows.len() == 1
+            r.house.server.press(scoot.keys.ALT, false)
+            assert r.front() == alone && !r.house.server.cycle.is_open()
+        }
+        // No window has the focus: there is no program to go by.
+        r.house.server.act(.FocusWorkspaceIndex { index: 1 }, .Socket)?
+        assert r.house.server.world.focused() is .None
+        r.house.server.act(.Switcher { step: .NextSameApp }, .Socket)?
+        assert !r.house.server.cycle.is_open()
+        for fd in guests { scoot.sys.close(fd) }
+        r.close()
+    } }
+}
+
+test "one program's windows are those in scope, and over the socket they wait to be chosen" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[switcher]\ncommand = []\nscope = \"workspace\"\n[binds]\nx = \"switcher next-same-app\"\n")?
+        let guests = r.peopled(["foot", "foot", "foot"])?
+        r.house.server.act(.MoveWindowToWorkspace { direction: .Down }, .Socket)?
+        r.house.server.act(.FocusWorkspaceIndex { index: 0 }, .Socket)?
+        let before = r.front()
+        r.house.server.act(.Switcher { step: .NextSameApp }, .Socket)?
+        assert r.house.server.cycle.visible && r.house.server.cycle.windows.len() == 2
+        r.house.server.act(.Switcher { step: .PrevSameApp }, .Socket)?
+        assert r.house.server.cycle.chosen == 0
+        r.house.server.act(.Switcher { step: .NextSameApp }, .Socket)?
+        r.house.server.act(.Switcher { step: .Commit }, .Socket)?
+        let there = r.front()
+        assert there != before && there < 2
+        // With nothing held that could end it, it goes there at once.
+        r.tap(X)
+        assert r.front() == before && !r.house.server.cycle.is_open()
+        for fd in guests { scoot.sys.close(fd) }
         r.close()
     } }
 }
@@ -288,7 +387,7 @@ test "only a program's action takes the keyboard from a panel that was clicked" 
             r.house.server.act(.FocusRecent { n: 9 }, .Socket)?
             r.house.server.act(.FocusWindowId { id: 99 }, .Socket)?
             r.house.server.act(.ToggleFloating, .Socket)?
-            r.house.server.turn_cycle(true, .Keys { hold: 0 })
+            r.house.server.turn_cycle(true, false, .Keys { hold: 0 })
             assert r.house.server.world.seat.clicked == 77
             r.house.server.act(a.clone(), .Socket)?
             assert r.house.server.world.seat.clicked == 0

@@ -34,6 +34,12 @@ Let go of the modifier to switch. The switcher lists windows by when you
 last used them, on every workspace and output, and switching to a window on
 another workspace or output goes there.
 
+To switch between the windows of one app, tap <kbd>&#96;</kbd> (the key above
+<kbd>Tab</kbd> on a US keyboard) instead of <kbd>Tab</kbd>: the switcher
+then lists only windows with the focused window's app id. With one such
+window, nothing changes. A window without an app id counts as an app of its
+own.
+
 A quick tap shows nothing: the strip of cards appears only once you have
 held the modifier for 130 ms. Each card shows the app's icon in its color,
 the window title, the workspace number and where the window's column sits
@@ -45,6 +51,7 @@ While the switcher is open:
 | Key | Does |
 |---|---|
 | <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous window. Hold to step at the keyboard's repeat rate. |
+| <kbd>&#96;</kbd> / <kbd>Shift</kbd>+<kbd>&#96;</kbd> | The same as <kbd>Tab</kbd>: the list stays as it was opened. |
 | arrow keys | Right and down step forward, left and up step back. |
 | <kbd>Return</kbd> | Switch now. |
 | <kbd>Escape</kbd> | Close without switching. |
@@ -86,8 +93,8 @@ starts it again at the next switch, at most every 2 seconds. If it exits
 right after starting three times in a row, scoot logs one warning and stops
 starting it until the next `scoot msg reload`.
 
-To rebind the switcher, bind `switcher next` and `switcher prev` in
-`[binds]`; see [Keybindings](./keybindings.md#switch-windows). While the
+To rebind the switcher, bind `switcher next` and `switcher prev` (for one
+app, `switcher next-same-app` and `switcher prev-same-app`) in `[binds]`; see [Keybindings](./keybindings.md#switch-windows). While the
 switcher is open, the rebound key steps it too, and <kbd>Shift</kbd> with
 it steps back. The switcher waits for every modifier of its bind except
 <kbd>Shift</kbd> to come up; a bind with no modifier switches at once.

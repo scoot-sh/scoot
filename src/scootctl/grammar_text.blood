@@ -88,7 +88,8 @@ pub const ACTION_GRAMMAR: str = """
         focus-window|move-window                    up|down
         focus-workspace|move-window-to-workspace    up|down
         focus-window-id ID | focus-workspace-index N [--output ID]
-        focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+        focus-recent N | switcher next|prev|next-same-app|prev-same-app|cancel
+        switcher commit [ID]
         move-window-to-workspace-index N | focus-output ID
         move-window-to-output ID | focus-output-index N
         move-window-to-output-index N | focus-output-left | focus-output-right
