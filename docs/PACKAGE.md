@@ -215,7 +215,8 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
   were in both had another hash, since their types had changed.
 - **On x86** the names of functions are the same: at most 4 of a list's are gone there. Only what the compiler
-  makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
+  makes for a type is called otherwise, so it is not counted. The lists of January 2027 were
+  traced on x86-64, and hold at rest what the former ones did with the compiler they were traced for, give or take 0.13 MB.
 - Two builds still give the same bytes. The size changes by less than 1 kB.
 - **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
   and starts and keys are not to be told apart. Blood 0.0.22 also passed over a profile without a word when
