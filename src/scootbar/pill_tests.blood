@@ -22,6 +22,29 @@ test "a pill keeps to its room, and a dot to the middle" {
     }
 }
 
+test "a click on a number is for that number, and one beside it for the nearer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootbar.painter.square_text()?
+        // Each number is 6 wide, and so is each blank.
+        for (label, gap) in [(b"1 2 3"[..], 6i64), (b"1  2  3"[..], 12)] {
+            for pad in 0i64..41 {
+                let r = Row { em: 10.0, pad, inset: 4, height: 30, shape: .Square }
+                let reach = std.num.min(pad / 2, gap / 2)
+                for x in -25i64..(3 * 6 + 2 * gap + 2 * pad + 25) {
+                    let want: Option<u64> = .None
+                    for n in 0..3u64 {
+                        let lo = pad + n.to_i64() * (6 + gap)
+                        let (left, right) = (if n == 0 { pad / 2 } else { reach }, if n == 2 { pad / 2 } else { reach })
+                        if x >= lo - left && x < lo + 6 + right { want = .Some(n) }
+                    }
+                    assert "gap ${gap}, padding ${pad}, ${x}: ${r.hit(mut text, label, 3, x) ?? 9}" == "gap ${gap}, padding ${pad}, ${x}: ${want ?? 9}"
+                }
+            }
+        }
+        text.close()
+    }
+}
+
 test "a pill never touches the next number, whatever the gap and the padding" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let text = scootbar.painter.square_text()?

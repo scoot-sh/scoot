@@ -464,3 +464,9 @@ std.num.min(at.hi + r.pad / 2, right)
 ====
 std.num.min(at.hi + r.pad / 2, width)
 >>>>
+
+<<<< scootbar/pill.blood  # a number takes the clicks on the next one
+end = std.num.min(end, (at.hi + after.lo) / 2)
+====
+end = std.num.max(end, (at.hi + after.lo) / 2)
+>>>>

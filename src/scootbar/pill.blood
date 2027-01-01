@@ -64,10 +64,15 @@ pub fn Row.room(r: Row, mut text: scootbar.letters.Letters, label: [u8], active:
     std.num.max(y.hi - y.lo - (at.hi - at.lo), 0)
 }
 
-/// Which of `count` numbers is at `x`; the padding between two is shared.
+/// Which of `count` numbers is at `x`. Each has half the padding beside it, but
+/// no more than half of what is between two.
 pub fn Row.hit(r: Row, mut text: scootbar.letters.Letters, label: [u8], count: u64, x: i64) -> Option<u64> {
     for i in 0..count {
-        if scootbar.spaces.item(mut text, label, r.em, r.pad, i) is .Some(at) && x >= at.lo - r.pad / 2 && x < at.hi + r.pad / 2 { return .Some(i) }
+        let .Some(at) = scootbar.spaces.item(mut text, label, r.em, r.pad, i) else { return .None }
+        let end = at.hi + r.pad / 2
+        if scootbar.spaces.item(mut text, label, r.em, r.pad, i + 1) is .Some(after) { end = std.num.min(end, (at.hi + after.lo) / 2) }
+        // What is left of its half the one before has had.
+        if x >= at.lo - r.pad / 2 && x < end { return .Some(i) }
     }
     .None
 }
