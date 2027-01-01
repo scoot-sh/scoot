@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for scripts/bloodtest-audit: a package that failed and was not picked is said, in the
-words that blood-test uses, and nothing else is. No compiler and no bloodtest: stand-ins."""
+"""Tests for scripts/bloodtest-picks: only what bloodtest surely passes over is left out, and a
+package that failed and was not picked is said, in the words that blood-test uses. No compiler and no bloodtest: stand-ins."""
 import importlib.machinery
 import importlib.util
 import json
@@ -12,9 +12,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).with_name("bloodtest-audit")
+SCRIPT = Path(__file__).with_name("bloodtest-picks")
 sys.dont_write_bytecode = True
-loader = importlib.machinery.SourceFileLoader("bloodtest_audit", str(SCRIPT))
+loader = importlib.machinery.SourceFileLoader("bloodtest_picks", str(SCRIPT))
 audit = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(audit)
 
@@ -73,7 +73,40 @@ class Judged(unittest.TestCase):
         self.assertIn("scootui", unsure[0])
 
 
+class Chosen(unittest.TestCase):
+    ALL = {"blood test src/scoot": "src/scoot", "blood test src/scootui": "src/scootui", "blood check src/scootui/draw": "src/scootui/draw"}
+
+    def choose(self, *changed, picked=()):
+        return set(audit.choose(self.ALL, {k: "" for k in picked}, changed))
+
+    def test_what_bloodtest_picked_stays_picked(self):
+        self.assertEqual(self.choose("docs/a.md", picked=["blood test src/scoot"]), {"blood test src/scoot"})
+        self.assertEqual(self.choose("docs/a.md"), set())
+
+    def test_a_package_with_a_changed_file_is_never_passed_over(self):
+        self.assertEqual(self.choose("src/scoot/protocol/a.blood"), {"blood test src/scoot"})
+        # The nearest package, and not one whose name only begins alike.
+        self.assertEqual(self.choose("src/scootui/draw/gone.blood"), {"blood check src/scootui/draw"})
+        self.assertEqual(self.choose("src/scootui-more/a.blood"), set())
+
+    def test_what_decides_which_tests_run_runs_them_all(self):
+        for f in ("bloodtest.rules", ".github/workflows/ci.yml", "scripts/blood-test", "scripts/bloodtest-picks", "nix/blood-release.json", "flake.lock", "package.lock"):
+            with self.subTest(f): self.assertEqual(self.choose("docs/a.md", f), set(self.ALL))
+        for f in audit.EVERYTHING:
+            if "*" not in f: self.assertTrue((SCRIPT.parent.parent / f).is_file(), f)
+
+
 class Commands(unittest.TestCase):
+    def test_an_answer_that_makes_no_sense_leaves_nothing_out(self):
+        one = {"key": "blood test src/scoot", "path": "src/scoot", "why": ""}
+        for all, since, end in (([], [], 0), ([one], [{**one, "key": "blood test src/x"}], 0), ([one, {**one, "key": "b"}], [], 0), ([one], [], 3)):
+            with self.subTest(all=all, since=since, end=end), tempfile.TemporaryDirectory() as tmp:
+                tool = Path(tmp, "bloodtest")
+                tool.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps({{'run': {all} if '--all' in sys.argv else {since}}}))\nsys.exit({end})\n")
+                tool.chmod(0o755)
+                r = subprocess.run([sys.executable, str(SCRIPT), "ask", "HEAD", f"{tmp}/dir"], capture_output=True, text=True, cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool)})
+                self.assertEqual((r.returncode, Path(tmp, "dir/passed-over").exists()), (2, False), r.stdout + r.stderr)
+
     def report(self, tmp, log, half="1"):
         Path(tmp, "log").write_text(log)
         env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
@@ -102,9 +135,15 @@ class Commands(unittest.TestCase):
                             "names = ['scoot-common', 'scoot-look'] if '--all' in sys.argv else ['scoot-look']\n"
                             "print(json.dumps({'run': [{'key': 'blood test src/' + n, 'path': 'src/' + n, 'why': 'changed'} for n in names]}))\n")
             tool.chmod(0o755)
-            r = subprocess.run([sys.executable, str(SCRIPT), "picks", "HEAD", f"{tmp}/dir"], capture_output=True, text=True,
-                               cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool)})
+            r = subprocess.run([sys.executable, str(SCRIPT), "ask", "HEAD", f"{tmp}/dir"], capture_output=True, text=True,
+                               cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool), "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
             self.assertEqual(r.returncode, 0, r.stderr)
+            if "changed, " in r.stdout and subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=SCRIPT.parent).returncode: self.skipTest("there are edits here, which count as the change")
+            over = Path(tmp, "dir/passed-over")
+            self.assertEqual(over.read_text(), "scoot-common\n")
+            left = subprocess.run([str(SCRIPT.with_name("blood-test")), "--without", str(over), "--list"], capture_output=True, text=True, check=True).stdout
+            self.assertNotIn(" scoot-common", left)
+            self.assertEqual(len(left.split()) + 1, sum(1 + len(ps.split()) for h in "12" for ps in self.groups(h).values()))
             green = "".join(f"{g}, 3 s: {OK}\n" for g in self.groups("1"))
             r, said = self.report(tmp, green)
             self.assertEqual((r.returncode, said["missed"], said["unsure"]), (0, [], []), r.stdout + r.stderr)

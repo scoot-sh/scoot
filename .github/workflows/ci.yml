@@ -124,7 +124,6 @@ jobs:
       blood-tools: ${{ steps.classify.outputs.blood_tools }}
       blood-ship: ${{ steps.classify.outputs.blood_ship }}
       blood-distro: ${{ steps.classify.outputs.blood_distro }}
-      blood-audit: ${{ steps.classify.outputs.blood_audit }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -162,7 +161,6 @@ jobs:
           blood_tools=true
           blood_ship=true
           blood_distro=true
-          blood_audit=false
           # By hand, for Blood alone: as a change to what tests its packages.
           if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=bench/package/distro.sh; } ||
             { [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; }; then
@@ -333,7 +331,7 @@ jobs:
                   blood=true
                   blood_tools=true
                   lab=true ;;
-                src/* | bench/* | workspace.blood | scripts/update-blood | scripts/test_update_blood.py | scripts/bloodtest-audit | bloodtest.rules)
+                src/* | bench/* | workspace.blood | scripts/update-blood | scripts/test_update_blood.py | scripts/bloodtest-picks | bloodtest.rules)
                   blood=true ;;
                 # What runs and builds them, and its own tests.
                 scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)
@@ -441,7 +439,7 @@ jobs:
                 scripts/night-jobs | scripts/test_night_jobs.py) ;;
                 # The smoke test's own tests, with a stand-in for scoot: repo-rules too.
                 scripts/test_smoke_test.py) ;;
-                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_ci_programs.py | scripts/parallel_tests.py | scripts/test_parallel_tests.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_ci_programs.py | scripts/parallel_tests.py | scripts/test_parallel_tests.py | scripts/test_bloodtest_picks.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules, above),
                 # and no build, test or Nix evaluation does.
@@ -561,18 +559,13 @@ jobs:
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_tools | blood_ship | blood_distro | blood_audit)
+              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_tools | blood_ship | blood_distro)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
                 exit 1 ;;
             esac
           done
-          # What bloodtest would have picked is asked for a pull request, and by
-          # hand for Blood alone. The one output that starts as false: it only informs.
-          if [ "$blood" = true ] && { [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ]; }; }; then
-            blood_audit=true
-          fi
           {
             echo "greeter_vm=$greeter_vm"
             echo "docs_site=$docs_site"
@@ -585,7 +578,6 @@ jobs:
             echo "blood_tools=$blood_tools"
             echo "blood_ship=$blood_ship"
             echo "blood_distro=$blood_distro"
-            echo "blood_audit=$blood_audit"
           } | tee -a "$GITHUB_OUTPUT"
 
   # What is asked of every change, by python in seconds: the repository's
@@ -685,7 +677,7 @@ jobs:
           python3 scripts/test_check_ci_filters.py
           python3 scripts/check-ci-filters.py
           python3 scripts/test_ci_programs.py
-          python3 scripts/test_bloodtest_audit.py
+          python3 scripts/test_bloodtest_picks.py
           python3 scripts/test_night_jobs.py
           python3 scripts/test_smoke_test.py
           python3 bench/plants-parts-test.py
@@ -1197,7 +1189,7 @@ jobs:
         run: node lab/scripts/gl-determinism.cjs
 
   # The programs written in Blood (src/, docs/README.md): checked, and all of
-  # their tests, from nothing. Runs when src/ or
+  # their tests, from nothing; on a pull request the tests that it can reach. Runs when src/ or
   # what builds it changes, on the catch-all, and nightly. In halves, so that
   # the answer comes within five minutes (dev/ci.md has what each costs).
   # A pull request is answered by arm64 alone, whose tests are the same: of 197
@@ -1215,10 +1207,6 @@ jobs:
         half: [1, 2]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
-    env:
-      # What bloodtest would have picked is held against the arm64 tests.
-      AUDIT: ${{ matrix.arch == 'arm64' && (github.event_name == 'pull_request' || inputs.only == 'blood') }}
-
     steps:
       # Depth 2: HEAD^1..HEAD is the pull request.
       - uses: actions/checkout@v7
@@ -1291,57 +1279,45 @@ jobs:
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: bench/fonts-stay.sh
 
+      # On a pull request only the packages whose tests the change can reach
+      # (dev/ci.md, "What bloodtest picks"). It lists, and runs nothing. HEAD^1 is
+      # the base. Whatever goes wrong here, all tests run.
+      - name: What bloodtest picks
+        id: picks
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command \
+            scripts/bloodtest-picks ask 'HEAD^1' "$RUNNER_TEMP/bloodtest"
+
       - name: The tests
         id: tests
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         env:
           HALF: ${{ matrix.half }}
+          # "skipped" but on a pull request, and "failure" when it gave no answer.
+          PICKED: ${{ steps.picks.outcome }}
         run: |
           blood pkg fetch
-          scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"
+          without=()
+          if [ "$PICKED" = success ]; then without=(--without "$RUNNER_TEMP/bloodtest/passed-over"); fi
+          scripts/blood-fresh scripts/blood-test --half "$HALF" "${without[@]}" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"
 
-      # Which of the packages that failed here would bloodtest have passed over?
-      # The bloodtest-audit job asks it meanwhile, on another runner. This only
-      # informs: none of these steps can fail the job, nor hide that a test did.
-      # dev/ci.md, "bloodtest's audit".
-      - name: What bloodtest would have picked
-        id: picks
-        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
+      # Every test ran here. Did one fail that bloodtest passes over, so that the
+      # pull request was green? This only informs: the job is red by then.
+      - name: Would a pull request have run what failed?
+        if: ${{ !cancelled() && github.event_name == 'merge_group' && steps.tests.outcome == 'failure' }}
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: bloodtest-picks
-          path: ${{ runner.temp }}/bloodtest
-
-      # Code that does not compile fails before bloodtest has said it.
-      - name: Give bloodtest a minute more
-        if: ${{ !cancelled() && steps.tests.outcome == 'failure' && steps.picks.outcome == 'failure' }}
-        continue-on-error: true
-        run: sleep 75
-
-      - name: Ask again
-        if: ${{ !cancelled() && steps.tests.outcome == 'failure' && steps.picks.outcome == 'failure' }}
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: bloodtest-picks
-          path: ${{ runner.temp }}/bloodtest
-
-      - name: What bloodtest would have passed over
-        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
-        continue-on-error: true
+        timeout-minutes: 5
         env:
           HALF: ${{ matrix.half }}
-        run: scripts/bloodtest-audit report "$RUNNER_TEMP/bloodtest" "$RUNNER_TEMP/blood-test.txt" "$HALF"
-
-      - name: Keep what it said
-        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: bloodtest-audit-${{ matrix.half }}
-          path: ${{ runner.temp }}/bloodtest
-          if-no-files-found: ignore
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command \
+            scripts/bloodtest-picks ask "$BASE" "$RUNNER_TEMP/bloodtest"
+          scripts/bloodtest-picks report "$RUNNER_TEMP/bloodtest" "$RUNNER_TEMP/blood-test.txt" "$HALF"
 
       - name: Save Blood's downloads
         if: ${{ !cancelled() && matrix.half == 1 && github.ref == 'refs/heads/main' && steps.blood-pkgs.outputs.cache-hit != 'true' }}
@@ -1389,50 +1365,6 @@ jobs:
         run: |
           scripts/test_blood_build.sh
           scripts/test_blood_trim.sh
-
-  # Can bloodtest be trusted to choose which tests run? It is asked what it would
-  # have picked for this change, and the arm64 halves of the `blood` job, which run
-  # every test anyway, say which failed that it had passed over. It only
-  # informs: not in `ci-ok`, and what it finds stops nobody. dev/ci.md, "bloodtest's
-  # audit", says how to read it. On a pull request and by hand for Blood alone.
-  bloodtest-audit:
-    name: bloodtest audit (Blood)
-    needs: changes
-    # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.blood-audit != 'false' }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    continue-on-error: true
-
-    steps:
-      # A pull request's merge commit and its parents, the first of which is the
-      # base; by hand all of it, for where the branch left main.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
-
-      - uses: DeterminateSystems/nix-installer-action@v23
-
-      # As in the job above.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: scoot-sh
-
-      # bloodtest as flake.lock pins it. It lists, and runs nothing.
-      - name: Ask bloodtest what it would pick
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
-        run: |
-          # shellcheck disable=SC2016
-          nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command bash -euo pipefail -c '
-            scripts/bloodtest-audit picks "$(git merge-base HEAD "$BASE")" "$RUNNER_TEMP/bloodtest"'
-
-      - name: Hand it to the jobs that run the tests
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: bloodtest-picks
-          path: ${{ runner.temp }}/bloodtest
-          if-no-files-found: error
 
   # The Nix packages of the programs in Blood, as they are installed. In the merge
   # queue and nightly; on a pull request only for what the packages are made of (the

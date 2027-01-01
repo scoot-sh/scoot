@@ -48,11 +48,9 @@ def _load_checker():
 cf = _load_checker()
 CI_YML = (ROOT / ".github/workflows/ci.yml").read_text()
 
-# What no path decides: it follows `blood` on a pull request.
-NO_PATH = {"blood_audit"}
-# Every other classify variable, from the changes job's outputs: a new output is
+# Every classify variable, from the changes job's outputs: a new output is
 # in every "runs nothing" assertion below without an edit here.
-JOBS = [v for v in dict.fromkeys(cf.classify_outputs(CI_YML).values()) if v not in NO_PATH]
+JOBS = [v for v in dict.fromkeys(cf.classify_outputs(CI_YML).values())]
 
 
 def classify(paths):
@@ -166,7 +164,7 @@ CASES = {
     "nix/scootgreet-vm-test.nix": {"greeter_vm", "nix_flake"},
     "nix/modules/scootgreet-nixos.nix": {"greeter_vm", "nix_flake"},
     # CI's own checks: the repo-rules job, which runs on every change
-    "scripts/test_bloodtest_audit.py": set(),
+    "scripts/test_bloodtest_picks.py": set(),
     "scripts/test_check_ci_filters.py": set(),
     "scripts/test_ci_programs.py": set(),
     "scripts/check-ci-filters.py": set(),
@@ -517,7 +515,7 @@ class ClassifyStepTest(unittest.TestCase):
 
     def test_these_tests_run_on_every_change_and_no_job_waits_for_them(self):
         body = jobs()["repo-rules"]
-        for script in ("test_check_ci_filters.py", "check-ci-filters.py", "test_bloodtest_audit.py"):
+        for script in ("test_check_ci_filters.py", "check-ci-filters.py", "test_bloodtest_picks.py"):
             self.assertRegex(body, rf"(?m)^          python3 scripts/{re.escape(script)}$")
             self.assertNotRegex(jobs()["changes"], rf"python3 scripts/{re.escape(script)}")
         # Also when the job that it waits for was skipped, failed or not.
@@ -536,18 +534,8 @@ class ClassifyStepTest(unittest.TestCase):
                 with self.subTest(job=job, step=step.splitlines()[0]):
                     self.assertRegex(step, r"(?m)^        if: \$\{\{ !cancelled\(\)( && \(.*\))? \}\}$")
 
-    def test_bloodtest_is_asked_on_a_pull_request_and_by_hand_for_blood(self):
-        program, page = self.new("src/scoot/main.blood"), self.new("site/content/docs/planted.md")
-        run = lambda *a, **k: "blood_audit" in self.run_step(*a, paths_only=False, **k)
-        self.assertTrue(run(program))
-        self.assertTrue(run(program, "workflow_dispatch", only="blood"))
-        self.assertFalse(run(page))
-        for event in ("merge_group", "schedule", "workflow_dispatch"):
-            with self.subTest(event=event):
-                self.assertFalse(run(program, event))
-
     @classmethod
-    def run_step(cls, edit, event="pull_request", paths_only=True, only=""):
+    def run_step(cls, edit, event="pull_request", only=""):
         """The outputs set true."""
         script = cls.classify_script()
         with tempfile.TemporaryDirectory() as tmp:
@@ -573,7 +561,7 @@ class ClassifyStepTest(unittest.TestCase):
                    "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
-            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"} - (NO_PATH if paths_only else set())
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
 
     @staticmethod
     def new(rel):
@@ -629,7 +617,7 @@ class WorkflowJobsTest(unittest.TestCase):
     ALONE = "    name: Docs site (redpen + llms.txt)\n    needs: changes\n"
 
     @classmethod
-    def run_edit(cls, head, base=lambda text: text, files=(), paths_only=True):
+    def run_edit(cls, head, base=lambda text: text, files=()):
         """The outputs set true when ci.yml goes from base(real) to head(that)."""
         base_text = base(CI_YML.replace(cls.WAITS, cls.ALONE))
         head_text = head(base_text)
@@ -662,7 +650,7 @@ class WorkflowJobsTest(unittest.TestCase):
                    "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
-            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"} - (NO_PATH if paths_only else set())
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
 
     @classmethod
     def edit_site_step(cls, text):
@@ -856,7 +844,7 @@ class WorkflowJobsTest(unittest.TestCase):
         # Only the outputs a job-level if: names are forced, so a step that
         # reads another output sees it unset. Here it would skip the step,
         # ci-ok would pass, and main would go red.
-        tests_step = "      - name: Site look tokens (fresh, AA, site.css uses only tokens)\n"
+        run_the_tests = "      - name: Site look tokens (fresh, AA, site.css uses only tokens)\n"
         esc = chr(92) + "x6e"
         steps = {
             "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
@@ -875,7 +863,7 @@ class WorkflowJobsTest(unittest.TestCase):
         }
         for what, step in steps.items():
             with self.subTest(what):
-                head = lambda t, step=step: self.in_site(t, tests_step, step)
+                head = lambda t, step=step: self.in_site(t, run_the_tests, step)
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
         with self.subTest("a matrix"):
             matrix = ("    strategy:\n      matrix:\n"
@@ -965,7 +953,7 @@ class WorkflowJobsTest(unittest.TestCase):
         body = jobs()["changes"]
         arm = re.search(r'for v in \$\{forced:-\}; do\n\s*case "\$v" in\n\s*([^)]+)\)', body)
         self.assertIsNotNone(arm)
-        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS) | NO_PATH)
+        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS))
 
 
 class NixFlakeOnlyTest(unittest.TestCase):
@@ -1223,9 +1211,8 @@ class LockVmTest(unittest.TestCase):
 
 class BloodJobsTest(unittest.TestCase):
     """The jobs of the programs in Blood: each has a gate that only their own
-    paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
-    only informs), and what they download is all that is kept."""
-    JOBS = {"blood": "blood", "bloodtest-audit": "blood-audit", "blood-packages": "blood-ship", "blood-distro": "blood-distro",
+    paths open, builds nothing else, is waited for by ci-ok, and what they download is all that is kept."""
+    JOBS = {"blood": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-distro",
             "blood-tools": "blood-tools"}
     OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.(scoot-blood|scootlock)-vm|"
                      r"(?:\$\(uname -m\)|\$\{\{ matrix\.arch == 'arm64' && 'aarch64' \|\| 'x86_64' \}\})-linux\.scoot-blood-distro\."
@@ -1237,7 +1224,7 @@ class BloodJobsTest(unittest.TestCase):
                 body = jobs()[name]
                 self.assertEqual(cf.job_if(body), "${{ !cancelled() && needs.changes.outputs."
                                  + output + " != 'false' }}")
-                (self.assertNotIn if name == "bloodtest-audit" else self.assertIn)(f"      - {name}\n", jobs()["ci-ok"])
+                self.assertIn(f"      - {name}\n", jobs()["ci-ok"])
                 self.assertNotRegex(self.OWN.sub("", body), r"\.#\w")
                 self.assertNotRegex(body, r"\bcargo\b|secrets\.")
 
@@ -1257,18 +1244,44 @@ class BloodJobsTest(unittest.TestCase):
         self.assertIn('scripts/blood-fresh scripts/blood-test --half "$HALF"', body)
         self.assertIn("    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}\n", body)
 
-    def test_no_report_on_bloodtest_can_turn_the_job_red_or_run_without_the_tests(self):
+    def run_the_tests(self, picked, log):
+        """What blood-test is given when the step that asks bloodtest ended so."""
+        steps = {re.search(r"(?m)^(?:name|uses): (.*)$", s).group(1): s for s in re.split(r"(?m)^      - ", jobs()["blood"])[1:]}
+        script = re.sub(r"(?m)^ {10}", "", steps["The tests"].split("        run: |\n", 1)[1])
+        self.assertIn("          PICKED: ${{ steps.picks.outcome }}\n", steps["The tests"])
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "scripts").mkdir()
+            for name, text in (("blood", ""), ("scripts/blood-fresh", f'printf "%s\\n" "$*"; exit {log}\n')):
+                Path(tmp, name).write_text("#!/bin/bash\n" + text)
+                Path(tmp, name).chmod(0o755)
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=tmp, capture_output=True, text=True,
+                                  env={"PATH": f"{tmp}:/usr/bin:/bin", "HALF": "1", "PICKED": picked, "RUNNER_TEMP": tmp})
+
+    def test_only_an_answer_of_bloodtest_leaves_a_test_out(self):
+        for outcome in ("success", "failure", "cancelled", "skipped", ""):
+            with self.subTest(outcome=outcome):
+                r = self.run_the_tests(outcome, 0)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(" --without " in r.stdout, outcome == "success", r.stdout)
+                self.assertIn("scripts/blood-test --half 1 ", r.stdout)
+                # And the tests' own verdict goes through the pipe.
+                self.assertEqual(self.run_the_tests(outcome, 1).returncode, 1)
+
+    def test_bloodtest_chooses_on_a_pull_request_alone_and_turns_no_job_red(self):
         steps = re.split(r"(?m)^      - ", jobs()["blood"])
-        after = [s for s in steps if "steps.tests.outcome" in s]
-        self.assertEqual(len(after), 5)
-        self.assertEqual([s for s in steps if "bloodtest-" in re.sub(r"(?m)^ *#.*$", "", s) and s not in after], [])
-        for step in after:
-            self.assertIn("\n        continue-on-error: true\n", step)
-        # And the tests' own verdict goes through the pipe.
+        asks = [s for s in steps if "bloodtest-picks ask" in s]
+        self.assertEqual([re.search(r"(?m)^        if: (.*)$", s).group(1) for s in asks],
+                         ["${{ github.event_name == 'pull_request' }}",
+                          "${{ !cancelled() && github.event_name == 'merge_group' && steps.tests.outcome == 'failure' }}"])
+        self.assertIn("        id: picks\n", asks[0])
+        for step in asks:
+            self.assertRegex(step, r"\n        continue-on-error: true\n        timeout-minutes: \d\n")
         tests = next(s for s in steps if "scripts/blood-test --half" in s)
-        self.assertIn("        shell: nix develop .#blood-ci --command bash -euo pipefail {0}\n", tests)
-        self.assertIn('          scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"\n', tests)
         self.assertNotIn("continue-on-error", tests)
+        self.assertNotRegex(tests, r"(?m)^        if:")
+        # All that compiles does so whatever was picked.
+        check = next(s for s in steps if s.startswith("name: blood check\n"))
+        self.assertIn("        if: ${{ matrix.half == 2 }}\n", check)
 
     # What scripts/test_blood_test.sh, test_blood_build.sh and test_blood_trim.sh
     # read, with the compiler and the shell that they run in.
@@ -1470,9 +1483,8 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
 
     @staticmethod
     def off(event):
-        """The audit only informs, and is for a pull request; the night has the
-        Debian, Fedora and Arch packages in blood-nightly.yml."""
-        return {"blood_audit"} | ({"blood_distro"} if event == "schedule" else set())
+        """The night has the Debian, Fedora and Arch packages in blood-nightly.yml."""
+        return {"blood_distro"} if event == "schedule" else set()
 
     def test_every_output_is_true_on_each_event_with_no_diff(self):
         mapped = self.mapped_outputs()
@@ -1503,7 +1515,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
 
     def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
         got = self.run_event("workflow_dispatch", "", only="blood")
-        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_tools", "blood_ship", "blood_distro", "blood_audit"})
+        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_tools", "blood_ship", "blood_distro"})
         # Whoever asks for everything gets it, and no other event is narrowed.
         for event, only in (("workflow_dispatch", "everything"), ("schedule", "blood")):
             with self.subTest(event=event, only=only):
@@ -1525,8 +1537,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                 self.assertTrue(line in script, f"no {line.strip()!r} line in the classify step")
                 planted = script.replace(line, f"\n{name}=false\n", 1)
                 got = self.run_event("workflow_dispatch", "", planted)
-                self.assertEqual({k for k, v in got.items() if v != "true"},
-                                 {name, "blood_audit"})
+                self.assertEqual({k for k, v in got.items() if v != "true"}, {name})
 
 
 if __name__ == "__main__":

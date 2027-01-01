@@ -10,7 +10,7 @@ the one required check.
 | Job | Runs for | Does |
 |---|---|---|
 | `changes`, `repo-rules` | everything | which jobs a change needs; that this filter is right, the repository's rules, the tests of its scripts, and the title |
-| `blood` | `src/` and what its tests read | `blood check` and every test, from nothing, in two halves: on arm64, and but for a pull request on x86-64 too |
+| `blood` | `src/` and what its tests read | `blood check` and the tests, from nothing, in two halves: on a pull request those that bloodtest picks (below), on arm64; else every one, on x86-64 too |
 | `blood-tools` | `blood-test`, `blood-build` and what they build with; in the queue any change of the programs | the tests of these two |
 | `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines, in jobs beside each other |
 | `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
@@ -18,7 +18,6 @@ the one required check.
 | `nix-show` | the same | `nix flake show --all-systems` |
 | `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in seven NixOS machines, in four tests beside each other |
 | `lab`, `lab-gl`, `docs-site`, `session-and-promo` | their folders and what they read outside them | their tests and builds |
-| `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
 
 [`docs/PACKAGE.md`](../docs/PACKAGE.md), "CI", has what the jobs of the programs
 cost and what may be cached. `blood-nightly.yml` runs what takes hours, two of
@@ -33,6 +32,8 @@ its jobs once a week (`scripts/night-jobs`).
 - **A pull request tests Blood on arm64 only.** The tests are the same on both, and of
   197 attempts in December 2026 none was red on x86-64 alone. The queue runs
   both, so what only x86-64 finds is found before main, by a return from the queue.
+- **A pull request runs the tests of Blood that it can reach** (Steve, 2027-01-01). The queue and the
+  night run every one on both processors, so what was passed over is found before main as well.
 - **Under five minutes**, from the push to `ci-ok`, is what a run is held to when runners are free: about 15 s go to
   `changes` and 10 to `ci-ok`, so a job has 270 s, 17 of which it sets itself up. What would take longer
   is split, or runs beside something else in its job. The other limit is the 20 runners that all runs of the
@@ -204,27 +205,27 @@ main, and GitHub would skip CI there.
 ([promo-shots.md](promo-shots.md#on-nixos)) and keeps it as an artifact.
 `nix-check` evaluates that VM and `session-and-promo` tests its scripts.
 
-## bloodtest's audit
+## What bloodtest picks
 
-[bloodtest](https://github.com/steveyackey/bloodtest) runs only the tests that a
-change can reach. Before it may choose for CI, the "bloodtest audit (Blood)" job
-asks it what it would pick. The arm64 halves of `blood` run every test anyway, and
-at their end say which of the packages that failed bloodtest would have passed over
-(`scripts/bloodtest-audit`). It stops nobody: the job is not in `ci-ok`, and in `blood` no
-step of it can fail the job.
+On a pull request each half of `blood` asks [bloodtest](https://github.com/steveyackey/bloodtest)
+which packages' tests the change can reach (`scripts/bloodtest-picks ask`, two seconds), and
+`scripts/blood-test --without` leaves out the others. The run's summary says what was picked, and why.
 
-- **When:** when `src/` or what builds it changes, on a pull request against its
-  base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
-  `origin/main`. Never in the queue, on main or at night.
-- **What it says:** a table for each half in the run's summary: how many packages were picked,
-  which failed, and which **failed, but were not picked**; those are a warning on the run too.
-  The artifacts `bloodtest-audit-1` and `-2` have the same as JSON, with every pick.
-  How long the picked ones alone take it no longer says: the groups run side by side.
-- **How to read it:** "cannot be told" is no pass: the log named no package, or one that
-  bloodtest does not know, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
-  everything was picked neither.
-  The stronger proof is `bench/bloodtest-plants.py`: it plants every bug of
-  `bench/planted` and asks whether the test that notices it is picked
-  (`docs/TESTS.md` has when it last did, and what it said).
-- **Not asked about:** `scripts/test_update_blood.py`, which is no package and runs before the tests.
-- **Nothing is kept between runs** but downloads, as in the `blood` job.
+- **All of it still compiles:** `blood check` takes the whole of `src/` and `bench/`, whatever was picked.
+- **When in doubt, every test:** if bloodtest fails, takes over three minutes or gives an answer that makes no sense, and
+  for a package that it does not know. Also when something changed that decides which tests run, or
+  how: this workflow, the compiler, a lock file, `blood-test` or `bloodtest.rules` (`EVERYTHING` in
+  the script). And a package of which a file changed is never left out, whatever bloodtest says.
+- **Who runs the rest:** the merge queue and the night (`ci.yml`'s own schedule, not only
+  `blood-nightly.yml`), always every test on both processors. To have that before the queue:
+  `gh workflow run ci.yml --ref BRANCH -f only=blood`.
+- **When the queue finds a failure,** it asks bloodtest too, and says in the summary which packages
+  **failed, but were not picked**. That is a bug of bloodtest or a gap in `bloodtest.rules`, and a
+  warning on the run. "Cannot be told" is no pass: the log named no package, or one that bloodtest does not know.
+  A group in the queue can hold several pull requests, each of which was asked about alone.
+- **Is it right?** `bench/bloodtest-plants.py` plants every bug of `bench/planted` and asks whether
+  the test that notices it is picked (`docs/TESTS.md` has when it last did, and what it said). Run it after a
+  new bloodtest and after an edit of `bloodtest.rules`.
+- **Not asked about:** `scripts/test_update_blood.py`, which is no package and always runs.
+- **Nothing is kept between runs** but downloads. bloodtest itself comes from the public cache, where
+  `nix-build.yml` puts it; a pull request that moves it builds it, in half a minute.
