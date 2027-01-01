@@ -5,6 +5,10 @@
 # runs only that half of the groups, for two machines that share the work. `--list`, after
 # it or alone, runs nothing and names the packages of each group.
 #
+# Before them `blood check` compiles all of it: for a test Blood 0.0.30 loads only what it uses, where
+# 0.0.28 loaded everything, so a fault in a package that no test reaches, such as the `main` of a program, would pass. Not with
+# `--half`, whose CI job has that as a step of its own, and not on a Mac, where not all of it compiles.
+#
 # One `blood test` works through the packages one after the other. And Blood
 # 0.0.23 does not find again what it knew of a run when that is more than about
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
@@ -21,7 +25,7 @@
 #
 # On a Mac: the tests of what scoot is there, the client. No CI job runs them there.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 half=
 if [ "${1-}" = --half ]; then
     half=${2-}
@@ -237,6 +241,16 @@ run() {
     { t=$SECONDS; r=0; TMPDIR=$tmp BLOOD_DB=$stores/$name BLOOD_CACHE_DIR=$stores/$name/cache blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
+# A store of another checkout: Blood refuses it. 0.0.24 only warned, ran that one's tests and ended with 0.
+strange() {
+    grep -qE '^(warning|error): .* belongs to workspace ' "$1" || return 1
+    echo "blood-test: this store was made for another checkout: give BLOOD_DB a folder of its own" >&2
+}
+if [ -z "$half$mac" ] && ! BLOOD_DB=$stores/check BLOOD_CACHE_DIR=$stores/check/cache blood check >"$out/check" 2>&1; then
+    cat "$out/check"
+    strange "$out/check" || echo "blood-test: \`blood check\` refuses this code, so no test ran" >&2
+    exit 1
+fi
 run scoot-1 ${first[@]+"${first[@]}"} "$@"
 run scoot-2 ${second[@]+"${second[@]}"} "$@"
 # shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
@@ -250,8 +264,6 @@ run scoot-2 ${second[@]+"${second[@]}"} "$@"
     run rest $rest "$@"
     for p in $alone; do run "$(note_of "$p")" "$p" "$@"; done
 }
-# Blood refuses that. 0.0.24 only warned, ran that one's tests and ended with 0.
-strange() { grep -qE '^(warning|error): .* belongs to workspace ' "$1"; }
 # With `-k`, a group may have no test of that name while another has one.
 named=0
 for word in "$@"; do case $word in -k*) named=1 ;; esac; done
@@ -261,10 +273,7 @@ for name in ${names[@]+"${names[@]}"}; do
     r=0
     wait "${pids[$i]}" || r=$?
     i=$((i + 1))
-    if strange "$out/$name"; then
-        r=3
-        echo "blood-test: this store was made for another checkout: give BLOOD_DB a folder of its own" >&2
-    fi
+    if strange "$out/$name"; then r=3; fi
     if [ $r -eq 0 ] && grep -q 'picked=[1-9]' "$out/$name"; then
         any=1
         case $name in bar) passed="$passed $bar" ;; ui) passed="$passed $ui" ;; login) passed="$passed $login" ;; panels) passed="$passed $panels" ;; apps) passed="$passed $apps" ;; kept) passed="$passed $kept" ;; rest) passed="$passed $rest" ;; *) passed="$passed $name" ;; esac

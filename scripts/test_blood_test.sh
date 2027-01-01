@@ -136,6 +136,12 @@ echo 'fn broken() -> u64 { nobody() }' >>scoot/number.blood
 try "code that does not compile" 1 0
 try "code that does not compile, with an option" 1 0 --timeout 60
 try "code that does not compile, with a name" 1 0 -k late
+printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
+cp "$dir/keep" scoot/a_tests.blood
+echo 'fn broken() -> u64 { nobody() }' >>empty/empty.blood
+try "a package without tests that does not compile" 1 0
+BLOOD_FRESH=1 try "and from nothing" 1 0
+printf 'namespace empty\n\npub fn one() -> u64 { 1 }\n' >empty/empty.blood
 # A test that never ends, when the run is cut off: nothing of it runs on.
 cp "$dir/keep" scoot/a_tests.blood
 printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood

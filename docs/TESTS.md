@@ -4,8 +4,8 @@
     scripts/blood-test -k clock                         # those with a name like it
     scripts/blood-fresh scripts/blood-test --timeout 60 # what you report, merge or ship
 
-`scripts/blood-test` runs every test of `src/` in nine groups side by side. It
-prints a line for each and ends with 1 when a test fails, code does not compile,
+`scripts/blood-test` compiles everything with `blood check`, and then runs every test of `src/` in
+nine groups side by side. It prints a line for each and ends with 1 when a test fails, code does not compile,
 or no test ran.
 
 ## When Blood says "refused"
@@ -15,7 +15,7 @@ with `ok` and the exit code is 2, so a gate fails. Five reasons were seen, and t
 
 | It says | Because |
 |---|---|
-| "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` fails so when `scootbg` is broken, though its own test passes |
+| "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` could fail so when `scootbg` was broken, though its own test passes. Blood 0.0.30 does not always look that far: it depends on what the store has, so only `blood check` is sure to |
 | "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
 | Nothing, and `blood test` keeps two cores busy for ever | The package does not compile. Seen with two faults in `scoot-svg`; `blood check PACKAGE` names them at once |
 | "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
