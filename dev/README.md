@@ -56,7 +56,8 @@ For `src/`, what you report still comes from `scripts/blood-test`
 (`docs/TESTS.md`). With bloodtest name
 packages, and stay in this shell, as its own has too long a `TMPDIR`.
 When a package that others use changes, it runs those of them whose code reaches the changed
-function; a package without tests of its own counts as a whole.
+function; a package without tests of its own counts as a whole. Before the
+tests it compiles all of `src/` and `bench/`, as Blood would not notice what no test uses.
 Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
 bloodtest would have chosen (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
