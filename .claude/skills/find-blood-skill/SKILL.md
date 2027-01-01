@@ -1,6 +1,6 @@
 ---
 name: find-blood-skill
-description: Start here for any Blood (.blood) work in scoot. Finds the Blood toolchain and the guide that matches it, and gives scoot's own rules. Use when a task touches src/ or bench/, a .blood file, package.blood or workspace.blood, or asks to port a scoot app to Blood.
+description: Start here for any Blood (.blood) work in scoot. Says where the flake's Blood and its matching guide are, and gives scoot's own rules. Use when a task touches src/ or bench/, a .blood file, package.blood or workspace.blood, or asks to port a scoot app to Blood.
 ---
 
 # Blood in scoot
@@ -8,18 +8,20 @@ description: Start here for any Blood (.blood) work in scoot. Finds the Blood to
 Blood is newer than what you know of it. Do not write it from memory: read the
 guide of the installed version first.
 
-## 1. Find it
+## 1. Enter the flake's shell
 
-Run this from anywhere in the repository:
+`nix develop` has the Blood that scoot is built with, on Linux and macOS;
+`nix develop .#blood-ci` is a smaller one for Linux. Blood's own skill for that
+version lies beside it. Its folder, inside the shell:
 
-    sh "$(git rev-parse --show-toplevel)/.claude/skills/find-blood-skill/find-skill"
+    realpath "$(dirname "$(command -v blood)")/../share/blood/skill"
 
-[`find-skill`](find-skill) prints the version and the folder of its skill. If it finds no toolchain, it
-says how to get one. Never copy the skill into the repository.
+Where no shell stays open between commands, run each as
+`nix develop .#blood-ci -c bash -c 'COMMAND'`. Never copy the folder into the repository.
 
 ## 2. Read, in this order
 
-1. `SKILL.md` in that folder. No folder, only the command: `blood guide`, then
+1. `SKILL.md` in that folder. The command has shorter texts: `blood guide`, then
    `blood guide language`, `ownership`, `effects` and `traps`.
 2. `docs/README.md`: what the guide leaves out, found the hard way here.
 3. `docs/PORT.md`: the state, what "done" means, and how code here is designed.
