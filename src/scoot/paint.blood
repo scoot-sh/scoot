@@ -21,6 +21,7 @@ pub struct Painter {
     lower: Mixed = Mixed {}
     priv band: Vec<u8> = []
     priv band_at: i64 = -1
+    priv band_rows: i64 = 0
     /// Which of the plan's pictures those are of, and for which columns.
     priv ready: Option<(u64, scoot.world.Rect, i64, i64)> = .None
     /// The size of a band.
@@ -122,6 +123,7 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
         if !w.is_drawn(o) { continue }
         p.face(w, o)
         if !p.asked { p.asked = true; scoot.sys.want_large(p.frame) }
+        p.plan.copies = false
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()
         for i in 0..p.plan.parts.len() { p.redraw_all(mut w, p.plan.parts[i]) }
@@ -373,9 +375,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
     // The columns that are needed at all.
     let first = std.num.clamp(from_x >> 16, 0, w - 1)
     let last = std.num.clamp(((from_x + (part.width() - 1) * step_x) >> 16) + 1, 0, w - 1)
-    let line = ((last - first + 1) * 4).to_u64()
     let wide = (part.width() * 4).to_u64()
-    if p.row.len() < line { p.row.resize_u8(line, 0) }
     // What the band above left ready is of use, when no other picture came between.
     let mine: Option<(u64, scoot.world.Rect, i64, i64)> = .Some((piece.key, piece.whole, part.x0, part.x1))
     if p.ready != mine {
@@ -386,10 +386,15 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
     p.ready = mine
     // One pixel for one, as a turned screen has it: there is nothing to mix.
     let even = step_x == 65536 && step_y == 65536 && from_x >= 0 && (from_x >> 16) + part.width() <= w
+    let few: Option<Few> = if !even && is_few(step_x, step_y, sideways, part.height()) { .Some(few_of(piece, w, h, from_x, step_x, part.width())) } else { .None }
+    let line = ((last - first + 1) * 4).to_u64()
+    if few is .None && p.row.len() < line { p.row.resize_u8(line, 0) }
     if !even {
         p.upper.fit(part.width())
         p.lower.fit(part.width())
     }
+    // The last row that is needed.
+    let bottom = std.num.clamp(((y0 + (part.y1 - 1 - piece.whole.y0) * step_y) >> 16) + if even { 0 } else { 1 }, 0, h - 1)
     let deepest: i64 = 0
     for y in part.y0..part.y1 {
         let v = y0 + (y - piece.whole.y0) * step_y
@@ -397,7 +402,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
         let lower = std.num.clamp((v >> 16) + 1, 0, h - 1)
         let at = ((y * p.width + part.x0) * 4).to_u64()
         if even {
-            let .Some(k) = p.read_row(map, piece, upper, w, h, first, line) else { return false }
+            let .Some(k) = p.read_row(map, piece, upper, w, h, bottom, first, line) else { return false }
             deepest = std.num.max(deepest, upper)
             let row = if sideways { p.band.view_range(k, k + wide) } else { p.row.view_range(0, wide) }
             if piece.is_worn() {
@@ -406,15 +411,16 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
             } else if piece.alpha { lay(row, mut p.frame.slice_mut(at, at + wide), p.bare) } else if sideways { p.frame.copy_from_slice(at, p.band, k, wide) } else { p.frame.copy_from_slice(at, p.row, 0, wide) }
             continue
         }
+        if few is .Some(f) && !p.mix_few(map, f, upper, lower) { return false }
         if p.upper.row != upper {
             if p.lower.row == upper { std.mem.swap(mut p.upper, mut p.lower) } else {
-                let .Some(k) = p.read_row(map, piece, upper, w, h, first, line) else { return false }
+                let .Some(k) = p.read_row(map, piece, upper, w, h, bottom, first, line) else { return false }
                 p.upper.fill(if sideways { p.band.view_range(k, k + line) } else { p.row.view_range(0, line) }, part.width(), from_x - first * 65536, step_x)
                 p.upper.row = upper
             }
         }
         if p.lower.row != lower {
-            let .Some(k) = p.read_row(map, piece, lower, w, h, first, line) else { return false }
+            let .Some(k) = p.read_row(map, piece, lower, w, h, bottom, first, line) else { return false }
             p.lower.fill(if sideways { p.band.view_range(k, k + line) } else { p.row.view_range(0, line) }, part.width(), from_x - first * 65536, step_x)
             p.lower.row = lower
         }
@@ -432,8 +438,9 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 priv const BAND: i64 = 128
 
 /// Has row `y` of the picture, upright and `w` by `h`, `line` bytes from column
-/// `first` on, in `p.row` or, for one on its side, in `p.band` at the place it says.
-priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.Piece, y: i64, w: i64, h: i64, first: i64, line: u64) -> Option<u64> needs { scoot.sys.Sys } {
+/// `first` on, in `p.row` or, for one on its side, in `p.band` at the place it says. Rows
+/// up to `bottom` are asked for next.
+priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.Piece, y: i64, w: i64, h: i64, bottom: i64, first: i64, line: u64) -> Option<u64> needs { scoot.sys.Sys } {
     if piece.transform == 0 { return if map.read(mut p.row.slice_mut(0, line), (piece.offset + y * piece.stride + first * 4).to_u64()) { .Some(0) } else { .None } }
     let count = (line / 4).to_i64()
     // Where the picture's pixels are in the buffer; the pixel, not its corner.
@@ -448,14 +455,17 @@ priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.
     // processor's cache lines are read than there have to be.
     let back = scoot.world.turned_point(0, 0, piece.transform, w - 1, h - 1).0 > scoot.world.turned_point(0, h - 1, piece.transform, w - 1, h - 1).0
     let ahead = if back { BAND - h % BAND } else { 0 }
-    let top = std.num.max((y + ahead) / BAND * BAND - ahead, 0)
-    let rows = std.num.min((y + ahead) / BAND * BAND - ahead + BAND, h) - top
+    // No row is read that the part does not need: of many low parts that would be most of all.
+    let kept = p.band_at >= 0 && y >= p.band_at && y < p.band_at + p.band_rows
+    let top = if kept { p.band_at } else { y }
+    let rows = if kept { p.band_rows } else { std.num.min((y + ahead) / BAND * BAND - ahead + BAND, std.num.max(bottom, y) + 1) - y }
     let (a, b) = (scoot.world.turned_point(first, top, piece.transform, w - 1, h - 1), scoot.world.turned_point(first, top + rows - 1, piece.transform, w - 1, h - 1))
     // Pixels go two by two; what an odd number of rows has too much lies before the
     // first or after the last.
     let even = (rows + 1) / 2 * 2
     let pitch = (line + 7) / 8 * 8
-    if p.band_at != top {
+    if !kept {
+        p.band_at = -1
         if p.band.len() < pitch * BAND.to_u64() { p.band.resize_u8(pitch * BAND.to_u64(), 0) }
         let (one, two): ([u8; 512], [u8; 512]) = ([0; 512], [0; 512])
         let bytes = (rows * 4).to_u64()
@@ -473,6 +483,7 @@ priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.
             x += 2
         }
         p.band_at = top
+        p.band_rows = rows
     }
     .Some((y - top + if back { even - rows } else { 0 }).to_u64() * pitch)
 }

@@ -78,11 +78,40 @@ def layers(w, turn, own):
     c, o = w.client('h'), w.client('o'); s = fullscreen(w, c)
     b = c.buffer(own[1], own[0], 0x01010101) if turn % 2 else c.buffer(*own, 0x01010101); vp = c.bind('wp_viewporter')
     def make(x, i): x.set_buffer_transform(turn); vp.get_viewport(x).set_destination(1280, 800); x.attach(b, 0, 0)
-    x = pile(c, s, 60, make)[0]; s.commit(); c.sync(); w.still(); w.notes.append(refused(c))
+    x = pile(c, s, 60, make)[-1]; s.commit(); c.sync(); w.still(); w.notes.append(refused(c))
     p = storm(c, batch(c, lambda: (x.damage(0, 0, 1280, 800), x.commit())), 6); waits(w, o, 5, worst=150); reap(p)
 def layers_plain(w): layers(w, 0, (1280, 800))
 def layers_stretched(w): layers(w, 0, (1000, 700))
 def layers_turned(w): layers(w, 1, (1280, 800))
+
+
+# Made much smaller. All of each buffer was read, and others waited for 3.8 and 4.7 s. They are not
+# cut off: what is too much for one client is left out.
+
+def shrunk(w, n, turn, own, to):
+    c, o = w.client('h'), w.client('o'); s = fullscreen(w, c); b = c.buffer(*own, 0x01010101); vp = c.bind('wp_viewporter')
+    def make(x, i): x.set_buffer_transform(turn); vp.get_viewport(x).set_destination(*to); x.attach(b, 0, 0)
+    x = pile(c, s, n, make)[-1]; s.commit(); pour(c, batch(c, c.display.sync)); waits(w, o, 1); w.notes.append(refused(c))
+    p = storm(c, batch(c, lambda: (x.damage(0, 0, *to), x.commit())), 4); waits(w, o, 3, 200); reap(p); c.sync()
+    if c.gone: w.faults.append(f'it was cut off: {refused(c)}')
+def parts_shrunk(w): shrunk(w, 1500, 0, (16000, 1800), (2, 900))
+def layers_shrunk_and_turned(w): shrunk(w, 60, 1, (8000, 8000), (900, 800))
+
+def strips(w, n, place, own, to, bars=0):
+    """Buffers on their side of which few rows are seen at a time: at the edge of the screen, or between bars."""
+    c, o = w.client('h'), w.client('o'); s = fullscreen(w, c); vp, c.subs = c.bind('wp_viewporter'), c.bind('wl_subcompositor')
+    b, bar, all = c.buffer(*own, 0x01010101), c.buffer(1280, 6, 0xff102030, 1), []
+    def put(y, b, turn=0):
+        x = c.compositor.create_surface(); q = c.subs.get_subsurface(x, s); q.set_desync(); q.set_position(0, y); x.set_buffer_transform(turn)
+        if turn: vp.get_viewport(x).set_destination(*to)
+        x.attach(b, 0, 0); x.commit(); return x
+    pour(c, batch(c, lambda: (all.extend(put(place, b, 1) for _ in range(n)), [put(i * 13 + 4, bar) for i in range(bars)])))
+    x = all[-1]; s.commit(); pour(c, batch(c, c.display.sync)); waits(w, o, 1); w.notes.append(refused(c))
+    p = storm(c, batch(c, lambda: (x.damage(0, 0, *to), x.commit())), 4); waits(w, o, 3, 200); reap(p); c.sync()
+    if c.gone: w.faults.append(f'it was cut off: {refused(c)}')
+def strips_turned(w): strips(w, 1000, 799, (128, 39680), (1280, 128))
+def strips_turned_narrow(w): strips(w, 4000, 799, (128, 1984), (64, 128))
+def turned_behind_bars(w): strips(w, 1, 0, (800, 39680), (1280, 800), 60)
 
 
 # Many of a thing.

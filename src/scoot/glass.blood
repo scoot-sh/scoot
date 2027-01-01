@@ -62,6 +62,7 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
     for o in 0..w.outputs.len() {
         if !w.is_drawn(o) || !why.is_empty() { continue }
         p.face(w, o)
+        p.plan.copies = true
         p.plan.next(mut w, o)
         if g.screens.contains(w.outputs[o].id) { g.put_off(mut p); continue }
         why = g.fit(w)

@@ -263,6 +263,28 @@ fn Mixed.fill(mut m: Mixed, src: [u8], width: i64, start: i64, step: i64) {
     }
 }
 
+/// The same from `src`, which has for each pixel just the two that it is mixed from.
+@budget(max_heap_allocs: 0) @overflow(wrap)
+fn Mixed.fill_pairs(mut m: Mixed, src: [u8], width: i64, start: i64, step: i64) {
+    m.row = -1
+    let n = whole_steps(width)
+    let s = step.to_u32()
+    let steps = std.simd.u32x8.from_array([0, s, 2 * s, 3 * s, 4 * s, 5 * s, 6 * s, 7 * s])
+    let (v, i) = (start, 0u64)
+    while i < n {
+        let (l, r) = (std.simd.u8x32.load(src, 2 * i), std.simd.u8x32.load(src, 2 * i + STEP))
+        let one = std.bytes.load_u32_le(src, 2 * i)
+        if is_nothing((halves(l) ^ all_of(one)) | (halves(r) ^ all_of(one))) { m.put_flat(i, one) } else {
+            let k = (i / 2).to_i64()
+            let a = halves_of(std.simd.u32x8.from_array([pixel_at(src, k), pixel_at(src, k + 2), pixel_at(src, k + 4), pixel_at(src, k + 6), pixel_at(src, k + 8), pixel_at(src, k + 10), pixel_at(src, k + 12), pixel_at(src, k + 14)]))
+            let b = halves_of(std.simd.u32x8.from_array([pixel_at(src, k + 1), pixel_at(src, k + 3), pixel_at(src, k + 5), pixel_at(src, k + 7), pixel_at(src, k + 9), pixel_at(src, k + 11), pixel_at(src, k + 13), pixel_at(src, k + 15)]))
+            m.put_mixed(i, a, b, std.simd.u32x8.splat((v & 0xffff).to_u32()) + steps)
+        }
+        v += 8 * step
+        i += STEP
+    }
+}
+
 /// `upper * (256 - part) + lower * part`, of which the high byte counts. The product
 /// does not fit 16 bits; its low byte is only needed for what it carries.
 @inline(always) @overflow(wrap)

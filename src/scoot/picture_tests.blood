@@ -200,13 +200,36 @@ priv fn pile(n: u32) -> (World, i32) needs { scoot.sys.Sys, std.os.Libc } fails 
     (w, fd)
 }
 
-test "a client that piles up see-through screens is stopped" {
+/// Draws the pile with each of its `n` layers of that size.
+priv fn sized(mut w: World, mut p: scoot.paint.Painter, n: u32, x: i32, y: i32) -> Vec<u8> needs { scoot.sys.Sys } {
+    let g = Guest { c: 0 }
+    for i in 0..n {
+        scoot.ask.wp_viewport_set_destination(mut g.out, NEXT + 6 + i * 3, x, y)
+        scoot.ask.wl_surface_commit(mut g.out, NEXT + 4 + i * 3)
+    }
+    scoot.ask.wl_surface_commit(mut g.out, NEXT)
+    g.say(mut w)
+    w.settle()
+    p.draw(mut w)
+    p.frame.clone()
+}
+
+test "a client that piles up too much is not cut off, and is drawn whole once it is less" {
     provide { std.os.Libc, scoot.sys.Sys } {
-        let (w, fd) = pile(70)?
-        assert !w.clients[0].failed
-        let p = scoot.paint.Painter.new(8, 6)
-        p.draw(mut w)
-        assert w.clients[0].failed && w.changed
+        let (w, fd) = pile(50)?
+        w.outputs[0].width = 1280
+        w.outputs[0].height = 800
+        let p = scoot.paint.Painter.new(1280, 800)
+        let small = sized(mut w, mut p, 50, 300, 2)
+        let pieces: Vec<Piece> = []
+        w.scene(0, mut pieces)
+        assert pieces.len() == 51 && p.plan.shown.len() == 51
+        // Each covers a quarter of the screen.
+        let large = sized(mut w, mut p, 50, 1280, 800)
+        assert p.plan.shown.len() > 30 && p.plan.shown.len() < 51
+        assert !w.clients[0].failed && !w.changed && large != small
+        assert sized(mut w, mut p, 50, 300, 2) == small
+        assert p.plan.shown.len() == 51 && !w.clients[0].failed
         p.close()
         scoot.sys.close(fd)
     }
