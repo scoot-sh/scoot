@@ -3,7 +3,7 @@ namespace scootui.draw.lean_tests
 
 /// `Text.of` with its outlines left in the files. By itself it leaves them only where nobody can
 /// write, and not every machine that tests has its fonts on a read-only mount.
-priv fn left(regular: str, wanted: [i64]) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+fn left(regular: str, wanted: [i64]) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let files = scootui.draw.text.Files { regular: regular.clone() }
     let t = scootui.draw.text.Text.of(files, wanted)?
     let (weights, sources) = scootui.draw.text.beside(files)

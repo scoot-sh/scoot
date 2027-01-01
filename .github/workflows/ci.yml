@@ -1285,6 +1285,12 @@ jobs:
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: python3 bench/mac-symbols.py
 
+      # The runner's /nix/store is writable, that of NixOS is not.
+      - name: A font on a read-only mount stays in its file
+        if: ${{ matrix.half == 2 }}
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: bench/fonts-stay.sh
+
       - name: The tests
         id: tests
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
@@ -1411,6 +1417,14 @@ jobs:
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: scoot-sh
+
+      # bloodtest is built with a Blood of its own, 0.0.24, which starts in a user
+      # namespace. Ubuntu 24.04 refuses that to an unprivileged process.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       # bloodtest as flake.lock pins it. It lists, and runs nothing.
       - name: Ask bloodtest what it would pick

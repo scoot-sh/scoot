@@ -14,7 +14,7 @@ test "letters look as they do from TrueType outlines" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for words in ["Hamburgefonstiv", "0123456789 @&%#", "\u{e9}\u{fc}\u{df}\u{416}\u{3a9}\u{2026}"] {
             let a = scootui.draw.text.Text.open(scootui.test_fonts.mono(), true)?
-            let b = scootui.draw.text.Text.lean(scootui.test_fonts.mono_otf(), [400])?
+            let b = scootui.draw.lean_tests.left(scootui.test_fonts.mono_otf(), [400])?
             let (p, q) = (picture(mut a, words), picture(mut b, words))
             let (ink, off, most) = (0u64, 0u64, 0u64)
             for i in 0..p.len() / 4 {
@@ -225,7 +225,7 @@ test "a program that never gets anywhere is given up, and is no blank" {
             program.push_byte(14)
             assert drawn(program) == .Refused
             // The same as a letter of a font.
-            let f = scootui.draw.font.File.open(scootui.test_fonts.mono_otf())?
+            let f = scootui.draw.font.File.open_at(scootui.test_fonts.mono_otf(), 0, true)?
             f.shelf = .Some(scootui.draw.font.Shelf { file: -1, glyf: 0 })
             f.have.insert(1, scootui.draw.font.Table { at: f.data.len(), len: program.len() })
             f.data.push_bytes(program.view_of())

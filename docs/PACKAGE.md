@@ -99,8 +99,9 @@ part of CI.
   (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds again, under Nix, the programs that are made of what it changed (`compiled` in `nix/blood-apps.nix`): one of the
   bar's sources only the bar, one of `src/scootkit` nearly all.
-- The compiler wants its loader in `/lib`; blood-nix writes the one of Nix into it. So a build needs no user namespace, which
-  Ubuntu 24.04 and later refuse: CI allows them only where a script of ours makes one.
+- The compiler wants its loader in `/lib`; blood-nix writes the one of Nix into it. So building the programs needs no user
+  namespace, which Ubuntu 24.04 and later refuse. CI allows them where a script of ours makes one, and for an older compiler:
+  bloodtest's, and that of an older scoot in `blood-speed.yml`.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
 
 ## CI

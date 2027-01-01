@@ -75,7 +75,7 @@ test "a font written over in place goes on drawing its own letters, and says tha
             for (own, other) in [(scootui.test_fonts.dejavu(), scootui.test_fonts.mono()), (scootui.test_fonts.mono_otf(), scootui.test_fonts.dejavu())] {
                 let path = "${d}/font.ttf"
                 std.sys.Fs.write(path, std.sys.Fs.read(own)?)?
-                let (want, mine) = (scootui.draw.text.Text.lean(own, [400])?, scootui.draw.text.Text.lean(path, [400])?)
+                let (want, mine) = (scootui.draw.lean_tests.left(own, [400])?, scootui.draw.text.Text.lean(path, [400])?)
                 assert drawn(mut want, "First") == drawn(mut mine, "First") && !mine.turned()
                 // Not a new file: the old one, with other bytes in it.
                 put_over(path, std.sys.Fs.read(other)?)?
