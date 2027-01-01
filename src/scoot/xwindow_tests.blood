@@ -369,6 +369,22 @@ test "a window hidden and shown before the manager looks is drawn once its new f
     assert b.run() == "" && b.w.windows[0].phase is .Shown && b.drawn() == 1
 }
 
+test "an agent over a menu of X is still at work in the window it came from" {
+    let b = two_servers(120)
+    let window = b.open(false)
+    assert b.run() == ""
+    b.w.agent_says("picks", .None)
+    b.w.agent_acts(false)
+    let id = b.w.agent.window
+    assert id != 0 && b.w.window_of_x(b.seen[window].x) is .Some(_)
+    let menu = b.open(true)
+    assert b.run() == ""
+    b.w.point(1, 40.0, 30.0)
+    assert b.w.seat.pointer.surface == b.slot(b.seen[menu])
+    b.w.agent_acts(true)
+    assert b.w.agent.window == id && b.w.agent.place == .Some((40.0, 30.0))
+}
+
 /// An X program moves its own menu.
 fn Both.moved_to(mut b: Both, i: u64, to: i32) {
     let k = b.t.find(b.seen[i].x) ?? 0
@@ -799,6 +815,37 @@ test "a window is moved by its own frame only for its own press" {
     }
     b.w.button(3, 0x110, false)
     assert b.run() == "" && b.w.seat.haul is .None
+}
+
+test "a program of X lets go of the window it had moved, and of no other" {
+    let b = two_servers(120)
+    let i = b.open(false)
+    assert b.run() == ""
+    let _ = b.w.act(.ToggleFloating)
+    let other = b.open(false)
+    assert b.run() == ""
+    let haul = b.t.atom("_NET_WM_MOVERESIZE")
+    let cancel: [u32; 5] = [0, 0, 11, 0, 1]
+    // Nothing is held yet.
+    b.t.message(ROOT_WINDOW, b.seen[i].x, haul, cancel)
+    assert b.run() == "" && b.w.seat.haul is .None
+    let at = b.w.windows[b.window(i)].slot
+    b.w.point(1, (at.x0 + 5).to_f64(), (at.y0 + 5).to_f64())
+    b.w.button(2, 0x110, true)
+    b.t.message(ROOT_WINDOW, b.seen[i].x, haul, [0, 0, 8, 1, 1])
+    assert b.run() == "" && b.w.seat.haul is .Some(_)
+    b.t.message(ROOT_WINDOW, b.seen[other].x, haul, cancel)
+    assert b.run() == "" && b.w.seat.haul is .Some(_)
+    b.w.point(3, (at.x0 + 25).to_f64(), (at.y0 + 15).to_f64())
+    b.t.message(ROOT_WINDOW, b.seen[i].x, haul, cancel)
+    assert b.run() == "" && b.w.seat.haul is .None && b.w.seat.cursor == ARROW
+    // It stays where it was let go, and nobody hears of the button that is still down.
+    b.w.point(4, (at.x0 + 60).to_f64(), (at.y0 + 60).to_f64())
+    let heard = b.g.times(POINTER, 3)
+    b.w.button(5, 0x110, false)
+    assert b.run() == "" && b.w.windows[b.window(i)].slot == at.moved(20, 10) && b.g.times(POINTER, 3) == heard
+    b.w.button(6, 0x110, true)
+    assert b.run() == "" && b.g.times(POINTER, 3) == heard + 1
 }
 
 @budget(max_heap_allocs: 0)

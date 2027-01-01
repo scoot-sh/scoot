@@ -1,0 +1,170 @@
+/// What the screen shows of an agent at work, and when it stops.
+namespace scoot.world
+
+const SECOND: u64 = 1_000_000_000
+
+/// The keys of what is drawn besides surfaces, and in what color.
+priv fn frames(w: World, shell: u64) -> (u32, u64) {
+    let pieces: Vec<Piece> = []
+    w.scene(0, mut pieces)
+    let (color, glows) = (0u32, 0u64)
+    for p in pieces {
+        if p.spot.is_some() || (p.key & (1 << 63) - 1) >> 6 != shell { continue }
+        if p.key & 63 < 4 && p.art == 0 { color = p.color }
+        if p.key & 63 >= 24 && p.key & 63 < 32 { glows += 1 }
+    }
+    (color, glows)
+}
+
+/// Where the agent's pointer is drawn.
+priv fn arrow(w: World) -> Option<Rect> {
+    let pieces: Vec<Piece> = []
+    w.scene(0, mut pieces)
+    if pieces.find_index({ p => !p.spot.is_some() && p.key & 63 == 61 }) is .Some(i) { .Some(pieces[i].whole) } else { .None }
+}
+
+test "input of nobody who said that it is an agent marks nothing" {
+    let e = up()
+    let id = e.w.windows[0].id
+    let was = frames(e.w, id)
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    e.w.agent_acts(false)
+    assert e.go() == "" && frames(e.w, id) == was && arrow(e.w) is .None && e.w.agent_due() is .None && !e.w.agent.news && !e.w.pointer_hidden()
+}
+
+test "an agent's pointer and frame are where it acts, until it is done" {
+    let e = up()
+    let id = e.w.windows[0].id
+    let was = frames(e.w, id)
+    e.w.agent_says("reads", .None)
+    assert e.go() == "" && frames(e.w, id) == was && arrow(e.w) is .None && e.w.agent.news
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    assert e.go() == "" && e.w.agent.window == id && frames(e.w, id) == (0xffa9_9bff, 8)
+    let .Some(at) = arrow(e.w) else { std.r#test.fail_msg("no pointer"); return }
+    assert at.x0 <= 60 && at.x1 > 60 && at.y0 <= 60 && at.y1 > 60 && at.width() == 16
+    // One pointer is enough, until a hand moves it.
+    assert e.w.pointer_hidden()
+    e.w.point(2, 90.0, 70.0)
+    assert !e.w.pointer_hidden() && arrow(e.w) == .Some(at)
+    e.w.agent_ends()
+    assert e.go() == "" && frames(e.w, id) == was && arrow(e.w) is .None && !e.w.pointer_hidden() && e.w.agent.status == ""
+    e.w.agent.news = false
+    e.w.agent_ends()
+    assert !e.w.agent.news
+}
+
+test "the frame goes with what the agent types into, and to nothing over the background" {
+    let e = up()
+    let first = e.w.windows[0].id
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    let second = e.w.windows[1].id
+    e.w.agent_says("", .None)
+    e.w.agent_acts(false)
+    assert e.go() == "" && e.w.agent.window == second && frames(e.w, second).0 == 0xffa9_9bff && frames(e.w, first).0 != 0xffa9_9bff
+    let _ = e.w.act(.FocusWindowId(scoot_core.WindowId { n: first }))
+    e.w.agent_acts(false)
+    assert e.go() == "" && frames(e.w, first).0 == 0xffa9_9bff && frames(e.w, second).0 != 0xffa9_9bff
+    e.w.point(1, 1.0, 299.0)
+    e.w.agent_acts(true)
+    assert e.go() == "" && e.w.agent.window == 0 && frames(e.w, first).0 != 0xffa9_9bff && arrow(e.w) is .Some(_)
+}
+
+test "one that does nothing for its time is not shown, and is again when it goes on" {
+    let e = up()
+    let id = e.w.windows[0].id
+    e.w.idle.now = 5 * SECOND
+    e.w.agent_says("waits", .Some(2 * SECOND))
+    e.w.point(1, 60.0, 60.0)
+    e.w.idle.now = 6 * SECOND
+    e.w.agent_acts(true)
+    assert e.go() == "" && e.w.agent_due() == .Some(8 * SECOND)
+    e.w.idle.now = 8 * SECOND - 1
+    e.w.agent_rests()
+    assert e.w.agent.phase is .Live
+    e.w.idle.now = 8 * SECOND
+    e.w.agent.news = false
+    e.w.changed = false
+    e.w.agent_rests()
+    // Nothing else asks for the frame without its marks.
+    e.w.settle()
+    assert e.w.changed
+    assert e.go() == "" && e.w.agent.phase is .Idle && e.w.agent.news && e.w.agent_due() is .None && arrow(e.w) is .None && frames(e.w, id).0 != 0xffa9_9bff && !e.w.pointer_hidden()
+    e.w.agent_acts(true)
+    assert e.go() == "" && e.w.agent.phase is .Live && e.w.agent.status == "waits" && e.w.agent_due() == .Some(10 * SECOND) && arrow(e.w) is .Some(_) && frames(e.w, id).0 == 0xffa9_9bff
+    // It keeps its patience unless it says otherwise.
+    e.w.agent_says("goes on", .None)
+    assert e.w.agent_due() == .Some(10 * SECOND)
+}
+
+test "a locked screen shows nothing of it" {
+    let e = up()
+    e.w.agent_says("types", .None)
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    assert e.go() == ""
+    let id = e.w.agent.window
+    let _ = e.g.locks(mut e.w)
+    e.w.settle()
+    assert e.w.guard.is_shut() && arrow(e.w) is .None && !e.w.pointer_hidden()
+    e.w.agent_acts(true)
+    e.w.agent_acts(false)
+    assert e.w.agent.window == id && e.w.agent.phase is .Live
+}
+
+test "a window that closes takes its mark with it" {
+    let e = up()
+    e.w.agent_says("types", .None)
+    e.w.agent_acts(false)
+    assert e.go() == "" && e.w.agent.window == e.w.windows[0].id
+    e.w.agent.news = false
+    e.w.part(e.g.c)
+    e.w.settle()
+    assert e.w.agent.window == 0 && e.w.agent.news
+}
+
+test "with a color nobody can see the seat's pointer stays" {
+    let e = up()
+    e.w.agent_says("", .None)
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    assert e.w.pointer_hidden()
+    e.w.set_look(Look { agent: 0x00a9_9bff })
+    assert !e.w.pointer_hidden()
+}
+
+test "its frame has the room the gap has, and none in a color nobody can see" {
+    let e = up()
+    let id = e.w.windows[0].id
+    e.w.agent_says("", .None)
+    e.w.agent_acts(false)
+    for (ring, gap, color, want) in [(0i64, 12i32, 0xff11_2233u32, 2i64), (4, 12, 0xff11_2233, 4), (0, 2, 0xff11_2233, 1), (0, 0, 0xff11_2233, 0), (4, 12, 0x0011_2233, 0)] {
+        e.w.set_layout(scoot_core.Config { gap, column_widths: [0.5], default_column_width: 0 })
+        e.w.set_look(Look { ring, agent: color })
+        assert e.go() == "" && e.w.frame_around(id, true) == (color, want) && e.w.frame_around(id + 1, true) == e.w.frame_of(true)
+        assert frames(e.w, id).1 == if want == 0 { 0 } else { 8 }
+    }
+}
+
+test "a frame with an agent's marks drawn again takes no memory, nor does what it does" {
+    let e = up()
+    e.w.set_look(Look { radius: 10, shadow: .Deep, glow: 1.0f32 })
+    e.w.agent_says("types", .None)
+    e.w.point(1, 60.0, 60.0)
+    e.w.agent_acts(true)
+    assert e.go() == ""
+    let plan = scoot.plan.Plan.new()
+    for _ in 0..3 { plan.next(mut e.w, 0); plan.drawn() }
+    works(mut plan, mut e.w)
+    assert plan.damage.n > 0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn works(mut plan: scoot.plan.Plan, mut w: World) {
+    w.seat.x += 5.0
+    w.agent_acts(true)
+    plan.next(mut w, 0)
+    plan.drawn()
+}

@@ -6,7 +6,7 @@
 #   center = what is happening now: the activities slot, kept empty until
 #            an activities module exists (it goes in this list, so it sits
 #            truly centered);
-#   right  = status: network, volume, battery (only where one exists),
+#   right  = status: an agent's chip (only while one works), network, volume, battery (only where one exists),
 #            bluetooth (only while a device is connected), media (only
 #            while something plays), brightness (only with a backlight),
 #            the tray, the notification bell, the clock, and the power
@@ -21,7 +21,7 @@
 
 left = ["workspaces", "minimap", "window-title"]
 center = []
-right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
+right = ["agent", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
 
 [bar]
 margin = "gap"

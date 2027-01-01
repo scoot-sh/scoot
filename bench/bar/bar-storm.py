@@ -34,7 +34,7 @@ from popup_scenes import Logind, entry, item
 LOOKS = sorted(d for d in os.listdir(os.environ["LOOKS"]) if os.path.exists(f"{os.environ['LOOKS']}/{d}/look.toml"))
 SETTINGS = ["", "edge = 'bottom'", "height = 40", "radius = 9\nshadow = 'soft'\nmargin = 9", "shadow = 'deep'\npopup-radius = 12", "shadow = 'glow'\nopacity = 0.6\nradius = 14\nmargin = 5", "font-size = 20", "motion = 'none'", "motion = 'spring'\nmotion-duration-ms = 300"]
 LISTS = [
-    'left = ["workspaces", "window-title"]\ncenter = ["volume", "power", "note"]\nright = ["media", "tray", "clock"]',
+    'left = ["workspaces", "window-title"]\ncenter = ["volume", "power", "note"]\nright = ["agent", "media", "tray", "clock"]',
     'left = ["power"]\ncenter = ["minimap", "volume"]\nright = ["tray", "note"]',
     'left = ["tray", "volume"]\ncenter = []\nright = ["note", "power", "media", "workspaces"]',
 ]

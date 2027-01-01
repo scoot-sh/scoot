@@ -137,7 +137,7 @@ priv fn check_targets(s: Sheet, mut bad: Vec<Bad>) {
 
 /// The tokens a template may name: everything a look says in one word.
 const SHOWN: str = "palette fonts opacity shape effects cursor icons night"
-const HIDDEN: str = "fonts.display shape.ring-tint shape.ring-glow shape.ring-chroma shape.ring-edge"
+const HIDDEN: str = "palette.agent fonts.display shape.ring-tint shape.ring-glow shape.ring-chroma shape.ring-edge"
 
 priv fn shown(v: toml.Value) -> str { match v { .Str { v: s } => s.clone(), .Float { v: f } => number_text(f), .Int { v: n } => "${n}", _ => "" } }
 

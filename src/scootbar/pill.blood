@@ -30,27 +30,26 @@ pub fn rows(text: scootbar.letters.Letters, em: f32, inset: i64, height: i64) ->
 }
 
 /// The pill behind number `active` of `label`, in a module `width` wide. A
-/// circle or square is at least as wide as it is tall, but never covers a
-/// neighbor's number.
+/// circle or square is at least as wide as it is tall, if there is room: a
+/// quarter of a blank stays clear before a neighbor's number.
 pub fn Row.pill(r: Row, mut text: scootbar.letters.Letters, label: [u8], active: Option<u64>, width: i64) -> Option<Pill> {
     let .Some(n) = active else { return .None }
     let .Some(at) = scootbar.spaces.item(mut text, label, r.em, r.pad, n) else { return .None }
-    let lo = std.num.max(at.lo - r.pad / 2, 0)
-    let hi = std.num.min(at.hi + r.pad / 2, width)
+    let clear = std.num.max((text.advance(' ', r.em) / 4.0).to_i64(), 1)
+    let (left, right): (i64, i64) = (0, width)
+    if n > 0 && scootbar.spaces.item(mut text, label, r.em, r.pad, n - 1) is .Some(before) { left = before.hi + clear }
+    if scootbar.spaces.item(mut text, label, r.em, r.pad, n + 1) is .Some(after) { right = std.num.min(after.lo - clear, width) }
+    // Its own number it covers, however narrow a blank is.
+    left = std.num.min(left, std.num.max(at.lo, 0))
+    right = std.num.max(right, std.num.min(at.hi, width))
+    let lo = std.num.max(at.lo - r.pad / 2, left)
+    let hi = std.num.min(at.hi + r.pad / 2, right)
     if hi <= lo { return .None }
     let y = rows(text, r.em, r.inset, r.height)
-    if r.shape.wide() {
-        let left: i64 = 0
-        if n > 0 && scootbar.spaces.item(mut text, label, r.em, r.pad, n - 1) is .Some(before) { left = before.hi }
-        let right = width
-        if scootbar.spaces.item(mut text, label, r.em, r.pad, n + 1) is .Some(after) { right = std.num.min(after.lo, width) }
-        left = std.num.min(lo, left)
-        right = std.num.max(hi, right)
-        let want = std.num.min(std.num.max(hi - lo, y.hi - y.lo), right - left)
-        if want > hi - lo {
-            let from = std.num.max(left, std.num.min((lo + hi) / 2 - want / 2, right - want))
-            return .Some(Pill { x: scootkit.tile.Span { lo: from, hi: from + want }, y })
-        }
+    let want = std.num.min(y.hi - y.lo, right - left)
+    if r.shape.wide() && want > hi - lo {
+        let from = std.num.max(left, std.num.min((at.lo + at.hi) / 2 - want / 2, right - want))
+        return .Some(Pill { x: scootkit.tile.Span { lo: from, hi: from + want }, y })
     }
     .Some(Pill { x: scootkit.tile.Span { lo, hi }, y })
 }
@@ -65,10 +64,15 @@ pub fn Row.room(r: Row, mut text: scootbar.letters.Letters, label: [u8], active:
     std.num.max(y.hi - y.lo - (at.hi - at.lo), 0)
 }
 
-/// Which of `count` numbers is at `x`; the padding between two is shared.
+/// Which of `count` numbers is at `x`. Each has half the padding beside it, but
+/// no more than half of what is between two.
 pub fn Row.hit(r: Row, mut text: scootbar.letters.Letters, label: [u8], count: u64, x: i64) -> Option<u64> {
     for i in 0..count {
-        if scootbar.spaces.item(mut text, label, r.em, r.pad, i) is .Some(at) && x >= at.lo - r.pad / 2 && x < at.hi + r.pad / 2 { return .Some(i) }
+        let .Some(at) = scootbar.spaces.item(mut text, label, r.em, r.pad, i) else { return .None }
+        let end = at.hi + r.pad / 2
+        if scootbar.spaces.item(mut text, label, r.em, r.pad, i + 1) is .Some(after) { end = std.num.min(end, (at.hi + after.lo) / 2) }
+        // What is left of its half the one before has had.
+        if x >= at.lo - r.pad / 2 && x < end { return .Some(i) }
     }
     .None
 }

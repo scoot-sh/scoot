@@ -115,6 +115,8 @@ pub struct Retry {
     priv last: Option<u64> = .None
 }
 
+pub fn Retry.new() -> Retry { Retry {} }
+
 pub fn Retry.heard(mut r: Retry) {
     r.worked = true
     r.wait = 1

@@ -81,6 +81,12 @@ pub fn workspaces(w: scoot.world.World, output: u64) -> Option<ipc.Response> {
     .Some(.Workspaces(ipc.WorkspaceSnapshot { output, name: named(w, output), active, counts }))
 }
 
+/// The agent that works the desktop.
+pub fn agent(w: scoot.world.World) -> ipc.Response {
+    let a: view scoot.world.Agent = w.agent
+    .Agent(ipc.AgentSnapshot { state: a.phase, status: a.status.clone(), color: scoot.options.hex_alpha(w.look.agent), window: if a.window != 0 { .Some(a.window) } else { .None } })
+}
+
 const TITLE: u64 = 256
 
 /// The switcher as it is; `whole` with its windows.

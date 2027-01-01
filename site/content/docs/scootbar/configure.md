@@ -18,7 +18,7 @@ layout gap (`margin = "gap"`, see [Margins](#margins)), in three sections.
   minimap](./modules.md#column-minimap) and the focused window's title
   behind its app's color dot.
 - **Center:** empty.
-- **Right, status:** network, volume, battery, Bluetooth, media and
+- **Right, status:** an [agent's chip](./modules.md#agent) while one works, network, volume, battery, Bluetooth, media and
   brightness, then the tray, the notification [bell](./modules.md#the-bell),
   the clock, and the [power](./modules.md#power) button at the far edge,
   whose menu logs out, suspends, restarts or shuts down with a confirm

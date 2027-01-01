@@ -12,18 +12,18 @@
 // `chips` puts each module on a capsule in the ladder's hover step,
 // CHIP_INSET in from the bar's edges, corners concentric with the bar's;
 // `separators` draws the line in the ladder's hairline, at least 1 px.
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
 import { minimap, minimapMark, minimapOutline } from "../layout"
 import { useStrip } from "../strip"
-import { contrastRatio, rgba } from "../../tokens/color"
+import { contrastRatio, rgba, splitAlpha } from "../../tokens/color"
 import { cssEasing } from "../motion"
 import { surfaceStyle, useTheme } from "../theme"
 import Icon from "../Icon.vue"
 import BarPopup from "./BarPopup.vue"
 import { ALL_MODULES, moduleView, type ModView } from "./modules"
 import { appColor } from "../../tokens/app-color"
-import { LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, separatorLine } from "./shape"
+import { LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, pillSpan, separatorLine } from "./shape"
 
 const t = useTheme()
 const now = ref(new Date())
@@ -55,6 +55,7 @@ const sections = computed(() => {
     showAll: state.barLayout === "all",
     unread: state.center.empty ? 0 : 3,
     dnd: state.center.dnd,
+    agent: state.surfaces.agent ? "running the tests" : null,
   }
   const views = (ids: string[]) =>
     ids.map((id) => moduleView(id, t.value.bar, sample, t.value.desktop.bar.networkText)).filter((m): m is ModView => m !== null)
@@ -151,17 +152,19 @@ const endInset = computed(() => {
 const wsItems = computed(() => state.workspaces.map((_, i) => ({ n: i + 1, active: i === state.activeWorkspace })))
 const wsPill = computed(() => {
   const b = t.value.bar
-  const inner = b.height - 2 * b.ws.pillInset
-  return { inner: Math.max(4, inner), shape: b.ws.pillShape, radius: b.ws.pillRadius, disc: b.ws.disc }
+  return { shape: b.ws.pillShape, radius: b.ws.pillRadius, disc: b.ws.disc }
+})
+// pill.blood rows: the inset, cut back so the pill stays as tall as the line.
+const pillRows = computed(() => {
+  const b = t.value.bar
+  return Math.min(b.ws.pillInset, Math.floor(Math.max(0, b.height - line.value) / 2))
 })
 const underline = computed(() => t.value.bar.ws.pillShape === "underline")
-// pill.rs rows: the inset, cut back so the pill stays as tall as the line;
-// the underline sits along their bottom.
+// The underline sits along the bottom of the pill's rows.
 const ulineBottom = computed(() => {
   const b = t.value.bar
-  const rows = Math.min(b.ws.pillInset, Math.floor(Math.max(0, b.height - line.value) / 2))
   // A chip's margins lift the module off the bar's edges; the rows do not move.
-  return rows - (chips.value ? chipInset(b.height, line.value) : 0)
+  return pillRows.value - (chips.value ? chipInset(b.height, line.value) : 0)
 })
 
 // --- column minimap (native: scootbar's `minimap` module) and agent chip ----
@@ -254,11 +257,9 @@ const mini = computed(() => {
     : null
   return { width: MINI.width, h, radius, blockRadius, rects, dots, outline }
 })
-const agent = computed(() => {
-  const th = t.value
-  const c = th.lab["agent-color"]
-  return state.surfaces.agent && th.fx("agent-presence") && c ? c : null
-})
+// scootbar's agent chip (src/scootbar/agent.blood), in the color scoot's
+// `agent` event tells: its alpha goes unread, as natively.
+const agentColor = computed(() => splitAlpha(t.value.comp.agentColor).hex)
 
 // --- popup anchoring ---------------------------------------------------------
 const HOST: Record<PopupKind, string[]> = {
@@ -354,7 +355,48 @@ const wsGap = computed(() => {
   const n = Math.round(t.value.bar.ws.itemGap)
   return " ".repeat(Number.isFinite(n) ? Math.min(8, Math.max(1, n)) : 3)
 })
-const pillBg = (active: boolean) => (active ? t.value.bar.ws.activeColor : "transparent")
+// What the font gives a number and the gap after it, as laid out: measured
+// again when a web font arrives. Estimates until then.
+const wsInk = reactive({ digit: 0, gap: 0 })
+const wsSized = new Map<Element, "digit" | "gap">()
+const wsObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((all) => {
+  for (const e of all) {
+    const key = wsSized.get(e.target)
+    if (key) wsInk[key] = e.contentRect.width
+  }
+})
+onBeforeUnmount(() => wsObserver?.disconnect())
+function sized(key: "digit" | "gap", el: unknown) {
+  for (const [was, k] of wsSized) {
+    if (k !== key || was === el) continue
+    wsObserver?.unobserve(was)
+    wsSized.delete(was)
+  }
+  if (!(el instanceof HTMLElement) || wsSized.has(el)) return
+  wsSized.set(el, key)
+  wsObserver?.observe(el)
+}
+const wsRow = computed(() => {
+  const b = t.value.bar
+  const gap = wsGap.value.length
+  const digit = wsInk.digit || b.fontSize * 0.6
+  const space = (wsInk.gap || b.fontSize * 0.3 * gap) / gap
+  const count = wsItems.value.length
+  const tall = b.height - 2 * pillRows.value
+  const wide = wsPill.value.shape === "circle" || wsPill.value.shape === "square"
+  // pill.blood Row.room: `disc` widens the module, after its numbers.
+  const room = wide && b.ws.disc && b.ws.display !== "dots" ? Math.max(0, tall - digit) : 0
+  const width = count * digit + (count - 1) * gap * space + 2 * b.padding + room
+  return { digit, space, gap, count, pad: b.padding, width, tall, wide, room }
+})
+const pillStyle = computed(() => {
+  const r = wsRow.value
+  const n = state.activeWorkspace
+  const s = pillSpan(r, n)
+  const from = r.pad + n * (r.digit + r.gap * r.space)
+  const round = wsPill.value.shape === "circle" || wsPill.value.shape === "pill"
+  return { left: `${s.lo - from}px`, width: `${s.hi - s.lo}px`, height: `${r.tall}px`, background: t.value.bar.ws.activeColor, borderRadius: round ? "999px" : `${wsPill.value.radius}px` }
+})
 defineExpose({ rgba })
 </script>
 
@@ -363,7 +405,6 @@ defineExpose({ rgba })
     <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
       <span v-if="sectionLead(side)" class="gap section-gap"><i v-if="sectionSepStyle" class="sep" :style="sectionSepStyle" /></span>
       <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
-        <span v-if="side === 'right' && agent" class="agent-chip" :style="{ '--agent': agent }"><i class="agent-dot" />Agent · running cargo test</span>
         <template v-for="(m, i) in sections[side]" :key="m.id">
           <span v-if="i > 0" class="gap"><i v-if="sepStyle" class="sep" :style="sepStyle" /></span>
           <!-- workspaces -->
@@ -372,30 +413,35 @@ defineExpose({ rgba })
             :ref="(el) => setRef(m.id, el)"
             class="module ws" :data-module="m.id"
             :class="[wsPill.shape, { dots: t.bar.ws.display === 'dots', underline }]"
-            :style="{ margin: `0 ${t.bar.ws.margin}px`, '--pill': `${wsPill.inner}px` }"
+            :style="{ margin: `0 ${t.bar.ws.margin}px`, paddingRight: `${wsRow.pad + wsRow.room}px` }"
           >
             <template v-for="(w, wi) in wsItems" :key="w.n">
             <!-- item-gap is that many spaces of the bar font, as natively
                  (scootbar writes them into the module's text). -->
-            <span v-if="wi > 0" class="ws-gap" aria-hidden="true">{{ wsGap }}</span>
+            <span v-if="wi > 0" :ref="(el) => wi === 1 && sized('gap', el)" class="ws-gap" aria-hidden="true">{{ wsGap }}</span>
             <button
+              :ref="(el) => wi === 0 && sized('digit', el)"
               type="button"
               class="ws-item"
-              :class="{ active: w.active, disc: wsPill.disc }"
+              :class="{ active: w.active }"
               :aria-label="`Workspace ${w.n}`"
               :aria-pressed="w.active"
               @click="focusWorkspace(w.n - 1)"
             >
               <span
-                v-if="!underline && t.bar.ws.display !== 'dots'"
+                v-if="w.active && !underline && t.bar.ws.display !== 'dots'"
                 class="ws-pill"
-                :style="{ background: pillBg(w.active), borderRadius: wsPill.shape === 'circle' || wsPill.shape === 'pill' ? '999px' : wsPill.shape === 'square' ? `${wsPill.radius}px` : `${wsPill.radius}px` }"
+                :style="pillStyle"
               />
               <span v-if="t.bar.ws.display === 'dots'" class="dot" :style="{ background: w.active ? t.bar.ws.activeColor : t.bar.colors.dim }" />
               <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
               <span v-if="underline && w.active" class="uline" :style="{ bottom: `${ulineBottom}px`, height: `${UNDERLINE}px` }" />
             </button>
             </template>
+          </div>
+          <!-- an agent at work -->
+          <div v-else-if="m.kind === 'agent'" class="module agent" :data-module="m.id" role="img" :aria-label="m.text">
+            <span class="agent-chip" :style="{ '--agent': agentColor, maxWidth: `${m.maxWidth}px` }"><i class="agent-dot" /><span class="text">{{ m.text }}</span></span>
           </div>
           <!-- column minimap -->
           <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :data-module="m.id" role="group" :aria-label="m.label">
@@ -582,22 +628,8 @@ defineExpose({ rgba })
    pulled a "pill" workspace module out of the bar flow. */
 .ws-pill {
   position: absolute;
-  left: 50%;
   top: 50%;
-  translate: -50% -50%;
-  height: var(--pill);
-  /* The number's advance plus the module padding, half each side: the
-     pill scootbar draws (workspaces/mod.rs pill_geometry). */
-  width: calc(1ch + var(--pad));
-}
-.circle .ws-pill,
-.square .ws-item.disc .ws-pill {
-  width: var(--pill);
-}
-/* `disc` grows the module span so the disc fits inside it. */
-.ws.circle:has(.disc),
-.ws.square:has(.disc) {
-  padding-inline: calc(var(--pad) + max(0px, (var(--pill) - 1ch) / 2));
+  translate: 0 -50%;
 }
 .num {
   position: relative;
@@ -631,21 +663,31 @@ defineExpose({ rgba })
   display: block;
   flex: none;
 }
+/* The chip is its own: `chips` chrome lays none under it. */
+.chips .module.agent {
+  background: none;
+}
 .agent-chip {
+  box-sizing: border-box;
+  min-width: 0;
   align-self: center;
   display: flex;
   align-items: center;
   gap: 0.5em;
   height: 66%;
   padding: 0 0.8em;
-  margin: 0 0.4em;
   border-radius: 999px;
   background: color-mix(in srgb, var(--agent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent) 45%, transparent);
   color: var(--bar-fg);
   font-size: 0.92em;
 }
+/* Room for a "g": the box cuts what is past it. */
+.agent-chip .text {
+  line-height: 1.4;
+}
 .agent-dot {
+  flex: none;
   width: 0.5em;
   height: 0.5em;
   border-radius: 50%;

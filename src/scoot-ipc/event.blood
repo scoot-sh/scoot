@@ -16,6 +16,22 @@ pub struct Toast {
     pub duration_ms: u32
 }
 
+pub const AGENT_IDLE_MIN_MS: u32 = 1000
+pub const AGENT_IDLE_MAX_MS: u32 = 3_600_000
+pub const AGENT_IDLE_DEFAULT_MS: u32 = 60_000
+
+/// The agent that works the desktop, as the screen shows it while it is live.
+@derive(ipc.Json)
+pub struct AgentSnapshot {
+    pub state: AgentPhase
+    /// What it said it does; empty when it said nothing.
+    pub status: str = ""
+    /// What it is drawn in: `#rrggbb` or `#rrggbbaa`.
+    pub color: str = ""
+    /// The window it acted on last.
+    pub window: Option<u64> = .None
+}
+
 /// The value and the most it can be, when there is a bar to draw.
 pub fn Toast.bar(t: Toast) -> Option<(u32, u32)> {
     let .Some(max) = t.max else { return .None }

@@ -6,6 +6,7 @@ animation.duration_ms
 animation.easing
 animation.enabled
 appearance
+appearance.agent_color
 appearance.background_color
 appearance.corner_profile
 appearance.corner_radius

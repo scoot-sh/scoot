@@ -187,7 +187,7 @@ fn message(mut w: Wm, window: u32, kind: u32, data: [u32; 5], forged: bool) {
             if data[0] <= 2 && (fullscreen || maximized) { w.news.push(.State { window, act: data[0], fullscreen, maximized }) }
         }
         .ActiveWindow => w.news.push(.Activate(window))
-        .MoveResize => if data[2] <= 8 { w.news.push(.Haul { window, side: data[2], button: data[3] }) }
+        .MoveResize => if data[2] <= 8 { w.news.push(.Haul { window, side: data[2], button: data[3] }) } else if data[2] == 11 { w.news.push(.LetGo(window)) }
         _ => {}
     }
 }

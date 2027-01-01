@@ -134,6 +134,7 @@ priv fn x_news(mut w: World, n: xwm.News) needs { Kin } {
             if w.layout.focused_window() != .Some(id) && may_come(mut w, x) { w.bring_forward(i) }
         }
         .Haul { window, side, button } => if w.window_of_x(window) is .Some(i) { haul_x(mut w, i, side, button) }
+        .LetGo(window) => if w.window_of_x(window) is .Some(i) && w.seat.haul is .Some(h) && h.window == w.windows[i].id { w.end_haul() }
         .Picked(k) => w.x_picked(k)
         .Piece(_) | .Send(_) | .Ended(_) => w.x.jobs.push(n)
         .DragBegins(owner) => w.x_drag_begins(owner)

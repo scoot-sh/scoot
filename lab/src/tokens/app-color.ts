@@ -34,17 +34,26 @@ export function appHash(app: string): number {
 /** app_color.rs ACCENT_CHROMA. */
 export const ACCENT_CHROMA = 0.14
 
-/** app_color.rs KNOWN_HUES: hand-picked hues for the apps seen most. */
+/**
+ * hue.blood KNOWN: hand-picked hues for the apps seen most, by short name,
+ * or by the whole id where its last part says nothing (`com.spotify.Client`).
+ */
 export const KNOWN_HUES: ReadonlyArray<readonly [string, number]> = [
   ["foot", 345], ["kitty", 345], ["alacritty", 345], ["wezterm", 345],
   ["scoot", 285], ["scootnotify", 285], ["claude", 45], ["firefox", 15],
   ["thunderbird", 255], ["slack", 315], ["discord", 225], ["spotify", 135],
   ["upower", 75], ["code", 165],
+  ["telegram", 225], ["org.telegram.desktop", 225], ["com.spotify.client", 135], ["com.obsproject.studio", 75], ["com.bitwarden.desktop", 105],
 ]
 /** app_color.rs HUE_STEPS: an app's hue lands on one of these. */
 export const HUE_STEPS = 12
 /** app_color.rs HUE_OFFSET: the first step, 15, 45, ... 345 degrees. */
 export const HUE_OFFSET = 15
+
+/** A name without its `.desktop` suffix. */
+function appStem(name: string): string {
+  return name.length > 8 && name.toLowerCase().endsWith(".desktop") ? name.slice(0, -".desktop".length) : name
+}
 
 /**
  * app_color.rs app_key: the trimmed identity without a `.desktop` suffix,
@@ -55,20 +64,27 @@ export const HUE_OFFSET = 15
  * "Thunderbird 128.3", Element.io, python3.12 and notes.txt keep their names.
  */
 export function appKey(app: string): string {
-  const name = app.trim()
-  const stem = name.length > 8 && name.toLowerCase().endsWith(".desktop") ? name.slice(0, -".desktop".length) : name
+  const stem = appStem(app.trim())
   const segments = stem.split(".")
   const reverseDns = !/\s/.test(stem) && segments.length >= 3 && segments.every((s) => s !== "")
   const tail = segments[segments.length - 1] ?? ""
   return reverseDns && /^[A-Za-z]/.test(tail) ? tail : stem
 }
 
-/** app_color.rs app_hue: the key in the table, else one of HUE_STEPS steps of the key's hash. */
+/**
+ * hue.blood of: the whole id in the table (as it is, then without a
+ * `.desktop` suffix), then its key, else one of HUE_STEPS steps of the
+ * key's hash.
+ */
 export function appHue(app: string): number {
   const key = appKey(app)
-  const lower = key.toLowerCase()
-  const known = KNOWN_HUES.find(([k]) => k === lower)
-  return known ? known[1] : (appHash(key) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
+  const name = app.trim()
+  for (const id of [name, appStem(name), key]) {
+    const lower = id.toLowerCase()
+    const known = KNOWN_HUES.find(([k]) => k === lower)
+    if (known) return known[1]
+  }
+  return (appHash(key) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
 }
 
 export interface AppColor {

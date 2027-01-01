@@ -867,8 +867,14 @@ targets](../reference/look-targets.md#add-a-pack).
 compositor's `[appearance]` and `[wallpaper]`, the bar's `[colors]`) as
 a user look extending the active look (apply one first). Ring colors
 you set (`focus_ring_active_color`, `focus_ring_inactive_color`) save
-exactly, so the active look's calmer ring and faint window edge don't
-replace them.
+exactly, alpha included, so the active look's calmer ring and faint window
+edge don't replace them. A color with alpha is saved for the ring alone,
+not as the look's `focus` or `border`.
+
+A look that extends the saved one keeps those ring colors even if it sets
+`palette.focus` or `palette.border`. To change them, set
+`"appearance.focus_ring_active_color"` or its `inactive` twin under
+`[apps.scoot]`.
 
 ## Exit codes and JSON
 

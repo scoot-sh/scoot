@@ -59,3 +59,39 @@ export function badgeMask(hole: ReturnType<typeof badgeHole>): string {
   const f = (v: number) => `${Math.round(v * 100) / 100}px`
   return `radial-gradient(ellipse ${f(hole.rx)} ${f(hole.ry)} at ${f(hole.cx)} ${f(hole.cy)}, transparent 99%, #000 100%)`
 }
+
+/** What `pillSpan` needs of the workspaces row, px: numbers of one advance, `gap` spaces between two. */
+export interface PillRow {
+  /** One number's advance, and one space's. */
+  digit: number
+  space: number
+  gap: number
+  count: number
+  /** The module's padding, and its width with all in it. */
+  pad: number
+  width: number
+  /** The pill's height, which a circle or square is at least as wide as. */
+  tall: number
+  wide: boolean
+}
+
+/**
+ * src/scootbar/pill.blood Row.pill: the active pill's left and right edge
+ * from the module's left. Half the padding past its number each side, or
+ * the height for a circle or square, if there is room: a quarter of a
+ * space, at least 1 px, stays clear before the next number.
+ */
+export function pillSpan(r: PillRow, active: number): { lo: number; hi: number } {
+  const step = r.digit + r.gap * r.space
+  const at = { lo: r.pad + active * step, hi: r.pad + active * step + r.digit }
+  const clear = Math.max(Math.floor(r.space / 4), 1)
+  const left = Math.min(active > 0 ? at.lo - r.gap * r.space + clear : 0, at.lo)
+  const right = Math.max(active + 1 < r.count ? Math.min(at.hi + r.gap * r.space - clear, r.width) : r.width, at.hi)
+  const half = Math.floor(r.pad / 2)
+  const lo = Math.max(at.lo - half, left)
+  const hi = Math.min(at.hi + half, right)
+  const want = Math.min(r.tall, right - left)
+  if (!r.wide || want <= hi - lo) return { lo, hi }
+  const from = Math.max(left, Math.min((at.lo + at.hi) / 2 - want / 2, right - want))
+  return { lo: from, hi: from + want }
+}

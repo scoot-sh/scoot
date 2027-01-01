@@ -25,7 +25,7 @@ type FieldType = "string" | "int" | "number" | "strings" | "strmap"
 
 const TABLES: Record<string, Record<string, FieldType>> = {
   palette: Object.fromEntries(
-    ["background", "foreground", "dim", "accent", "urgent", "surface", "hover", "focus", "border", "accent-fg", "selection", "selection-text", "match"].map(
+    ["background", "foreground", "dim", "accent", "urgent", "surface", "hover", "focus", "border", "accent-fg", "selection", "selection-text", "match", "agent"].map(
       (k) => [k, "string" as const],
     ),
   ),
@@ -159,6 +159,11 @@ function retiredUiWeight(text: string): number | undefined {
     if (Number.isInteger(n) && n >= 100 && n <= 900) found = n
   }
   return found
+}
+
+/** The last valid `# lab.agent-color = "#rrggbb"` in `text`, if any. */
+function retiredAgentColor(text: string): string | undefined {
+  return [...text.matchAll(/^#\s*lab\.agent-color\s*=\s*"(#[0-9a-fA-F]{6})"\s*$/gm)].at(-1)?.[1]
 }
 
 /** Parse `# lab.<key> = <json>` comment lines into a lab block. Bad lines warn and are skipped. */
@@ -325,6 +330,9 @@ function importChecked(text: string): ImportResult {
   // value moves there unless the look already sets one.
   const weight = retiredUiWeight(text)
   if (weight !== undefined && look.fonts["ui-weight"] === undefined) look.fonts["ui-weight"] = weight
+  // So is `lab.agent-color` (`palette.agent`).
+  const agent = retiredAgentColor(text)
+  if (agent !== undefined && look.palette.agent === undefined) look.palette.agent = agent
   return { look, errors: validateGrammar(look), warnings: lab.warnings }
 }
 

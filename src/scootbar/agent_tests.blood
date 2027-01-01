@@ -1,0 +1,102 @@
+namespace scootbar.agent
+
+const LIVE: str = "{\"type\":\"agent\",\"state\":\"live\",\"status\":\"runs the tests\",\"color\":\"#a99bff\",\"window\":7}"
+
+fn told(mut a: Agent, line: str) -> bool needs { std.os.Libc } {
+    a.buf.push_str(line)
+    a.buf.push_byte('\n')
+    a.lines()
+}
+
+priv fn shown(a: Agent) -> str {
+    let v = scootbar.view.View {}
+    a.show(mut v)
+    std.text.from_utf8_lossy(v.text)
+}
+
+test "the chip says what a live agent does, and is gone with it" {
+    provide { std.os.Libc } {
+        let a = Agent.off()
+        assert shown(a) == "" && told(mut a, "{\"type\":\"subscribed\"}") && shown(a) == ""
+        assert told(mut a, LIVE) && shown(a) == "Agent · runs the tests"
+        let v = scootbar.view.View {}
+        a.show(mut v)
+        assert v.mark == 0xffa99bff && v.tip.view_of().eq(b"runs the tests")
+        let out: Vec<u8> = []
+        a.value(mut out)
+        assert std.text.from_utf8_lossy(out) == ",\"value\":{\"status\":\"runs the tests\",\"window\":7}"
+        assert told(mut a, LIVE.replace("runs the tests", "").replace(",\"window\":7", "")) && shown(a) == "Agent"
+        for state in ["idle", "off"] {
+            assert told(mut a, LIVE) && told(mut a, LIVE.replace("live", state)) && shown(a) == ""
+            out.clear()
+            a.value(mut out)
+            assert out.len() == 0
+        }
+    }
+}
+
+test "a line that is wrong changes nothing, and a refusal ends it" {
+    provide { std.os.Libc } {
+        let a = Agent.off()
+        assert told(mut a, LIVE)
+        for (from, to) in [("\"live\"", "4"), ("\"runs the tests\"", "null"), ("\"status\"", "\"stats\""), ("}", ""), ("\"agent\"", "\"columns\"")] { assert told(mut a, LIVE.replace(from, to)) && shown(a) == "Agent · runs the tests" }
+        // Of a color it cannot read the bar shows its own accent.
+        for bad in ["#a99bf", "#a99bfg", "a99bff0", ""] {
+            assert told(mut a, LIVE.replace("#a99bff", bad))
+            let v = scootbar.view.View {}
+            a.show(mut v)
+            assert v.mark == 0
+        }
+        assert color(0, scootkit.tile.Color { r: 1, g: 2, b: 3 }) == scootkit.tile.Color { r: 1, g: 2, b: 3 } && color(0xffa99bff, scootkit.tile.Color { r: 1, g: 2, b: 3 }) == scootkit.tile.Color { r: 169, g: 155, b: 255 }
+        assert told(mut a, LIVE.replace("#a99bff", "#3F6fe000"))
+        let v = scootbar.view.View {}
+        a.show(mut v)
+        assert v.mark == 0xff3f6fe0
+        assert !told(mut a, "{\"type\":\"error\",\"message\":\"no\"}")
+    }
+}
+
+test "no bytes from the compositor break the chip" {
+    provide { std.os.Libc } {
+        assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
+            let a = Agent.off()
+            let line = std.bytes.of_str(LIVE)
+            for _ in 0..t.uint_span(1, 5) {
+                let at = t.pick(line.len())
+                if t.pick(3) == 0 { let _ = line.try_remove(at) } else { line[at] = std.bytes.of_str("0-9\",:{}[]en\\u ")[t.pick(15)] }
+            }
+            a.buf.push_bytes(line)
+            a.buf.push_byte('\n')
+            let _ = a.lines()
+            a.buf.len() == 0 && a.status.len() <= MAX_STATUS
+        }) == ""
+    }
+}
+
+test "it says why scoot cannot be reached for an agent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let a = Agent.open("/tmp/no-scoot-here/scoot.sock")
+        assert a.fd < 0 && a.why == "No such file or directory"
+        a.close()
+    }
+}
+
+test "a chip of any size stays within its place, and is seen" {
+    assert prove.flaw(verify.check(seed: 12, trials: 800) { mut t =>
+        let height = t.uint_span(1, 90).to_i64()
+        let chip = Chip.of(t.uint_span(1, 60).to_f32(), height, [120i64, 150, 180, 240, 360][t.pick(5)])
+        let width = t.uint_span(1, 300).to_i64()
+        let tile = scootkit.tile.Tile.new()
+        tile.aim(scootkit.tile.Span { lo: 0, hi: width + 20 }, height)
+        chip.draw(mut tile, 10, 10 + width, scootkit.tile.Color { r: 255, g: 255, b: 255 })
+        let seen = false
+        for x: i64 in 0..width + 20 {
+            for y: i64 in 0..height {
+                if tile.pixel(x, y) == 0 { continue }
+                seen = true
+                if x < 10 || x >= width + 10 || y < chip.top || y >= chip.top + chip.height { return false }
+            }
+        }
+        seen && chip.top >= 0 && chip.top + chip.height <= height
+    }) == ""
+}

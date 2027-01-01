@@ -73,6 +73,10 @@
 #              arms Shut down (`scootbar msg invoke power poweroff`, the
 #              first of its two clicks): LOOK-power-armed.png, and the
 #              module's `query` as LOOK-power.json. Nothing is performed
+#   AGENT      `1` also has an agent say what it does and point at a window
+#              beside the focused one: LOOK-agent.png (its ring, pointer and
+#              chip in the bar), and the bar's `query agent` as
+#              LOOK-agent.json
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -431,5 +435,21 @@ if [ "${POWER:-}" = 1 ]; then
   scoot msg screenshot --out "$OUT/$LOOK-power-armed.png"
   scootbar msg query power >"$OUT/$LOOK-power.json" 2>&1 || true
   ls -l "$OUT/$LOOK-power.png" "$OUT/$LOOK-power-armed.png"
+fi
+if [ "${AGENT:-}" = 1 ]; then
+  # A pointer moved into a window that is not in focus, so that the ring
+  # of the agent and that of the focus are both there.
+  scootnotify msg center close >/dev/null 2>&1 || true
+  sleep 0.5
+  spot=$(scoot msg windows | jq -r '[.windows[] | select(.visible and (.focused | not))][0].rect // empty | "\(.x + .width * 58 / 100 | floor) \(.y + .height * 46 / 100 | floor)"')
+  [ -n "$spot" ] || { echo "default-desktop-shot: no window beside the focused one"; exit 1; }
+  scoot msg agent status "running the tests" >/dev/null
+  # shellcheck disable=SC2086 # two numbers
+  scoot msg pointer move $spot >/dev/null
+  sleep 1
+  scoot msg screenshot --out "$OUT/$LOOK-agent.png" >/dev/null
+  scootbar msg query agent >"$OUT/$LOOK-agent.json" 2>&1 || true
+  scoot msg agent end >/dev/null
+  ls -l "$OUT/$LOOK-agent.png"
 fi
 ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-switcher.png" "$OUT/$LOOK-center.png"

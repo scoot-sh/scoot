@@ -130,13 +130,13 @@ priv fn is_drawn(w: World, i: u64) -> bool {
 }
 
 priv fn stack_frame(mut w: World, p: u64, kind: RootKind) {
-    if kind is .Shade && w.look.shadow is .None || kind is .Glow && w.look.glow <= 0.0f32 { return }
+    if kind is .Shade && w.look.shadow is .None || kind is .Glow && w.look.glow <= 0.0f32 && w.agent.window == 0 { return }
     let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { return }
     let x: view Window = w.windows[i]
     if !is_drawn(w, i) || !(x.phase is .Shown) || x.fullscreen { return }
     let around = framed(x)
     let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
-    if kind is .Glow && !active { return }
+    if kind is .Glow && !(active && w.look.glow > 0.0f32) && !w.agent_on(x.id) { return }
     w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active && kind is .Ring { .ActiveRing } else { kind }, x: 0, y: 0, around, stays: x.floating, frames_itself: x.decoration == 0 || !w.look.bare_windows && x.framer != .Compositor })
 }
 
@@ -298,6 +298,10 @@ pub fn World.settle(mut w: World) {
         if w.moved { w.moved = false; restack(mut w) }
         w.astray = false
         let _ = refocus_pointer(mut w, false)
+    }
+    if w.agent_settles() {
+        restack(mut w)
+        w.changed = true
     }
     w.mind_rest()
     if w.relisted || moved {

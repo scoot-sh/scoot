@@ -1,0 +1,231 @@
+/// The chip that says what an agent does, while one works on this desktop: a
+/// dot and a word or two on a pill in the agent's color.
+namespace scootbar.agent
+
+@derive(Copy, Eq, std.Default)
+pub struct Settings {
+    /// Of the whole chip, in logical pixels.
+    pub width: i64 = 280
+}
+
+/// The chip's measures in device pixels, for text of `em` in a bar of `height`.
+@derive(Copy, Eq)
+pub struct Chip {
+    /// Of its text.
+    pub em: f32
+    pub top: i64
+    pub height: i64
+    /// Left of the dot and right of the text.
+    pub pad: i64
+    pub dot: i64
+    /// Between the two.
+    pub gap: i64
+    pub line: i64
+    /// How far the dot's light reaches.
+    pub halo: i64
+}
+
+priv fn part(em: f32, of: f32) -> i64 { std.num.max((em * of).round().to_i64(), 1) }
+
+pub fn Chip.of(em: f32, height: i64, scale: i64) -> Chip {
+    let small = em * 0.92
+    let tall = std.num.max((height * 66 + 50) / 100, 1)
+    let dot = std.num.min(part(small, 0.5), tall)
+    let pad = part(small, 0.8)
+    Chip { em: small, top: (height - tall) / 2, height: tall, pad, dot, gap: part(small, 0.5), line: std.num.max(scootbar.layout.device(1, scale), 1), halo: std.num.min(scootbar.layout.device(3, scale), std.num.min((tall - dot) / 2, pad)) }
+}
+
+/// What it needs besides its text.
+pub fn Chip.around(c: Chip) -> i64 { 2 * c.pad + c.dot + c.gap }
+
+/// Draws all but the text, in `color`, from `x` to `to`.
+pub fn Chip.draw(c: Chip, mut t: scootkit.tile.Tile, x: i64, to: i64, color: scootkit.tile.Color) {
+    let card = scootkit.depth.card(scootkit.tile.Span { lo: x, hi: to }, scootkit.tile.Span { lo: c.top, hi: c.top + c.height }, c.height)
+    scootkit.depth.lay(mut t, card, scootkit.depth.even(color), 46)
+    scootkit.depth.outline(mut t, card, c.line, color, 115)
+    let (left, top) = (x + c.pad, c.top + (c.height - c.dot) / 2)
+    // One cut narrower than this has no room for a dot.
+    if left + c.dot + c.halo > to { return }
+    t.round(scootkit.tile.Span { lo: left - c.halo, hi: left + c.dot + c.halo }, scootkit.tile.Span { lo: top - c.halo, hi: top + c.dot + c.halo }, c.height, color, 77)
+    t.pill(scootkit.tile.Span { lo: left, hi: left + c.dot }, scootkit.tile.Span { lo: top, hi: top + c.dot }, c.dot, color)
+}
+
+/// The color a view has in its `mark`.
+pub fn color(mark: u32, otherwise: scootkit.tile.Color) -> scootkit.tile.Color {
+    if mark == 0 { otherwise } else { scootkit.tile.Color { r: (mark >> 16 & 255).to_u8(), g: (mark >> 8 & 255).to_u8(), b: (mark & 255).to_u8() } }
+}
+
+/// The connection an agent's doings come by: scoot's `agent` event.
+pub struct Agent {
+    priv path: str
+    pub fd: i32
+    /// Why there is no connection.
+    pub why: str = ""
+    /// The timer to connect again; waited for only without a connection.
+    pub timer: i32
+    priv buf: Vec<u8> = []
+    priv retry: scootbar.minimap.Retry = scootbar.minimap.Retry.new()
+    priv live: bool = false
+    priv status: Vec<u8> = []
+    /// 0xffRRGGBB, or 0 for one it could not read.
+    priv color: u32 = 0
+    /// The window it acts on; 0 for none.
+    priv window: u64 = 0
+}
+
+const MAX_LINE: u64 = 65_536
+/// Bytes of a status that are kept: what scoot lets through at most, 160 characters
+/// and "...".
+const MAX_STATUS: u64 = 643
+
+pub fn Agent.off() -> Agent { Agent { path: "", fd: -1, timer: -1 } }
+
+/// Subscribes to scoot at `path`; `fd` is -1 when that fails.
+pub fn Agent.open(path: str) -> Agent needs { std.os.Libc, scootkit.sys.Sys } {
+    let a = Agent { path: path.clone(), fd: -1, timer: scootkit.sys.alarm() ?? -1 }
+    let _ = a.connect()
+    a
+}
+
+pub fn Agent.close(mut a: Agent) needs { std.os.Libc } {
+    a.forget()
+    if a.timer >= 0 { std.os.close_quiet(std.os.from_raw(a.timer)) }
+    a.timer = -1
+}
+
+priv fn Agent.connect(mut a: Agent) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let ask = b"{\"type\":\"subscribe\",\"events\":[\"agent\"]}\n"
+    a.why = ""
+    a.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(a.path)?) } catch { std.os.Errno { code } => { a.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
+    if a.fd < 0 { return false }
+    if (scootkit.sys.Sys.send(a.fd, ask, scootkit.sys.MSG_NOSIGNAL) ?? 0) == ask.len().to_i64() { return true }
+    a.why = "it did not take the request"
+    a.forget()
+    false
+}
+
+fn say(what: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: agent: ${what}\n")) }
+
+/// Without a connection nobody knows of an agent.
+priv fn Agent.forget(mut a: Agent) needs { std.os.Libc } {
+    if a.fd >= 0 { std.os.close_quiet(std.os.from_raw(a.fd)) }
+    a.fd = -1
+    a.buf.clear()
+    a.live = false
+}
+
+priv fn Agent.lose(mut a: Agent, why: str, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    a.forget()
+    say("${why}; subscribing again")
+    if !a.retry.lost(now) || !a.connect() { a.wait() }
+}
+
+priv fn Agent.wait(mut a: Agent) needs { scootkit.sys.Sys } { scootkit.sys.ring(a.timer, a.retry.later()) catch { std.os.Errno { .. } => {} } }
+
+/// The timer went off.
+pub fn Agent.rang(mut a: Agent) needs { std.os.Libc, scootkit.sys.Sys } {
+    let spent: [u8; 8] = [0; 8]
+    let _ = std.os.Libc.read(a.timer, mut spent) ?? 0
+    if a.fd < 0 && !a.connect() { a.wait() }
+}
+
+/// Reads what scoot said.
+pub fn Agent.ready(mut a: Agent, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let chunk: [u8; 4096] = [0; 4096]
+    // Bounded: what is left wakes the bar again.
+    for _ in 0..16 {
+        let got: i64 = try { std.os.Libc.read(a.fd, mut chunk)? } catch {
+            std.os.Errno { code } => {
+                if code != std.os.EAGAIN && code != std.os.EINTR { a.lose(std.os.Errno.message(std.os.Errno { code }), now) }
+                return
+            }
+        }
+        if got == 0 { return a.lose("scoot closed the agent subscription", now) }
+        a.buf.push_bytes(chunk[0..got.to_u64()])
+        if !a.lines() {
+            // An older scoot: it would refuse again.
+            a.forget()
+            return say("scoot refused the agent subscription; the agent module needs a scoot with the agent event")
+        }
+        if a.buf.len() > MAX_LINE { return a.lose("a line from scoot past 64 KiB; dropped the subscription", now) }
+    }
+}
+
+/// Takes the whole lines in; false if scoot refused the subscription.
+fn Agent.lines(mut a: Agent) -> bool needs { std.os.Libc } {
+    // Not kept in `a`, for the reason given in `minimap_feed`.
+    let doc = std.json.Doc.new()
+    let from: u64 = 0
+    for i in 0..a.buf.len() {
+        if a.buf[i] != '\n' { continue }
+        let taken = try {
+            doc.parse_bytes_into(a.buf.view_range(from, i))?
+            a.take(doc.root())
+        } catch { std.json.Bad { .. } => .Some(false) }
+        if taken == Option<bool>.Some(false) && i > from { say("skipped a line from scoot it could not read") }
+        from = i + 1
+        if taken is .None { return false }
+    }
+    let left = a.buf.len() - from
+    if from > 0 {
+        a.buf.copy_within(0, from, left)
+        a.buf.truncate(left)
+    }
+    true
+}
+
+/// Takes one line in: whether it could be read, or none if it is a refusal.
+/// What is wrong in any part changes nothing.
+priv fn Agent.take(mut a: Agent, root: std.json.DocNode) -> Option<bool> {
+    if !root.is_object() { return .Some(false) }
+    let .Some(kind) = root.get("type") else { return .Some(true) }
+    let .Some(said) = kind.as_str_bytes() else { return .Some(false) }
+    if said.eq(b"error") { return .None }
+    if !said.eq(b"agent") { return .Some(true) }
+    let (.Some(state), .Some(status)) = (root.get("state"), root.get("status")) else { return .Some(false) }
+    let (.Some(phase), .Some(text)) = (state.as_str_bytes(), status.as_str_bytes()) else { return .Some(false) }
+    a.retry.heard()
+    a.live = phase.eq(b"live")
+    a.status.clear()
+    scootkit.text.push_clean(mut a.status, text, MAX_STATUS)
+    a.color = 0
+    if root.get("color") is .Some(c) && c.as_str_bytes() is .Some(hex) { a.color = rgb(hex) }
+    a.window = 0
+    if root.get("window") is .Some(w) { a.window = w.as_u64() ?? 0 }
+    .Some(true)
+}
+
+/// `#rrggbb` as 0xffRRGGBB, also with an alpha behind it, that is the frame's; 0 for
+/// anything else.
+priv fn rgb(hex: [u8]) -> u32 {
+    if hex.len() != 7 && hex.len() != 9 || hex[0] != '#' { return 0 }
+    let n: u32 = 255
+    for i in 1..7 {
+        let c = hex[i]
+        let digit: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return 0 }
+        n = n << 4 | digit.to_u32()
+    }
+    n
+}
+
+/// Nothing while no agent is live.
+pub fn Agent.show(a: Agent, mut v: scootbar.view.View) {
+    v.clear()
+    if !a.live { return }
+    v.text.push_str("Agent")
+    if a.status.len() > 0 {
+        v.text.push_str(" · ")
+        v.text.push_bytes(a.status)
+        v.tip.push_bytes(a.status)
+    }
+    v.mark = a.color
+}
+
+/// The rest of what is known, for a query.
+pub fn Agent.value(a: Agent, mut out: Vec<u8>) {
+    if !a.live { return }
+    out.push_str(",\"value\":{\"status\":")
+    scootkit.text.quote(mut out, a.status)
+    out.push_str(",\"window\":")
+    if a.window == 0 { out.push_str("null}") } else { out.push_str("${a.window}}") }
+}

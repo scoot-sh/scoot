@@ -355,10 +355,11 @@ exceptions [below](#focus-x-windows-ask-scoot-decides)).
 - **Titlebar and border drags** (`_NET_WM_MOVERESIZE`, from a GTK headerbar,
   Chromium or Electron) move or resize a floating X window while the button
   that started them is held on that app's own window, and are ignored on a
-  tiled, fullscreen or maximized one. A window menu's keyboard "Move" is not
-  supported; move the window with the bindings or `scoot msg`. If you remap
-  mouse buttons inside X (`xmodmap`), titlebar drags stop working; remap
-  them in scoot's input config instead.
+  tiled, fullscreen or maximized one. The app can end the drag before the
+  button is released. A window menu's keyboard "Move" is not supported; move
+  the window with the bindings or `scoot msg`. If you remap mouse buttons
+  inside X (`xmodmap`), titlebar drags stop working; remap them in scoot's
+  input config instead.
 - **Closing** sends `WM_DELETE_WINDOW`; a client that does not speak it has
   its window destroyed.
 - **The session lock** blanks X windows and their menus and refuses them

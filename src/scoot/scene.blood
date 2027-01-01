@@ -123,6 +123,7 @@ pub fn World.compose(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.A
         add_tree(w, o, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), wear, mut out)
         if wear.round.radius > 0 { add_fringe(w, o, r, wear.round, mut out, mut art) }
     }
+    add_agent(w, o, mut out, mut art)
     if w.plight.len() > 0 && w.guard.is_abandoned() { add_plight(w, o, mut out, mut art) }
 }
 

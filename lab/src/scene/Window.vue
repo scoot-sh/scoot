@@ -6,7 +6,7 @@
 // a 1 px staircase with none (rounded.rs; windowCorners).
 import { computed } from "vue"
 import type { WindowModel } from "../state"
-import { rgba } from "../tokens/color"
+import { rgba, splitAlpha } from "../tokens/color"
 import { clampRadius, clampRing, staircaseClip, windowCorners, type Rect } from "./layout"
 import { cornerShape, useTheme } from "./theme"
 import Terminal from "./clients/Terminal.vue"
@@ -28,6 +28,9 @@ const ring = computed(() => {
   const th = t.value
   const c = th.comp
   const gap = th.desktop.layout.gap
+  // The window an agent acts on wears the agent's color, focused or not, at
+  // least 2 px wide (src/scoot/agent.blood frame_around).
+  if (props.agent) return { width: clampRing(Math.max(props.focused ? c.ringWidth : c.ringInactiveWidth, 2), gap), color: c.agentColor }
   const width = clampRing(props.focused ? c.ringWidth : c.ringInactiveWidth, gap)
   // shape.ring-tint (native: focus_tint.rs tint_toward_app): the focused
   // ring's hue turns this far toward the window's app hue, at the active
@@ -41,13 +44,11 @@ const frame = computed(() => {
   const th = t.value
   const r = radius.value
   const shadows: string[] = []
-  const gradient = props.focused && th.fx("gradient-ring") && th.lab["ring-gradient"]
+  const gradient = props.focused && !props.agent && th.fx("gradient-ring") && th.lab["ring-gradient"]
   if (ring.value.width > 0 && !gradient) shadows.push(`0 0 0 ${ring.value.width}px ${ring.value.color}`)
   // The focused ring's glow (focus_ring_glow) and the window's shadow
   // (effects.shadow, window_shadow) are drawn by Strip.vue, under every
   // window, as the compositor draws them.
-  // gap:agent-presence: the window an agent acts on wears the agent color.
-  if (agentColor.value) shadows.push(`0 0 0 2px ${agentColor.value}`, `0 0 16px 2px ${rgba(agentColor.value, 0.35)}`)
   return {
     left: `${props.rect.x}px`,
     top: `${props.rect.y}px`,
@@ -60,15 +61,17 @@ const frame = computed(() => {
   }
 })
 
-const agentColor = computed(() => {
-  const th = t.value
-  return props.agent && th.fx("agent-presence") ? (th.lab["agent-color"] ?? null) : null
+// Mocu's rim (src/scoot-cursor/draw.blood rim_of): dark around a light fill, light around a dark one.
+const pointer = computed(() => {
+  const fill = splitAlpha(t.value.comp.agentColor).hex
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(fill.slice(i, i + 2), 16)) as [number, number, number]
+  return { fill, rim: 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 * 255 ? "#f9f9f9" : "#222222" }
 })
 
 // On the configured ring color, before shape.ring-tint, as painted_ring_width.
 const corners = computed(() => {
   const c = t.value.comp
-  return windowCorners(ring.value.width, props.focused ? c.activeColor : c.inactiveColor)
+  return windowCorners(ring.value.width, props.agent ? c.agentColor : props.focused ? c.activeColor : c.inactiveColor)
 })
 
 // gap:continuous-corners on windows applies to the smooth cut only: the
@@ -78,7 +81,7 @@ const smooth = computed(() => (corners.value === "smooth" ? cornerShape(t.value)
 const gradientRing = computed(() => {
   const th = t.value
   const g = th.lab["ring-gradient"]
-  if (!props.focused || !th.fx("gradient-ring") || !g || ring.value.width === 0) return null
+  if (!props.focused || props.agent || !th.fx("gradient-ring") || !g || ring.value.width === 0) return null
   const w = ring.value.width
   return {
     inset: `${-w}px`,
@@ -160,13 +163,18 @@ const client = computed(() => {
       <component :is="client" :kind="model.kind" :focused="focused" :w="rect.w" :h="rect.h" :title="model.title" />
       <div v-if="dim" class="dim" :style="{ background: `rgb(0 0 0 / ${dim})` }" />
     </div>
-    <template v-if="agentColor">
-      <div class="agent-tag" :style="{ background: agentColor, color: '#fff' }">Agent</div>
-      <div class="agent-cursor" :style="{ left: `${Math.round(rect.w * 0.58)}px`, top: `${Math.round(rect.h * 0.46)}px` }">
-        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5v17.2l4.7-4.4 3 6.7 3-1.3-3-6.6 6.5-.3L4 2.5Z" :fill="agentColor" stroke="#fff" stroke-width="1.4" stroke-linejoin="round" /></svg>
-        <span class="agent-label" :style="{ background: agentColor }">typing</span>
-      </div>
-    </template>
+    <!-- The pointer an agent moves: scoot's own arrow (src/scoot-cursor/art.blood) in the agent's color, its tip on the spot. -->
+    <svg
+      v-if="agent"
+      class="agent-pointer"
+      :width="t.comp.cursorSize"
+      :height="t.comp.cursorSize"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      :style="{ left: `${Math.round(rect.w * 0.58)}px`, top: `${Math.round(rect.h * 0.46)}px`, translate: `${-t.comp.cursorSize / 24}px ${-t.comp.cursorSize / 24}px` }"
+    >
+      <path d="m1 1v13.75l3.94-1.63 1.72 4.16 1.84-0.78-1.71-4.15 3.94-1.63z" :fill="pointer.fill" :stroke="pointer.rim" stroke-width="2" stroke-linejoin="round" paint-order="stroke" />
+    </svg>
   </div>
 </template>
 
@@ -190,32 +198,10 @@ const client = computed(() => {
   position: absolute;
   pointer-events: none;
 }
-.agent-tag {
-  position: absolute;
-  top: -11px;
-  left: 14px;
-  height: 20px;
-  line-height: 20px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font: 600 11px/20px var(--font-ui);
-  letter-spacing: 0.02em;
-  z-index: 2;
-}
-.agent-cursor {
+.agent-pointer {
   position: absolute;
   z-index: 3;
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.35));
-}
-.agent-label {
-  margin-top: 16px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  color: #fff;
-  font: 600 11px/16px var(--font-ui);
+  overflow: visible;
 }
 .dim {
   position: absolute;

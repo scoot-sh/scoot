@@ -785,11 +785,12 @@ The marker takes the card's accent: the app's own color, the look's
 `card.app-accent` (on by default) gives every app a color from its
 `desktop-entry` hint, else its app name. A reverse-DNS id keys on its
 last part (`org.gnome.Nautilus` is `nautilus`), and case does not
-matter. The same app gets the same color on every run and machine, in
+matter. A few Flatpak ids that end in a generic word are known whole:
+`com.spotify.Client` is `spotify`. The same app gets the same color on every run and machine, in
 the launcher, on its window rows and on its cards. Common apps have
 hand-picked hues so neighbors in a stack read apart (`foot` pink,
 `scoot` violet, `claude` orange, `firefox` red, `thunderbird` blue,
-`spotify` green); any other app gets one of the same twelve hues, picked
+`spotify` green, `telegram` cyan); any other app gets one of the same twelve hues, picked
 from its name. An app with no name uses the look's `accent`.
 
 | `card.shape` | What it draws |

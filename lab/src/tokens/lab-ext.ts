@@ -56,8 +56,6 @@ export interface LabExt {
   parallax?: number
   /** Strip glyph in notification headers pointing at the sender's column. */
   "notify-origin"?: boolean
-  /** The agent's cursor, ring and bar chip color. */
-  "agent-color"?: string
   /** Launcher layout: scootlaunch's today, or Spotlight-style. */
   "launcher-style"?: "native" | "spotlight"
   /** The wallpaper as a scene spec (src/wallpaper/): rendered live, re-themed by the palette. */
@@ -116,7 +114,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
-  { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
   { key: "wallpaper-scene", gap: "procedural-wallpaper", kind: "scene", help: "scene spec JSON (lab.describeCatalog())" },
   { key: "window-glass", gap: "window-glass", kind: "enum", options: ["none", "baked"], help: "baked: translucent windows over the pre-blurred wallpaper" },
@@ -137,7 +134,7 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  * ring (rounded.rs); `window-shadow` is the look's own `effects.shadow`,
  * which scoot's windows now cast (`window_shadow`, decorations/shadow.rs).
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow", "aa-corners", "window-shadow"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow", "aa-corners", "window-shadow", "agent-color"])
 
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old

@@ -57,4 +57,10 @@ pub enum Request {
     /// `combo` is `.None` to unbind.
     ShortcutBind { app_id: str, shortcut_id: str, @ipc.Json(must, null) combo: Option<KeyCombo> }
     Toast { source: str, message: Option<str> = .None, value: Option<u32> = .None, max: Option<u32> = .None, muted: bool = false }
+    /// Who works the desktop just now.
+    Agent
+    /// An agent works it and says what it does: from here on the input that comes
+    /// this way is marked as its. `idle_ms` is how long it may do nothing.
+    AgentStatus { text: str = "", idle_ms: Option<u32> = .None }
+    AgentEnd
 }

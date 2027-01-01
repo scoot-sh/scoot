@@ -432,3 +432,41 @@ for s in settings {
 ====
 >>>>
 
+
+<<<< scootctl/looks/save.blood  # a see-through ring is left out
+        if role != "background" && scoot_look.is_tint(c) { k.ring
+====
+        if role != "background" && scoot_look.is_color(c) { k.ring
+>>>>
+
+<<<< scootkit/hue.blood  # Telegram's own id ends in .desktop
+    if known(app[from..to]) is .Some(hue) { return hue }
+    if to
+====
+    if to
+>>>>
+
+<<<< scootkit/hue.blood  # the whole id of a desktop file
+        if known(app[from..to]) is .Some(hue) { return hue }
+    }
+====
+    }
+>>>>
+
+<<<< scootbar/pill.blood  # a pill ends at the next number
+.to_i64(), 1)
+====
+.to_i64(), 0) * 0
+>>>>
+
+<<<< scootbar/pill.blood  # a wide padding takes a pill into the next number
+std.num.min(at.hi + r.pad / 2, right)
+====
+std.num.min(at.hi + r.pad / 2, width)
+>>>>
+
+<<<< scootbar/pill.blood  # a number takes the clicks on the next one
+end = std.num.min(end, (at.hi + after.lo) / 2)
+====
+end = std.num.max(end, (at.hi + after.lo) / 2)
+>>>>

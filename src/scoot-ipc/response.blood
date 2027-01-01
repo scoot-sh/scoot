@@ -137,5 +137,6 @@ pub enum Response {
     ShortcutDeactivated(ShortcutEvent)
     ShortcutsChanged
     Toast(Toast)
+    Agent(AgentSnapshot)
     Error { message: str }
 }

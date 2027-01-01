@@ -19,6 +19,8 @@ pub enum Part {
     Flash
     Columns
     ColumnsAgain
+    Agent
+    AgentAgain
     NetworkMenu
     NetworkJoined
     Network(scootbar.network.Source)
@@ -81,6 +83,7 @@ pub struct Modules {
     pub power: scootbar.power.Power = scootbar.power.Power.off()
     pub buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
     pub minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
+    pub agent: scootbar.agent.Agent = scootbar.agent.Agent.off()
     pub looks: scootbar.looks.Looks
     /// What the config's own modules say, and the commands behind them, in
     /// its order; and those a reload may leave running.
@@ -142,6 +145,15 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config, mut reach: scootk
             m.minimap.close()
         }
     }
+    if c.placed(.Agent) {
+        let path = scootkit.control.scoot_path() ?? ""
+        m.agent = scootbar.agent.Agent.open(path)
+        if m.agent.fd < 0 {
+            m.leave_out(.Agent, "cannot subscribe to scoot's agent event at ${path}: ${m.agent.why}")
+            m.agent.close()
+        }
+    }
+    m.look_at_agent()
     let path = scootbar.volume.socket_path()
     if c.placed(.Volume) { m.volume = scootbar.volume.Volume.open(false, c.volume.clone(), path, mut reach) }
     if c.placed(.Microphone) { m.microphone = scootbar.volume.Volume.open(true, c.microphone.clone(), path, mut reach) }
@@ -232,6 +244,8 @@ pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus
     m.buses.close(mut m.leaving)
     m.minimap.close()
     m.minimap = scootbar.minimap.Minimap.off()
+    m.agent.close()
+    m.agent = scootbar.agent.Agent.off()
 }
 
 /// Names all the modules wait for, in the order it is heard when several are
@@ -251,6 +265,8 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     for i in 0..m.launcher.len() { waits.on(m.launcher.fd(i), read, .Module(.Launched)) }
     waits.on(m.minimap.fd, read, .Module(.Columns))
     if m.minimap.fd < 0 { waits.on(m.minimap.timer, read, .Module(.ColumnsAgain)) }
+    waits.on(m.agent.fd, read, .Module(.Agent))
+    if m.agent.fd < 0 { waits.on(m.agent.timer, read, .Module(.AgentAgain)) }
     waits.on(m.network.menu.ended, read, .Module(.NetworkMenu))
     waits.on(m.network.joining.ended, read, .Module(.NetworkJoined))
     waits.on(m.network.main, read, .Module(.Network(.Main)))
@@ -307,6 +323,11 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             m.minimap.rang()
             m.news.add(.Minimap)
         }
+        .Agent => {
+            m.agent.ready(std.sys.Clock.now())
+            m.look_at_agent()
+        }
+        .AgentAgain => m.agent.rang()
         .NetworkMenu => m.network.menu_over()
         .NetworkJoined => m.network.joined()
         .Network(from) => if m.network.ready(from) { m.look_at_network(c) }
@@ -412,6 +433,11 @@ priv fn Modules.look_at_bus(mut m: Modules, w: scootbar.buses.Who, c: scootbar.c
     m.showing(w.module())
 }
 
+priv fn Modules.look_at_agent(mut m: Modules) {
+    m.agent.show(mut m.view)
+    m.showing(.Agent)
+}
+
 priv fn Modules.look_at_network(mut m: Modules, c: scootbar.config.Config) {
     m.network.show(c.network, mut m.view)
     m.showing(.Network)
@@ -475,6 +501,7 @@ pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.co
         .Tray => m.buses.value(.Tray, mut out)
         .Power => m.power.menu.value(c.power, m.power.scoot, mut out)
         .Looks => m.looks.value(mut out)
+        .Agent => m.agent.value(mut out)
         .Custom(i) => if c.customs[i].kind == .Bell { m.bells[i].value(mut out) }
         // The screens know these.
         .Workspaces | .Title | .Minimap | .Clock => {}

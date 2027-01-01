@@ -14,7 +14,7 @@ const POINTS: Rule = .Real { low: 4.0, high: 192.0 }
 const FRACTION: str = "must be 0.0 to 1.0"
 const EDGE: str = "must be 0 to 64"
 
-pub const TOKENS: [Token; 52] = [
+pub const TOKENS: [Token; 53] = [
     Token { section: "palette", key: "background", rule: .Color },
     Token { section: "palette", key: "foreground", rule: .Color },
     Token { section: "palette", key: "dim", rule: .Color },
@@ -28,6 +28,7 @@ pub const TOKENS: [Token; 52] = [
     Token { section: "palette", key: "selection", rule: .Color },
     Token { section: "palette", key: "selection-text", rule: .Color },
     Token { section: "palette", key: "match", rule: .Color },
+    Token { section: "palette", key: "agent", rule: .Color },
     Token { section: "fonts", key: "ui", rule: .Family },
     Token { section: "fonts", key: "sans", rule: .Family },
     Token { section: "fonts", key: "mono", rule: .Family },

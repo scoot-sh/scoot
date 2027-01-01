@@ -18,7 +18,12 @@ pub enum PointerButton { Left, Right, Middle, Back, Forward }
 
 /// What a client can subscribe to.
 @derive(Copy, Eq, ipc.Word, ipc.Json)
-pub enum EventKind { Output, Keyboard, Workspace, Lock, Look, GlobalShortcut, Columns, Switcher, Accessibility, Toast }
+pub enum EventKind { Output, Keyboard, Workspace, Lock, Look, GlobalShortcut, Columns, Switcher, Accessibility, Toast, Agent }
+
+/// Whether an agent works the desktop: nobody said so, one did and is at it, or
+/// it has done nothing for a while.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum AgentPhase { Off, Live, Idle }
 
 @derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum ToastPosition { TopRight, TopLeft, BottomRight, BottomLeft }

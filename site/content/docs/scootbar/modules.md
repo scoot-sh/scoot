@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power — plus pointer, popups, tooltips, button, push and exec."
+description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power, agent — plus pointer, popups, tooltips, button, push and exec."
 url: /scootbar/modules/
 sidebar_label: "Modules"
 order: 3
@@ -26,6 +26,7 @@ Each module has its own section here. Place a module by id in `--left`/`--center
 | `bluetooth` | The adapter's power and the connected devices over BlueZ ([below](./modules.md#bluetooth)) |
 | `power` | Lock, log out, suspend, restart and shut down from a popup menu with a confirm step ([below](./modules.md#power)) |
 | `looks` | The active look, and the catalog as a picker ([below](./modules.md#looks)) |
+| `agent` | What an agent working on this desktop says it does (scoot only, [below](./modules.md#agent)) |
 
 Every module takes the five [interaction keys](./modules.md#pointer-input).
 The config can also define modules of its own by name: a [`button`, a `push`
@@ -110,10 +111,10 @@ logical pixels):
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `pill-shape` | `"square"` (default), `"rect"`, `"pill"`, `"circle"`, `"underline"` | `square`: at least as wide as tall, centered on the number, corners per `pill-radius`. `rect`: the item's extent, corners per `pill-radius`. `pill`: the same extent with fully round ends. `circle`: at least as wide as tall, centered on the number. `underline`: no fill; the active number in the text color over a 2 px bar in `active-color` (else `accent`) along the bottom of the pill's rows. |
+| `pill-shape` | `"square"` (default), `"rect"`, `"pill"`, `"circle"`, `"underline"` | `square`: at least as wide as tall where the numbers beside it leave room, centered on the number, corners per `pill-radius`. `rect`: the item's extent, corners per `pill-radius`. `pill`: the same extent with fully round ends. `circle`: as wide as a `square`, with round ends. `underline`: no fill; the active number in the text color over a 2 px bar in `active-color` (else `accent`) along the bottom of the pill's rows. |
 | `pill-radius` | 0 to 1024 (default 3) | a `rect`'s or `square`'s corner radius, cut back to half its shorter side. Refused with `pill`, `circle` and `underline`. |
 | `pill-inset` | 0 to 1024 (default 6) | the gap from the bar's top and bottom edges. Cut back so the pill is never shorter than the text's line. With `underline`, it lifts the underline off the bar's bottom edge. |
-| `item-gap` | 1 to 8 (default 3) | spaces between two numbers (one space is about a third of the font size). The active pill reaches half of `[bar] padding` past its number, so make the gap wider than that to keep the pill clear of the next number: looks with padding 14 set 4. The module's text is cut at 256 bytes, so a bigger gap fits fewer workspaces: 53 at 3, about 26 at 8. |
+| `item-gap` | 1 to 8 (default 3) | spaces between two numbers (one space is about a third of the font size). The active pill reaches half of `[bar] padding` past its number, but always stops just short of the next one, so a small gap makes it narrower: looks with padding 14 set 4. The module's text is cut at 256 bytes, so a bigger gap fits fewer workspaces: 53 at 3, about 26 at 8. |
 | `display` | `"numbers"` (default), `"dots"` | `dots`: a dot per workspace, the active one filled like the pill, the rest dim. Clicks land by the dots' places. `query` still reports the numbers. |
 | `disc` | on by default | with a `circle` or `square` pill: grow the module's span to the shape's side, so a single digit is a disc or tile at any `padding`. `disc = false` keeps the span to the numbers plus `padding`, so a crowded bar can squeeze a circle into an oval. Refused with any other shape and with dots. |
 | `active-color` | a color, unset by default | the active pill's fill instead of `accent`. The `hover` color still wins under the pointer. |
@@ -282,6 +283,32 @@ show-empty = false
 > **Symptom:** the log says `minimap: scoot refused the columns
 > subscription`. The running scoot is older than the bar: update scoot
 > (the two are released together).
+
+## Agent
+
+A chip that says what an agent does, while one works on this desktop:
+`Agent · running the tests`, in the agent's color. It is there from
+`scoot msg agent status` until `agent end`, or until the agent goes idle, and
+takes no space otherwise ([Show what an agent
+does](../agents/index.md#show-what-an-agent-does)).
+
+```toml title="bar.toml"
+right = ["agent", "network", "volume", "clock"]
+
+[agent]
+max-width = 280   # the chip's, 32 to 1024 logical pixels
+```
+
+- **The text** is cut with an ellipsis past `max-width`; the tooltip has all
+  of it. Without a status the chip says `Agent`.
+- **The color** is scoot's [`agent_color`](../scoot/appearance.md), which a look sets.
+- **No actions of its own.** Bind a click like any module's
+  ([Pointer input](./modules.md#pointer-input)). It takes no icon.
+- **It needs scoot**: it subscribes to scoot's `agent`
+  [event](../msg/events.md). Elsewhere it is left out with a note in the log;
+  with an older scoot it stays empty.
+- `agent` is a built-in name now: a `button`, `push`, `exec` or `bell` module
+  of your own called `agent` needs another.
 
 ## Volume
 

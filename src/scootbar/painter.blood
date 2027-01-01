@@ -52,6 +52,13 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
             mods.load(m)
             std.num.min(p.view_width(mods.view, em), o.device(c.media.max_width))
         }
+        .Agent => {
+            mods.load(m)
+            if mods.view.text.len() == 0 { 0 } else {
+                let chip = scootbar.agent.Chip.of(em, o.device_height, o.device_scale)
+                std.num.min(chip.around() + p.text.measure(mods.view.text, chip.em, false), o.device(c.agent.width))
+            }
+        }
         .Custom(i) => {
             mods.load(m)
             let bare = p.view_width(mods.view, em)
@@ -144,7 +151,8 @@ pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.t
         at.place = o.items[i].span
         // One without room is not there: a bell would hang its badge on the next.
         if at.place.hi <= at.place.lo || at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
-        if c.look.dress == .Chips { p.chip(o, o.places[i].module, at.place, c.look) }
+        // An agent's is a chip already.
+        if c.look.dress == .Chips && o.places[i].module != .Agent { p.chip(o, o.places[i].module, at.place, c.look) }
         p.paint_module(o, o.places[i].module, at, mut mods, c)
     }
     p.send(o, o.room.top, to)
@@ -179,6 +187,11 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             mods.view.line(mut p.line)
             if cut { p.text.cut(mods.view.text, at.em, room, mut p.line) }
             p.paint_line(mods.view, at, ink(o, m, mods.view.class, c.look))
+        }
+        .Agent => {
+            mods.load(m)
+            if mods.view.text.len() == 0 { return }
+            p.paint_agent(mods.view, at, ink(o, m, .Normal, c.look), scootbar.agent.color(mods.view.mark, c.look.accent), o.device_scale)
         }
         .Custom(i) => {
             mods.load(m)
@@ -220,6 +233,19 @@ priv fn Painter.paint_title(mut p: Painter, v: scootbar.view.View, at: Where, co
         p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.take(v.hue))
     }
     if room > 0 || whole > available { p.text.draw(mut p.tile, p.line, at.em, x + room, at.baseline, false, color, at.place) } else { p.paint_line(v, at, color) }
+}
+
+/// `v` on a chip of `color`, cut to the room there is.
+priv fn Painter.paint_agent(mut p: Painter, v: scootbar.view.View, at: Where, letters: scootkit.tile.Color, color: scootkit.tile.Color, scale: i64) needs { std.os.Libc } {
+    let chip = scootbar.agent.Chip.of(at.em, p.tile.height, scale)
+    let (from, to) = (at.place.lo + at.pad, at.place.hi - at.pad)
+    chip.draw(mut p.tile, from, to, color)
+    let x = from + chip.pad + chip.dot + chip.gap
+    let room = to - chip.pad - x
+    if room <= 0 { return }
+    v.line(mut p.line)
+    if p.text.measure(v.text, chip.em, false) > room { p.text.cut(v.text, chip.em, room, mut p.line) }
+    p.text.draw(mut p.tile, p.line, chip.em, x, chip.top + p.text.baseline(chip.height, chip.em), false, letters, at.place)
 }
 
 /// The badge of `bell` for text of size `em`; its number is left in `line`.

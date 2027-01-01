@@ -37,6 +37,8 @@ export interface ResolvedLook {
     /** `fonts.ui-weight`, 400 unset: the bar's and launcher's text weight. */
     uiWeight: number
   }
+  /** palette.agent: what an agent at work is marked in. */
+  agent: string
   opacity: { bar: number; popups: number; terminal: number }
   radius: number
   ringWidth: number
@@ -191,6 +193,7 @@ export function resolveLook(look: Look): ResolvedLook {
       terminalPx: ptToPx(term),
       uiWeight: look.fonts["ui-weight"] ?? 400,
     },
+    agent: look.palette.agent ?? AGENT_COLOR,
     opacity: {
       bar: look.opacity.bar ?? 1,
       popups: look.opacity.popups ?? 1,
@@ -248,6 +251,9 @@ export function lookBarOpacity(look: Look, r: ResolvedLook): number {
   return num(app(look, "scootbar")["bar.opacity"], r.opacity.bar)
 }
 
+/** scoot's own `appearance.agent_color`, for a look that names none. */
+export const AGENT_COLOR = "#a99bff"
+
 /** What the compositor draws (render_scoot + apps.scoot). */
 export interface CompositorLook {
   ringWidth: number
@@ -258,6 +264,8 @@ export interface CompositorLook {
   ringGlow: number
   activeColor: string
   inactiveColor: string
+  /** appearance.agent_color. */
+  agentColor: string
   background: string
   cornerRadius: number
   cursorSize: number
@@ -286,6 +294,7 @@ export function compositorLook(look: Look, r: ResolvedLook): CompositorLook {
     ringGlow: num(a["appearance.focus_ring_glow"], r.ringGlow),
     activeColor: str(a["appearance.focus_ring_active_color"], ringActiveColor(r)),
     inactiveColor: str(a["appearance.focus_ring_inactive_color"], ringInactiveColor(r)),
+    agentColor: str(a["appearance.agent_color"], r.agent),
     background: str(a["appearance.background_color"], r.palette.background),
     cornerRadius: num(a["appearance.corner_radius"], r.radius),
     cursorSize: num(a["appearance.cursor_size"], r.cursor.size),

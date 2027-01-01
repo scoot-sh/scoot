@@ -34,6 +34,7 @@ accent-fg = "#15131a"
 selection = "#2b2832"
 selection-text = "#f1efea"
 match = "#f2b35c"
+agent = "#a99bff"
 
 [terminal]
 colors = ["#25222b", "#f0846c", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#605b68", "#f6a088", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]
@@ -144,6 +145,5 @@ radius = 20
 # lab.notify-origin = true
 # lab.color-emoji = true
 # lab.launcher-style = "spotlight"
-# lab.agent-color = "#a99bff"
 # lab.window-glass = "baked"
 # lab.window-glass-alpha = 0.8

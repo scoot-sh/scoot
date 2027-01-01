@@ -202,7 +202,7 @@ export const state = reactive({
     lock: false,
     /** scootgreet's login screen (lab-only): it replaces the whole desktop, as the greeter runs before any session. */
     greeter: false,
-    /** An AI agent driving the desktop (gap:agent-presence). */
+    /** An AI agent driving the desktop (scootctl agent status). */
     agent: false,
     /** The auth kit's showcase (src/scene/auth/): the lock and greeter components. */
     authkit: false,
