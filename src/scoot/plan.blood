@@ -22,8 +22,9 @@ pub struct Plan {
     priv fresh: bool = false
     /// A GPU draws it, from copies of what clients have in memory.
     pub copies: bool = false
-    /// What each client's pieces cost in this frame: all of them, and those that stay.
-    priv costs: Vec<(i64, i64)> = []
+    /// One for each client.
+    priv shares: Vec<Share> = []
+    priv queue: Vec<(i64, u32)> = []
 }
 
 pub fn Plan.new() -> Plan { Plan {} }

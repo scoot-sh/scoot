@@ -114,6 +114,35 @@ def strips_turned_narrow(w): strips(w, 4000, 799, (128, 1984), (64, 128))
 def turned_behind_bars(w): strips(w, 1, 0, (800, 39680), (1280, 800), 60)
 
 
+# Several programs that pile up at once. Each had the time of one, and others waited for 0.5 s and more.
+
+def crowd(w, clients, n, turn, own):
+    o = w.client('o'); cs = []
+    for k in range(clients):
+        c = w.client(f'h{k}'); c.compositor, c.shm = c.bind('wl_compositor'), c.bind('wl_shm'); s = c.compositor.create_surface()
+        l = c.bind('zwlr_layer_shell_v1').get_layer_surface(s, None, 3, 'x'); l.set_size(1280, 800); l.set_exclusive_zone(-1); s.commit(); c.sync(); w.still(); c.sync()
+        v = c.value(l.label, 'configure'); l.ack_configure(v[0] if isinstance(v, (list, tuple)) else v)
+        vp = c.bind('wp_viewporter'); s.attach(c.buffer(1280, 800, 0x01000000), 0, 0); b = c.buffer(*own, 0x01010101)
+        def make(x, i): x.set_buffer_transform(turn); vp.get_viewport(x).set_destination(1280, 800); x.attach(b, 0, 0)
+        x = pile(c, s, n, make)[-1]; s.commit(); pour(c, batch(c, c.display.sync)); cs.append(c)
+    waits(w, o, 1)
+    p = storm(c, batch(c, lambda: (x.damage(0, 0, 1280, 800), x.commit())), 4); waits(w, o, 3, 150); reap(p)
+    for c in cs:
+        c.sync()
+        if c.gone: w.faults.append(f'one was cut off: {refused(c)}')
+def crowd_plain(w): crowd(w, 8, 200, 0, (1280, 800))
+def crowd_shrunk_and_turned(w): crowd(w, 8, 60, 1, (3000, 3000))
+
+def pointer_of_parts(w):
+    """A pointer's picture is drawn beside the frame. A screenshot took 1.8 s, and 0.4 later."""
+    c = w.client('h'); s = fullscreen(w, c); p = c.bind('wl_seat').get_pointer(); c.sync(); w.ask(type='pointer_move', x=640, y=400); c.sync()
+    b, vp, k = c.buffer(8000, 8000, 0x01010101), c.bind('wp_viewporter'), c.compositor.create_surface()
+    def make(x, i): x.set_buffer_transform(1); vp.get_viewport(x).set_destination(900, 800); x.attach(b, 0, 0)
+    vp.get_viewport(k).set_destination(900, 800); k.attach(b, 0, 0); p.set_cursor(c.last[('wl_pointer', 'enter')][0], k, 0, 0); pile(c, k, 60, make); k.commit(); c.sync()
+    t = time.time(); w.ask(type='screenshot', cursor=True); ms = (time.time() - t) * 1000; w.notes.append(f'a screenshot takes {ms:.0f} ms')
+    if ms > 250: w.faults.append('the screenshot takes too long')
+
+
 # Many of a thing.
 
 def subsurfaces_4000(w):

@@ -104,7 +104,9 @@ lowest surfaces there, hidden ones first, until the client shows less. One
 large surface may go past the limit, so a frame can take up to twice that. The
 limit is some 160 see-through layers as large as the output, or about 10 that have
 to be scaled, and fewer when their buffers are many times larger than what is
-shown. All X apps together have four times that. Without a GPU, windows side by
+shown. All X apps together have four times that. All other clients on an output
+together have twice what one has: those that need least are drawn whole, and
+those that pile up most share the rest. Without a GPU, windows side by
 side never reach it. With one, what counts most is the size of the
 client's `wl_shm` buffers in sight, which scoot copies to it: about 512 MB, or
 more on a large output.

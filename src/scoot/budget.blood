@@ -9,6 +9,11 @@ namespace scoot.plan
 const MOST: i64 = 160
 /// A smaller screen has the budget of one of 1280x800: small pictures cost little.
 const LEAST: i64 = 1280 * 800
+/// All clients of a screen together have so many times that, but for X: who starts a program a second
+/// time does not get the time twice.
+const MOST_OF_ALL: i64 = 2
+/// A pointer's picture is drawn beside the frame, and one is small: this is some 5 ms.
+const MOST_OF_POINTER: i64 = 1 << 24
 /// All programs of X are one client.
 const MOST_OF_X: i64 = 4
 /// A GPU may have so many pixels copied to it that a photo or two far larger than the screen are shown.
@@ -35,15 +40,36 @@ pub fn scoot.world.Piece.cost(x: scoot.world.Piece, copies: bool) -> i64 {
     PIECE + worn + area * (16 + if sideways { 4 * std.num.min(read, scoot.paint.FEW_ASIDE) } else { 2 * std.num.min(read, scoot.paint.FEW) }) + MIXED_ROW * rows
 }
 
-/// Leaves out what goes past a client's budget on a screen of so many pixels.
+/// What a client's pieces cost in a frame.
+@derive(Copy)
+struct Share {
+    client: u32
+    /// All of them, those that are not hidden, and those that stay.
+    all: i64 = 0
+    seen: i64 = 0
+    kept: i64 = 0
+    /// What it may cost at most.
+    most: i64 = 0
+    /// No more of it is drawn.
+    shut: bool = false
+}
+
+/// Leaves out what goes past a client's budget on a screen of so many pixels, or past that of all.
 /// It looks at what there is, not at what changed: else a surface would come and go.
 fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
-    p.costs.clear()
-    for _ in 0..w.clients.len() { p.costs.push((0, 0)) }
-    for x in p.pieces { if x.is_drawn_for_client() { p.costs[x.spot.client].0 += x.cost(p.copies) } }
-    let fine = true
-    for c in 0..p.costs.len() { if p.costs[c].0 > p.budget(w, c, pixels) { fine = false } }
-    if fine { return }
+    p.shares.clear()
+    for c in 0..w.clients.len() { p.shares.push(Share { client: c.to_u32() }) }
+    for x in p.pieces { if x.is_drawn_for_client() { p.shares[x.spot.client].all += x.cost(p.copies) } }
+    let most = p.budget(pixels)
+    let (fine, sum) = (true, 0i64)
+    for s in p.shares {
+        if w.is_x(s.client) { if s.all > most * MOST_OF_X { fine = false }; continue }
+        if s.all > most { fine = false }
+        sum += s.all
+    }
+    if fine && sum <= most * MOST_OF_ALL { return }
+    p.count_seen()
+    let spare = p.deal_out(w, most)
     // What hides most of all that lies below.
     let lid = scoot.world.Rect {}
     let i = p.pieces.len()
@@ -51,12 +77,22 @@ fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
         i -= 1
         let x = p.pieces[i]
         if x.is_drawn_for_client() {
-            let c = x.spot.client.to_u64()
-            let most = p.budget(w, c, pixels)
-            // One that alone takes more is drawn. Nobody misses what is hidden.
-            if p.costs[c].0 > most {
-                if p.costs[c].1 > most || lid.covers(x.seen) { p.pieces[i].seen = scoot.world.Rect {}; continue }
-                p.costs[c].1 += x.cost(p.copies)
+            let s = p.shares[x.spot.client]
+            if s.all > s.most {
+                // Nobody misses what is hidden.
+                if s.shut || lid.covers(x.seen) { p.pieces[i].seen = scoot.world.Rect {}; continue }
+                let with = s.kept + x.cost(p.copies)
+                if with > s.most {
+                    // The last of its client. It is drawn if there is time to spare at all, as one
+                    // alone may take more; what is left of the share is there for the others.
+                    p.shares[x.spot.client].shut = true
+                    if !w.is_x(s.client) {
+                        spare += s.most - s.kept
+                        if spare <= 0 { p.pieces[i].seen = scoot.world.Rect {}; continue }
+                        spare -= with - s.kept
+                    }
+                }
+                p.shares[x.spot.client].kept = with
             }
         }
         if x.solid.area() > lid.area() { lid = x.solid }
@@ -64,9 +100,55 @@ fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
     p.pieces.retain { x => !x.seen.is_empty() }
 }
 
-priv fn Plan.budget(p: Plan, w: scoot.world.World, c: u64, pixels: i64) -> i64 {
-    let most = std.num.max(std.num.max(pixels, LEAST) * MOST, if p.copies { MOST_COPIED } else { 0 })
-    if w.is_x(c.to_u32()) { most * MOST_OF_X } else { most }
+/// Hidden windows take nobody's time, so they do not count for who gets how much.
+priv fn Plan.count_seen(mut p: Plan) {
+    let lid = scoot.world.Rect {}
+    let i = p.pieces.len()
+    while i > 0 {
+        i -= 1
+        let x = p.pieces[i]
+        if x.is_drawn_for_client() && !lid.covers(x.seen) { p.shares[x.spot.client].seen += x.cost(p.copies) }
+        if x.solid.area() > lid.area() { lid = x.solid }
+    }
+}
+
+/// Says what each client may cost, and returns what is left. Who needs least is served first, and
+/// whole; who needs more than half of its budget shares with its like. So many that pile up take
+/// from each other, and not from a program that is as others are.
+/// Bounded: `i` is below the length.
+priv fn Plan.deal_out(mut p: Plan, w: scoot.world.World, most: i64) -> i64 {
+    p.queue.clear()
+    for c in 0..p.shares.len() {
+        let s = p.shares[c]
+        if w.is_x(s.client) { p.shares[c].most = most * MOST_OF_X } else if s.all > 0 { p.queue.push((std.num.min(s.seen, most), s.client)) }
+    }
+    p.queue.sort()
+    let left = most * MOST_OF_ALL
+    for i in 0..p.queue.len() {
+        let (needs, c) = p.queue[i]
+        let even = left / (p.queue.len() - i).to_i64()
+        let gets = if needs <= left && needs <= most / 2 { needs } else { std.num.min(needs, even) }
+        p.shares[c].most = gets
+        left -= gets
+    }
+    // What lies hidden may stay where there is time for it, as it may be seen once others are left out.
+    for (_, c) in p.queue {
+        let hidden = p.shares[c].all - p.shares[c].most
+        if hidden <= left && p.shares[c].all <= most { p.shares[c].most += hidden; left -= hidden }
+    }
+    left
+}
+
+/// Of one client; of X it is more, and of all together too.
+priv fn Plan.budget(p: Plan, pixels: i64) -> i64 { std.num.max(std.num.max(pixels, LEAST) * MOST, if p.copies { MOST_COPIED } else { 0 }) }
+
+/// Leaves out the lowest pieces of a pointer's picture that is more than a pointer.
+fn keep_pointer(mut pieces: Vec<scoot.world.Piece>) {
+    let (i, sum) = (pieces.len(), 0i64)
+    while i > 0 && sum <= MOST_OF_POINTER { i -= 1; sum += pieces[i].cost(false) }
+    if i == 0 { return }
+    for k in i..pieces.len() { pieces[k - i] = pieces[k] }
+    pieces.truncate(pieces.len() - i)
 }
 
 priv fn scoot.world.Piece.is_drawn_for_client(x: scoot.world.Piece) -> bool { x.spot.is_some() && x.art == 0 }

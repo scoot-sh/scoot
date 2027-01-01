@@ -38,27 +38,27 @@ pixel_at(src, k), pixel_at(src, k + 3)
 >>>>
 
 <<<< scoot/budget.blood  # what a client piles up is drawn without end
-    if fine { return }
+    if fine && sum <= most * MOST_OF_ALL { return }
 ====
     if fine || !fine { return }
 >>>>
 
 <<<< scoot/budget.blood  # what is hidden takes the place of what is seen
-if p.costs[c].1 > most || lid.covers(x.seen) {
+if s.shut || lid.covers(x.seen) {
 ====
-if p.costs[c].1 > most {
+if s.shut {
 >>>>
 
 <<<< scoot/budget.blood  # a vast photo by itself is not shown
-if p.costs[c].1 > most ||
+if spare <= 0 {
 ====
-if p.costs[c].1 + x.cost(p.copies) > most ||
+if spare <= 0 || spare > 0 {
 >>>>
 
 <<<< scoot/budget.blood  # one client's hidden window goes for another's pile
-            if p.costs[c].0 > most {
+        if hidden <= left && p.shares[c].all <= most {
 ====
-            if p.costs[c].0 > 0 {
+        if hidden < 0 {
 >>>>
 
 <<<< scoot/budget.blood  # shrinking from a larger buffer costs more, though no more is read
@@ -68,9 +68,9 @@ read }
 >>>>
 
 <<<< scoot/budget.blood  # all programs of X have what one program has
-    if w.is_x(c.to_u32()) { most * MOST_OF_X } else { most }
+p.shares[c].most = most * MOST_OF_X }
 ====
-    most
+p.shares[c].most = most }
 >>>>
 
 <<<< scoot/budget.blood  # what is copied to a GPU costs nothing
@@ -118,4 +118,65 @@ sideways, rows, 1)
 if x.is_worn() { area } else { 0 }
 ====
 if x.is_worn() { 0 } else { 0 }
+>>>>
+
+<<<< scoot/budget.blood  # each program that is started has the time of one more
+const MOST_OF_ALL: i64 = 2
+====
+const MOST_OF_ALL: i64 = 1 << 20
+>>>>
+
+<<<< scoot/budget.blood  # who piles up most is served first
+std.num.min(s.seen, most), s.client)
+====
+0 - std.num.min(s.seen, most), s.client)
+>>>>
+
+<<<< scoot/budget.blood  # of many that pile up the first take all
+needs <= left && needs <= most / 2 {
+====
+needs <= left {
+>>>>
+
+<<<< scoot/budget.blood  # a vast picture of each of many programs is drawn
+                        spare -= with - s.kept
+====
+>>>>
+
+<<<< scoot/budget.blood  # what is left of a share is lost
+                        spare += s.most - s.kept
+====
+>>>>
+
+<<<< scoot/budget.blood  # after one that is left out lower ones are drawn
+                    p.shares[x.spot.client].shut = true
+====
+>>>>
+
+<<<< scoot/budget.blood  # hidden windows take the time of those that are seen
+if x.is_drawn_for_client() && !lid.covers(x.seen) {
+====
+if x.is_drawn_for_client() {
+>>>>
+
+<<<< scoot/budget.blood  # a pointer of many parts is drawn without end
+while i > 0 && sum <= MOST_OF_POINTER {
+====
+while i > 0 {
+>>>>
+
+<<<< scoot/budget.blood  # the lowest parts of a pointer stay, not the uppermost
+pieces[k - i] = pieces[k] }
+====
+pieces[k - i] = pieces[k - i] }
+>>>>
+
+<<<< scoot/cursor.blood  # a pointer is drawn with all its parts
+    scoot.plan.keep_pointer(mut p.marks)
+====
+>>>>
+
+<<<< scoot/shoot.blood  # the place of a pointer counts parts that are not drawn
+    scoot.plan.keep_pointer(mut p.marks)
+====
 >>>>

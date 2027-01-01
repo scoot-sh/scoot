@@ -138,6 +138,7 @@ fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcu
     }
     let all = scoot.world.Rect {}
     let _ = w.cursor_scene(p.at(w), mut p.marks, x, y)
+    scoot.plan.keep_pointer(mut p.marks)
     for piece in p.marks { all = all.around(piece.whole) }
     all
 }
