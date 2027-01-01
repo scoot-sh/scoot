@@ -6,12 +6,18 @@ namespace scoot.paint
 const FEW: i64 = 16
 /// The same for one that lies on its side: all columns are read for each row, so both steps count.
 const FEW_ASIDE: i64 = 32
+/// To go to another column of such a one takes as long as so many of its pixels.
+const AWAY: i64 = 16
 
-fn is_few(step_x: i64, step_y: i64, sideways: bool) -> bool { how_many(step_x, step_y, sideways) >= if sideways { FEW_ASIDE } else { FEW } }
+fn is_few(step_x: i64, step_y: i64, sideways: bool, rows: i64) -> bool { how_many(step_x, step_y, sideways, rows, 1) >= if sideways { FEW_ASIDE } else { FEW } }
 
-/// Pixels read for each that is shown, were whole rows read.
-// Bounded: a step is not below 0, and 48 bits hold what is left of two.
-fn how_many(step_x: i64, step_y: i64, sideways: bool) -> i64 { if sideways { (std.num.min(step_x, 1 << 32) >> 8) * (std.num.min(step_y, 1 << 32) >> 8) >> 16 } else { step_x >> 16 } }
+/// Pixels read for each that is shown, were whole rows read, of a picture with so many rows that
+/// is drawn in so many parts, one below the other.
+fn how_many(step_x: i64, step_y: i64, sideways: bool, rows: i64, parts: i64) -> i64 {
+    if !sideways { return step_x >> 16 }
+    let down = std.num.min(step_y, 1 << 32) + (AWAY * parts << 16) / std.num.max(rows, 1)
+    (std.num.min(step_x, 1 << 32) >> 8) * (down >> 8) >> 16
+}
 
 /// Which pixels those are.
 @derive(Copy)

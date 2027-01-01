@@ -719,9 +719,9 @@ i
 >>>>
 
 <<<< scoot/paint.blood  # turn-band-kept
-    if p.band_at != top {
+y < p.band_at + p.band_rows
 ====
-    if p.band_at < 0 {
+y < p.band_at + h
 >>>>
 
 <<<< scoot/paint.blood  # turn-odd-rows
@@ -736,10 +736,10 @@ if back { even - rows } else { 0 }
 { }
 >>>>
 
-<<<< scoot/paint.blood  # turn-first-band
-- ahead, 0)
+<<<< scoot/paint.blood  # turn-band-end
+BAND - ahead + BAND, std
 ====
-- ahead, 0 - BAND)
+BAND - ahead + 2 * BAND, std
 >>>>
 
 <<<< scoot/paint.blood  # turn-not-even

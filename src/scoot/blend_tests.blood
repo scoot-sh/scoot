@@ -196,7 +196,7 @@ test "a buffer made much smaller is mixed from the right pixels, and no others a
             let was = p.frame.clone()
             assert p.blit(piece, part)
             let (across, along) = if transform % 2 == 1 { (from.height(), from.width()) } else { (from.width(), from.height()) }
-            if how_many(walk(0, across, whole.width()).0, walk(0, along, whole.height()).0, transform % 2 == 1) >= if transform % 2 == 1 { FEW_ASIDE } else { FEW } {
+            if how_many(walk(0, across, whole.width()).0, walk(0, along, whole.height()).0, transform % 2 == 1, part.height(), 1) >= if transform % 2 == 1 { FEW_ASIDE } else { FEW } {
                 few[transform.to_u64()] += 1
                 // Two rows of pairs at most, and none made upright.
                 assert p.row.len() <= 4 * whole_steps(part.width()) && p.band.is_empty()
@@ -216,6 +216,32 @@ test "a buffer made much smaller is mixed from the right pixels, and no others a
         }
         assert why == ""
         for n in few { assert n > 10 }
+    }
+}
+
+test "of a buffer that lies on its side a low part reads its own rows alone" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let t = std.tape.fresh(9)
+        // 300 rows that are 50 wide, one pixel for one and a little larger.
+        let pixels = some_row(mut t, 300 * 50)
+        let fd = scoot.sys.Sys.memfd_create(c"side", 1)?
+        let _ = std.os.Libc.write(fd, pixels)?
+        for transform in [1i32, 3, 5, 7] { for tall in [300i64, 330] {
+            let whole = scoot.world.Rect.sized(0, 0, 50, tall)
+            let piece = scoot.world.Piece { key: 1, whole, seen: whole, fd, size: pixels.len().to_i64(), stride: 1200, width: 300, height: 50, from: scoot.world.Rect.sized(0, 0, 300, 50), transform, alpha: false }
+            let p = Painter.new(50, 330)
+            // Parts as they come, each after the other, some within what the one before had read.
+            let y = 0i64
+            while y < tall {
+                let next = std.num.min(y + 1 + t.pick(9).to_i64(), tall)
+                assert p.blit(piece, scoot.world.Rect { y0: y, y1: next, ..whole })
+                assert p.band_rows <= 11
+                y = next
+            }
+            for y in 0..tall { for x in 0i64..50 { assert std.bytes.load_u32_le(p.frame, ((y * 50 + x) * 4).to_u64()) == plainly(pixels, piece, x, y) } }
+            p.close()
+        } }
+        scoot.sys.close(fd)
     }
 }
 

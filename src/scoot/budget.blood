@@ -24,11 +24,15 @@ const PIECE: i64 = 1000
 pub fn scoot.world.Piece.cost(x: scoot.world.Piece, copies: bool) -> i64 {
     let (area, rows) = (x.seen.area(), x.seen.height())
     if copies { return PIECE + 3 * area + if x.image == 0 && x.flat is .None { 4 * x.width * x.height } else { 0 } }
-    if x.flat is .Some(_) || x.is_plain() { return PIECE + area + ROW * rows }
+    // One that is made fainter is gone over twice.
+    let worn = if x.is_worn() { area } else { 0 }
+    if x.flat is .Some(_) || x.is_plain() { return PIECE + area + worn + ROW * rows }
     let sideways = x.transform % 2 == 1
     let (across, along) = if sideways { (x.from.height(), x.from.width()) } else { (x.from.width(), x.from.height()) }
-    let read = scoot.paint.how_many(scoot.paint.walk(0, across, x.whole.width()).0, scoot.paint.walk(0, along, x.whole.height()).0, sideways)
-    PIECE + area * (16 + if sideways { 4 * std.num.min(read, scoot.paint.FEW_ASIDE) } else { 2 * std.num.min(read, scoot.paint.FEW) }) + MIXED_ROW * rows
+    // Others' solid pictures may cut it into that many parts.
+    let parts = std.num.min(rows, MOST_PARTS.to_i64())
+    let read = scoot.paint.how_many(scoot.paint.walk(0, across, x.whole.width()).0, scoot.paint.walk(0, along, x.whole.height()).0, sideways, rows, parts)
+    PIECE + worn + area * (16 + if sideways { 4 * std.num.min(read, scoot.paint.FEW_ASIDE) } else { 2 * std.num.min(read, scoot.paint.FEW) }) + MIXED_ROW * rows
 }
 
 /// Leaves out what goes past a client's budget on a screen of so many pixels.

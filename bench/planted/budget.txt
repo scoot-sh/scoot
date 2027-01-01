@@ -2,9 +2,9 @@
 # Seen by budget_tests, blend_tests and picture_tests of scoot.
 
 <<<< scoot/few.blood  # all of a vast buffer is read for a small picture, and everybody waits for seconds
-how_many(step_x, step_y, sideways) >= if
+how_many(step_x, step_y, sideways, rows, 1) >= if
 ====
-how_many(step_x, step_y, sideways) >> 30 >= if
+how_many(step_x, step_y, sideways, rows, 1) >> 30 >= if
 >>>>
 
 <<<< scoot/few.blood  # a small picture of a turned buffer has its rows exchanged
@@ -88,4 +88,34 @@ if x.flat is .None {
 <<<< scoot/glass.blood  # the GPU is given as much to copy as a client likes
         p.plan.copies = true
 ====
+>>>>
+
+<<<< scoot/paint.blood  # of many low strips of a turned buffer far more rows are read than are seen
+std.num.max(bottom, y) + 1) - y }
+====
+h) - y }
+>>>>
+
+<<<< scoot/paint.blood  # rows past those that were made upright are taken from there
+y >= p.band_at && y < p.band_at + p.band_rows
+====
+y >= p.band_at && y < p.band_at + BAND
+>>>>
+
+<<<< scoot/few.blood  # a strip of a turned buffer counts as if its columns were not gone to
+(AWAY * parts << 16) / std.num.max(rows, 1)
+====
+0
+>>>>
+
+<<<< scoot/budget.blood  # bars over a turned buffer cost nothing
+sideways, rows, parts)
+====
+sideways, rows, 1)
+>>>>
+
+<<<< scoot/budget.blood  # a picture that is made fainter counts as one that is not
+if x.is_worn() { area } else { 0 }
+====
+if x.is_worn() { 0 } else { 0 }
 >>>>

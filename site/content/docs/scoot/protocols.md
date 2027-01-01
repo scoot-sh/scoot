@@ -102,8 +102,11 @@ estimates how long one client's surfaces on an output take to draw. Past
 about 0.1 s a frame at 1920×1080 without a GPU, it leaves out the client's
 lowest surfaces there, hidden ones first, until the client shows less. That
 is some 160 see-through layers as large as the output, or about 10 that have
-to be scaled; all X apps together have four times that. Windows side by side
-never reach it.
+to be scaled, and fewer when their buffers are many times larger than what is
+shown. All X apps together have four times that. Without a GPU, windows side by
+side never reach it. With one, what counts most is the size of the
+client's `wl_shm` buffers in sight, which scoot copies to it: about 512 MB, or
+more on a large output.
 
 **The XWayland server has bigger limits than any one app.** Every X app's
 windows reach scoot through the X server's one connection, and each mapped X
