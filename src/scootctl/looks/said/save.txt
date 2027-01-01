@@ -50,7 +50,8 @@ $ save colored --json
   "tokens": [
     "palette",
     "shape",
-    "cursor"
+    "cursor",
+    "apps.scoot"
   ]
 }
 < cat me/data/scoot/user-looks/colored/look.toml
@@ -71,6 +72,30 @@ theme = "Mocu"
 
 [apps.scoot]
 "appearance.focus_ring_active_color" = "#ff0000"
+< rm me/config/scoot/bar.toml; printf '[appearance]\nfocus_ring_active_color = "#ff000080"\nfocus_ring_inactive_color = "red"\n' > me/config/scoot/config.toml
+$ save clear --json
+{
+  "dir": "@/me/data/scoot/user-looks/clear",
+  "extends": "one",
+  "notes": [
+    "appearance.focus_ring_active_color `#ff000080` is saved for the ring alone: palette.focus takes no alpha",
+    "skipping appearance.focus_ring_inactive_color `red`: not a #rrggbb or #rrggbbaa color"
+  ],
+  "saved": "clear",
+  "tokens": [
+    "apps.scoot"
+  ]
+}
+< cat me/data/scoot/user-looks/clear/look.toml
+schema = 1
+name = "clear"
+title = "clear"
+extends = "one"
+
+[palette]
+
+[apps.scoot]
+"appearance.focus_ring_active_color" = "#ff000080"
 < printf '[appearance]\n[wallpaper]\nimage = "none.png"\n' > me/config/scoot/config.toml
 $ save bad
 ! scoot: cannot save wallpaper `none.png`: cannot read @/me/config/scoot/none.png: No such file or directory
@@ -90,6 +115,7 @@ $ save bad
 < ls -a me/data/scoot/user-looks
 .
 ..
+clear
 colored
 pictured
 plain

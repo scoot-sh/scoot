@@ -44,11 +44,16 @@ pub fn Kept.of(scoot: Option<toml.Value>, bar: Option<toml.Value>) -> Kept fails
     let own = table(scoot, "appearance")
     for (key, role) in [("focus_ring_active_color", "focus"), ("focus_ring_inactive_color", "border"), ("background_color", "background")] {
         let .Some(c) = own.get_str(key) else { continue }
+        // Only a ring may be see-through, and no role of the palette.
+        if role != "background" && scoot_look.is_tint(c) { k.ring.push("\"appearance.${key}\" = \"${c}\"") }
+        if role != "background" && !scoot_look.is_color(c) {
+            k.notes.push(if scoot_look.is_tint(c) { "appearance.${key} `${c}` is saved for the ring alone: palette.${role} takes no alpha" } else { "skipping appearance.${key} `${c}`: not a #rrggbb or #rrggbbaa color" })
+            continue
+        }
         if !scoot_look.is_color(c) {
             k.notes.push("skipping appearance.${key} `${c}`: not a #rrggbb color")
             continue
         }
-        if role != "background" { k.ring.push("\"appearance.${key}\" = \"${c}\"") }
         k.paint(role, key, c)
     }
     for (key, name) in [("corner_radius", "radius"), ("focus_ring_width", "ring-width"), ("focus_ring_inactive_width", "ring-inactive-width")] {
@@ -108,7 +113,7 @@ priv fn Kept.take_paper(mut k: Kept, t: toml.Value, config: str) needs { std.sys
 
 pub fn Kept.sections(k: Kept) -> Vec<str> {
     let out: Vec<str> = []
-    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0), ("apps.scoot", k.ring.len() > 0)] { if some { out.push(name.clone()) } }
     out
 }
 

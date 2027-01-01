@@ -1,7 +1,7 @@
 /// Looks a person makes: saved out of their configs, written whole, packed.
 namespace looks
 
-const COLORS: [str; 5] = ["\"#102030\"", "\"#AbCdEf\"", "\"red\"", "\"#1234567\"", "7"]
+const COLORS: [str; 6] = ["\"#102030\"", "\"#10203040\"", "\"#AbCdEf\"", "\"red\"", "\"#1234567\"", "7"]
 const NUMBERS: [str; 4] = ["3", "0", "\"x\"", "1.5"]
 const WORDS: [str; 5] = ["\"Mocu\"", "\"a \\\"b\\\" \\\\ c\"", "\"none\"", "4", "\"é\""]
 
@@ -24,9 +24,13 @@ test "whatever the configs say, what is saved of them is a look" {
             return
         }
         assert t.text("", "extends") == .Some("linen")
-        // The desktop's own ring color is the one the look has.
-        if own.get_table("appearance") is .Some(a) && a.get_str("focus_ring_active_color") is .Some(c) && scoot_look.is_color(c) {
-            assert t.text("palette", "focus") == .Some(c) && t.text("apps.scoot", "appearance.focus_ring_active_color") == .Some(c)
+        // The desktop's own ring colors are those the look has; the palette takes none that is see-through.
+        let .Some(a) = own.get_table("appearance") else { continue }
+        for (key, role) in [("focus_ring_active_color", "focus"), ("focus_ring_inactive_color", "border")] {
+            let .Some(c) = a.get_str(key) else { continue }
+            let kept = t.text("apps.scoot", "appearance.${key}")
+            if scoot_look.is_tint(c) { assert kept == .Some(c) } else { assert kept is .None }
+            if scoot_look.is_color(c) { assert t.text("palette", role) == .Some(c) } else { assert t.text("palette", role) != .Some(c) }
         }
     }
 }

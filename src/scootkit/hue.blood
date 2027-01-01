@@ -17,9 +17,12 @@ pub struct Palette {
     known: u32
 }
 
-const KNOWN: [(str, u32); 14] = [
+/// By an app's short name, or by its whole id where the last part of that says
+/// nothing; those have the hue that the short name has.
+const KNOWN: [(str, u32); 19] = [
     ("foot", 345), ("kitty", 345), ("alacritty", 345), ("wezterm", 345), ("scoot", 285), ("scootnotify", 285), ("claude", 45),
     ("firefox", 15), ("thunderbird", 255), ("slack", 315), ("discord", 225), ("spotify", 135), ("upower", 75), ("code", 165),
+    ("telegram", 225), ("org.telegram.desktop", 225), ("com.spotify.client", 135), ("com.obsproject.studio", 75), ("com.bitwarden.desktop", 105),
 ]
 
 priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
@@ -32,14 +35,23 @@ priv fn alike(a: [u8], b: [u8]) -> bool {
     true
 }
 
-/// Where the name that stands for `app` is in it: no `.desktop`, and of a
-/// reverse domain name only the last part.
-priv fn key(app: [u8]) -> (u64, u64) {
+priv fn known(name: [u8]) -> Option<u32> {
+    for (k, hue) in KNOWN { if alike(name, std.bytes.of_str(k)) { return .Some(hue) } }
+    .None
+}
+
+/// Where `app` is without the blanks around it.
+priv fn trimmed(app: [u8]) -> (u64, u64) {
     let lo: u64 = 0
     let hi = app.len()
     while lo < hi && blank(app[lo]) { lo += 1 }
     while hi > lo && blank(app[hi - 1]) { hi -= 1 }
-    if hi - lo > 8 && alike(app[hi - 8..hi], b".desktop") { hi -= 8 }
+    (lo, hi)
+}
+
+/// Where the name that stands for an app is in `app[lo..hi]`, which has no
+/// `.desktop` any more: of a reverse domain name only the last part.
+priv fn key(app: [u8], lo: u64, hi: u64) -> (u64, u64) {
     let parts: u64 = 1
     let domain = hi > lo
     let last = lo
@@ -58,9 +70,16 @@ priv fn key(app: [u8]) -> (u64, u64) {
 
 /// The app's hue in degrees; `NONE` for a blank name.
 pub fn of(app: [u8]) -> u32 {
-    let (lo, hi) = key(app)
-    if lo == hi { return NONE }
-    for (name, hue) in KNOWN { if alike(app[lo..hi], std.bytes.of_str(name)) { return hue } }
+    let (from, to) = trimmed(app)
+    if from == to { return NONE }
+    // Telegram's own id ends in `.desktop`, so it is looked up before that goes.
+    if known(app[from..to]) is .Some(hue) { return hue }
+    if to - from > 8 && alike(app[to - 8..to], b".desktop") {
+        to -= 8
+        if known(app[from..to]) is .Some(hue) { return hue }
+    }
+    let (lo, hi) = key(app, from, to)
+    if known(app[lo..hi]) is .Some(hue) { return hue }
     while hi > lo && blank(app[hi - 1]) { hi -= 1 }
     let hash: u32 = 0x811c9dc5
     for i in lo..hi { hash = (hash ^ lower(app[i]).to_u32()).wrapping_mul(0x01000193) }
@@ -158,6 +177,16 @@ test "an app is known by its short name" {
     assert of(b"a.foot") != 345 && of(b"a..foot") != 345 && of(b"my app.b.foot") != 345
     assert of(b"org.gnome.Nautilus") == of(b"nautilus") && of(b"x") % 30 == 15
     assert of(b"\tfoot\r") == 345
+}
+
+test "an id of Flathub that ends in any word has the hue of its app" {
+    for (id, name) in [("com.spotify.Client", "spotify"), ("org.telegram.desktop", "telegram"), ("com.obsproject.Studio", "obs"), ("com.bitwarden.desktop", "bitwarden")] {
+        let hue = of(std.bytes.of_str(name))
+        for app in [id.clone(), " ${id} ", "${id}.desktop", "${id}.Desktop"] { assert "${app} ${of(std.bytes.of_str(app))}" == "${app} ${hue}" }
+    }
+    assert of(b"COM.SPOTIFY.CLIENT") == 135 && of(b"telegram") == 225
+    // Only that id, not each that ends like it.
+    assert of(b"org.example.Client") == of(b"client") && of(b"com.spotify.Client.x") == of(b"x")
 }
 
 // Worked out apart from this code, too: the hash is the Rust shell's.

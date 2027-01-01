@@ -144,3 +144,15 @@ if m[0] & 0x7f != KEYS_DOWN {
 ====
 if m[0] != KEYS_DOWN {
 >>>>
+
+<<<< scoot-xwm/manage.blood  # an app takes back its wish to be dragged
+else if data[2] == 11 {
+====
+else if data[2] == 10 {
+>>>>
+
+<<<< scoot/xwindow.blood  # one window's program ends the drag of another
+ && h.window == w.windows[i].id { w.end_haul() }
+====
+ { w.end_haul() }
+>>>>

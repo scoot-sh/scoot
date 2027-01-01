@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { constant, drawn, native } from "./native"
-import { CHIP_GAP, CHIP_INSET, LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, separatorLine } from "../src/scene/bar/shape"
+import { CHIP_GAP, CHIP_INSET, LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, pillSpan, separatorLine } from "../src/scene/bar/shape"
 import { BAR_CHROMES, BAR_SHAPES, PILL_SHAPES, desktopFromExamples } from "../src/tokens/desktop"
 import { barLook, resolveLook } from "../src/tokens/resolve"
 import { PRESETS } from "../src/tokens/presets"
@@ -26,6 +26,14 @@ describe("bar shape and chrome (twin of src/scootbar/chrome.blood)", () => {
     expect(LADDER.hover).toBe(drawn(chrome, "l.state.hover ?? Tint { color: l.foreground, alpha: # }"))
     expect(LADDER.selected).toBe(drawn(chrome, "l.state.selected ?? Tint { color: l.foreground, alpha: # }"))
     expect(LADDER.hairline).toBe(drawn(chrome, "l.state.hairline ?? Tint { color: l.foreground, alpha: # }"))
+  })
+
+  it("keeps the active pill clear of the next number, as src/scootbar/pill_tests.blood has it", () => {
+    const row = { digit: 6, space: 6, gap: 1, count: 3, pad: 2, width: 34, wide: true }
+    const spans = (r: Parameters<typeof pillSpan>[0]) => [0, 1, 2].map((n) => { const s = pillSpan(r, n); return [s.lo, s.hi] })
+    expect(spans({ ...row, tall: 20 })).toEqual([[0, 13], [9, 25], [21, 34]])
+    expect(spans({ ...row, tall: 12 })).toEqual([[0, 12], [11, 23], [22, 34]])
+    expect(spans({ ...row, pad: 20, width: 70, tall: 12, wide: false })).toEqual([[10, 31], [27, 43], [39, 60]])
   })
 
   it("names the look allowlist's sets", () => {
