@@ -60,7 +60,7 @@ test "a bus that comes late is found, one that turns callers away is called agai
                 r.c.key(Q)
                 r.go(16)?
                 // What the key changed waits for the reader, but not for ever.
-                assert r.l.hears.wakes() is .Some(_)
+                assert r.l.hears.wakes(std.sys.Clock.now() / 1_000_000) is .Some(_)
                 r.close()
                 b.close()
                 // Now its socket is there and nobody listens on it.

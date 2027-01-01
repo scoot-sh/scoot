@@ -455,6 +455,13 @@ test "of a session's log only the end is read, however long it is" {
     }
 }
 
+/// Whether a process runs: one that has ended, and only waits for somebody to bury it, does not. Its
+/// command line does not tell, as that is empty too for a moment while it becomes another program.
+priv fn runs(pid: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.read_text("/proc/${pid}/stat") ?? ""
+    stat != "" && !stat.contains(") Z ") && !stat.contains(") X ")
+}
+
 @target(os: "linux")
 test "whoever watches ends git and removes the room when we go, but no group that git left" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("watch") { dir =>
@@ -485,8 +492,7 @@ test "whoever watches ends git and removes the room when we go, but no group tha
             assert before && !std.sys.Fs.exists(room)?
             // WNOHANG: it is to be there still.
             if left { ended = scootkit.sys.Sys.waitpid(git.pid, mut status, 1)? }
-            // One that has ended has no words of its own any more, whoever is to bury it.
-            let helps = !(std.sys.Fs.read("/proc/${helper}/cmdline") ?? Vec<u8>.new()).is_empty()
+            let helps = runs(helper)
             if helps { let _ = scootkit.sys.Sys.kill(std.num.parse_i64(helper)?.to_i32(), 9) ?? 0 }
             assert helps == left
             if left {

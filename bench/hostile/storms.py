@@ -1,5 +1,5 @@
 """A compositor of its own for each case, and clients that send without end."""
-import importlib.util, os, select, signal, sys, time
+import importlib.util, os, random, select, signal, sys, time
 import limits
 from limits import Slow
 
@@ -74,16 +74,20 @@ def refused(c):
 
 
 def waited(w, o, seconds):
-    """How long somebody else, `o`, waits for each answer, the shortest first; nothing if it gets none."""
-    start = time.time(); all = []
-    while time.time() < start + seconds:
-        t = time.time(); cb = o.display.sync(); o.syncs = {cb.label}
-        while cb.label in o.syncs and not o.gone and time.time() < t + 30: o.hear(.5)
-        all.append((time.time() - t) * 1000)
+    """How long somebody else, `o`, waits for each answer, the shortest first; nothing if it gets none.
+    It asks at moments by chance, 10 ms apart in the mean, whether the last was answered or not. Who asks some ms
+    after each answer keeps step with the frames: of the same scoot either nearly all its questions wait or nearly none.
+    Where frame follows frame, the median is about half of what one takes."""
+    start = time.time(); end = start + seconds; at = start; asked = {}; all = []
+    while asked or at < end:
+        now = time.time()
+        if at <= now and at < end:
+            cb = o.display.sync(); o.syncs = {*o.syncs, cb.label}; asked[cb.label] = time.time(); at = now + random.expovariate(100)
+        o.hear(max(0, min(at - time.time(), .5)) if at < end else .5); now = time.time()
+        for label in [x for x in asked if x not in o.syncs]: all.append((now - asked.pop(label)) * 1000)
         if w.proc.poll() is not None: return []
         if o.gone: w.faults.append('somebody else was cut off'); return []
-        if all[-1] > 29_000: break
-        time.sleep(.005)
+        if asked and now > min(asked.values()) + 30: all += [(now - t) * 1000 for t in asked.values()]; break
     return sorted(all)
 
 

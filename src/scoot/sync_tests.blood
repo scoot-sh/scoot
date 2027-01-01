@@ -751,6 +751,31 @@ test "a locker may keep its surface for its next lock" {
     }
 }
 
+test "a locker whose lock is over hides its surface and has its picture back" {
+    // Whether the picture was drawn when the lock ended, and whether its GPU was watched.
+    for waits in [false, true] {
+        let b = bench()
+        let (s, lock) = (b.e.surface(), b.locks())
+        b.e.w.shows()
+        b.e.w.watches_images = waits
+        let old = b.gives(2, s, lock)
+        b.answers(2, s, old, b.two, true)
+        if waits { b.e.w.arrived(b.e.w.asks[0].key) }
+        b.e.w.settle()
+        let (slot, buffer) = (slot_of(b.e.w, b.e.g, s), slot_of(b.e.w, b.e.g, b.two))
+        assert b.e.w.clients[0].surfaces[slot].buffer == buffer && b.e.w.clients[0].buffers[buffer].shown == 1
+        scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut b.e.g.out, lock)
+        b.says()
+        scoot.ask.wl_surface_attach(mut b.e.g.out, s, 0, 0, 0)
+        scoot.ask.wl_surface_commit(mut b.e.g.out, s)
+        b.says()
+        b.e.w.settle()
+        assert b.e.w.clients[0].surfaces[slot].buffer == NONE && b.e.w.clients[0].buffers[buffer].shown == 0
+        assert fault(b.e.w) == "" && !b.e.w.clients[0].failed && last_word(b.e.w, b.e.g) == ""
+        b.e.w.tidings.clear()
+    }
+}
+
 test "what is left of an old lock does nothing to a surface whose picture waits for a GPU" {
     // The old lock was refused, or opened; its object goes before the picture is drawn, or after.
     for how in 0..4 {

@@ -1132,8 +1132,8 @@ How long another program waits for an answer while those layers are drawn withou
 | layers turned | 28.4 | 11.7 | 15 of 15 | win |
 
 An answer goes out between two frames, so half to two thirds of the questions (plain) wait longer than 5 ms, and more with the heavier layers. Do not read this from
-one run of `hostile/wire.py`: it asks 5 ms after each answer and falls into step with the frames, or out of it. Its median is
-then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 192" was that.
+one run of `hostile/wire.py`: it only says whether a limit is kept. Until January 2027 it also asked 5 ms after each answer and fell into
+step with the frames, or out of it: its median was then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 192" was that.
 
 ## Sizes
 

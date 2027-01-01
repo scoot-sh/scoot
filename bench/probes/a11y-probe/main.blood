@@ -52,7 +52,7 @@ priv fn screen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
                 let w: Vec<str> = []
                 for x in (have.view_range(0, end).to_str() ?? "").split("\t") { w.push(x.clone()) }
                 have.drop_front(end + 1)
-                if w[0] == "key" { b.key(dbus.a11y.Key { pressed: w[1] == "1", keysym: number(w, 2).to_u32(), code: number(w, 3).to_u32(), modifiers: number(w, 4).to_u32() }, w[5] == "1") }
+                if w[0] == "key" { b.key(dbus.a11y.Key { pressed: w[1] == "1", keysym: number(w, 2).to_u32(), code: number(w, 3).to_u32(), modifiers: number(w, 4).to_u32() }, w[5] == "1", dbus.sys.now_ms()) }
                 if w[0] == "say" { b.screen.announce(number(w, 1).to_u16(), w[3], if w[2] == "1" { .Polite } else { .Assertive }) }
                 if w[0] == "node" {
                     let id = number(w, 1).to_u16()
@@ -65,7 +65,7 @@ priv fn screen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
         }
         if b.screen.wanted() {
             b.screen.next.copy_from(shown)
-            b.commit()
+            b.commit(dbus.sys.now_ms())
         }
         b.finish()
     }
