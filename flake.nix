@@ -234,6 +234,7 @@
               + ''
                 export TMPDIR=/tmp
                 bash ${./scripts/blood-trim} > /dev/null 2>&1 || true
+                ${dev.skillHook}
               '';
           };
           # The name it had while there was one for Rust.

@@ -237,6 +237,10 @@ jobs:
           fi
           echo "ok: no font in scootbar's closure"
 
+      # Its parts that no other cache has, such as what links Blood's skill.
+      - name: The shell of CI's Blood jobs
+        run: nix develop .#blood-ci --command blood --version
+
       # After our own, so that one of nixpkgs' that does not build hides none of it.
       - name: What else the desktop needs that no other cache has
         run: nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"

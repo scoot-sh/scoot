@@ -11,18 +11,18 @@ guide of the installed version first.
 ## 1. Enter the flake's shell
 
 `nix develop` has the Blood that scoot is built with, on Linux and macOS;
-`nix develop .#blood-ci` is a smaller one for Linux. Blood's own skill for that
-version lies beside it. Its folder, inside the shell:
+`nix develop .#blood-ci` is a smaller one for Linux. Where no shell stays open
+between commands, run each as `nix develop .#blood-ci -c bash -c 'COMMAND'`.
 
-    realpath "$(dirname "$(command -v blood)")/../share/blood/skill"
-
-Where no shell stays open between commands, run each as
-`nix develop .#blood-ci -c bash -c 'COMMAND'`. Never copy the folder into the repository.
+Entering either links Blood's own skill, of that very version, as `blood` beside this
+one, and in `.agents/skills` too. Git ignores both links: never commit them.
 
 ## 2. Read, in this order
 
-1. `SKILL.md` in that folder. The command has shorter texts: `blood guide`, then
-   `blood guide language`, `ownership`, `effects` and `traps`.
+1. Blood's own skill. Your list of skills may not have it until the next session: then
+   open its `SKILL.md`, in the folder `blood` beside this one. Without it, as in CI:
+   `blood guide`, then `blood guide language`, `ownership`, `effects` and `traps`,
+   which are shorter.
 2. `docs/README.md`: what the guide leaves out, found the hard way here.
 3. `docs/PORT.md`: the state, what "done" means, and how code here is designed.
 
