@@ -24,7 +24,7 @@ class UpdateBlood(unittest.TestCase):
         self.before = self.texts()
         self.theirs = Path(tmp.name) / "blood-nix"
         (self.theirs / "nix").mkdir(parents=True)
-        self.git("init", "-q")
+        self.git("init", "-q", "-b", "main")
 
     def texts(self):
         return {name: (self.root / name).read_text() for name in WRITTEN}
@@ -42,6 +42,14 @@ class UpdateBlood(unittest.TestCase):
         self.git("tag", tag or f"v{version}")
         return text
 
+    def commit_of(self, name):
+        return subprocess.run(["git", "rev-parse", f"{name}^{{commit}}"], cwd=self.theirs, check=True, capture_output=True, text=True).stdout.strip()
+
+    def assert_pinned(self, commit):
+        now = self.texts()
+        self.assertIn(f'    url = "github:steveyackey/blood-nix/{commit}";\n', now["flake.nix"])
+        self.assertIn(f"/blood-nix?rev={commit}&shallow=1\n", now["devenv.yaml"])
+
     def run_it(self, *args):
         return subprocess.run(
             ["sh", str(self.root / "scripts" / "update-blood"), "--pin-only", *args],
@@ -56,28 +64,36 @@ class UpdateBlood(unittest.TestCase):
         self.assertIn(why, done.stderr)
         self.assertEqual(self.texts(), self.before)
 
-    def test_writes_the_tag_and_what_blood_nix_says_of_the_archives(self):
+    def test_writes_the_commit_and_what_blood_nix_says_of_the_archives(self):
         said = self.release("9.8.7")
         self.release("9.8.8")
         done = self.run_it("9.8.7")
         self.assertEqual(done.returncode, 0, done.stderr)
         now = self.texts()
         self.assertEqual(now["nix/blood-release.json"], said)
-        self.assertIn('    url = "github:steveyackey/blood-nix/v9.8.7";\n', now["flake.nix"])
-        self.assertIn("/blood-nix?ref=refs/tags/v9.8.7&shallow=1\n", now["devenv.yaml"])
+        self.assert_pinned(self.commit_of("v9.8.7"))
         # Nothing else moved.
         for name in ("flake.nix", "devenv.yaml"):
             old, new = self.before[name].splitlines(), now[name].splitlines()
             self.assertEqual(len(old), len(new))
             self.assertEqual(sum(a != b for a, b in zip(old, new)), 1, name)
 
-    def test_the_newest_is_the_highest_number_and_not_the_last_word(self):
-        for version in ("9.8.9", "9.8.10", "9.8.2"):
+    def test_what_was_mended_after_a_release_comes_along(self):
+        self.release("9.8.7")
+        self.git("commit", "-q", "--allow-empty", "-m", "mend the package")
+        self.assertNotEqual(self.commit_of("main"), self.commit_of("v9.8.7"))
+        for args in ((), ("9.8.7",)):
+            done = self.run_it(*args)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assert_pinned(self.commit_of("main"))
+
+    def test_the_newest_is_what_main_has(self):
+        for version in ("9.8.9", "9.8.10"):
             self.release(version)
-        self.git("tag", "vnext")
         done = self.run_it()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("-> 9.8.10", done.stdout)
+        self.assert_pinned(self.commit_of("main"))
 
     def test_takes_a_tag_and_says_when_there_is_nothing_to_do(self):
         self.release("9.8.7")

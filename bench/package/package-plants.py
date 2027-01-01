@@ -76,11 +76,11 @@ PLANTS = [
     ("a package under a name no Rust one has", "nix/blood-apps.nix", 'binary = "scoot-look";', 'binary = "scootlook";', SWITCH),
     ("the greeter is left out", "nix/blood-apps.nix", "    scootgreet = {", "    scootgreeter = {", SWITCH),
     # Moving to another release of the compiler.
-    ("the newest version is the last word", "scripts/update-blood", "sort -t . -k1,1n -k2,2n -k3,3n", "sort", UPDATE),
+    ("what blood-nix mended after a release is left out", "scripts/update-blood", '[ "$wanted" != "$version" ]; then', "true; then", UPDATE),
     ("a system without an archive is let through", "scripts/update-blood", "{43}=\"' ||", "{43}=\"' || true ||", UPDATE),
-    ("a tag that has another Blood is taken", "scripts/update-blood", '[ "$said" = "$version" ] ||', "true ||", UPDATE),
-    ("any word is a version", "scripts/update-blood", "grep -Eqx '[0-9]+(\\.[0-9]+)+'", "grep -q .", UPDATE),
-    ("the pin's line has moved", "flake.nix", '    url = "github:steveyackey/blood-nix/v', '     url = "github:steveyackey/blood-nix/v', UPDATE),
+    ("a tag that has another Blood is taken", "scripts/update-blood", '[ "$version" = "$wanted" ] ||', "true ||", UPDATE),
+    ("any word is a version", "scripts/update-blood", """"$wanted" | grep -Eqx '[0-9]+(\\.[0-9]+)+'""", '"$wanted" | grep -q .', UPDATE),
+    ("the pin's line has moved", "flake.nix", '    url = "github:steveyackey/blood-nix/', '     url = "github:steveyackey/blood-nix/', UPDATE),
 ]
 
 

@@ -29,10 +29,10 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # The Blood compiler. Its tags are Blood's versions, and `scripts/update-blood`
-  # moves this to another one.
+  # The Blood compiler, by blood-nix's commit: what it mends between two releases of
+  # Blood has no tag. `scripts/update-blood` moves this.
   inputs.blood-nix = {
-    url = "github:steveyackey/blood-nix/v0.0.28";
+    url = "github:steveyackey/blood-nix/3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 

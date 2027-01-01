@@ -7,11 +7,14 @@ priv fn bytes(f: File, id: u64) -> Vec<u8> {
     f.data[t.at..t.at + t.len].to_vec()
 }
 
+/// The font at `path` with its outlines left there, whether or not its mount is read-only.
+priv fn left(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } { File.open_at(path, 0, true)? }
+
 test "letters read at once are the font's own" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono()] {
             let whole = File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
-            let f = File.open(path)?
+            let f = left(path)?
             assert f.shelf is .Some(_)
             for c: u32 in '!'..'z' + 1 {
                 let id = whole.glyph(c)
@@ -31,7 +34,7 @@ test "letters read at once are the font's own" {
 
 test "a letter made up of others is read with them, wherever they are" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let f = File.open(scootui.test_fonts.dejavu())?
+        let f = left(scootui.test_fonts.dejavu())?
         // The letters A with their accents, but neither A nor an accent.
         assert f.fetch_row(0xc0, 0xc4)
         for c: u32 in 0xc0..0xc4 + 1 {
@@ -52,7 +55,7 @@ test "a letter made up of others is read with them, wherever they are" {
 
 test "letters are read at once only where they lie side by side, and are few" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let f = File.open(scootui.test_fonts.dejavu())?
+        let f = left(scootui.test_fonts.dejavu())?
         assert f.rows.len() > 0
         let (rows, held) = (f.rows.len(), f.data.len())
         // Not in the font, not one after another, and nothing but a blank.
@@ -68,7 +71,7 @@ test "letters are read at once only where they lie side by side, and are few" {
         f.glyf.len = glyf
         f.close()
         // A file that ends sooner than it says gives nothing.
-        let g = File.open(scootui.test_fonts.dejavu())?
+        let g = left(scootui.test_fonts.dejavu())?
         let had = g.data.len()
         if g.shelf is .Some(s) { g.shelf = .Some(Shelf { file: s.file, glyf: 1 << 40 }) }
         assert !g.fetch_row('0', '9') && g.data.len() == had

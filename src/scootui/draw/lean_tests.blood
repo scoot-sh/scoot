@@ -1,13 +1,27 @@
 /// A font whose outlines stay in the file until they are wanted.
 namespace scootui.draw.lean_tests
 
+/// `Text.of` with its outlines left in the files. By itself it leaves them only where nobody can
+/// write, and not every machine that tests has its fonts on a read-only mount.
+priv fn left(regular: str, wanted: [i64]) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    let files = scootui.draw.text.Files { regular: regular.clone() }
+    let t = scootui.draw.text.Text.of(files, wanted)?
+    let (weights, sources) = scootui.draw.text.beside(files)
+    for face in t.faces {
+        let from = if face.file == 0 { 0u64 } else { scootui.draw.text.nearest(face.weight, weights) }
+        t.files[face.file].close()
+        t.files[face.file] = scootui.draw.font.File.open_at(sources[from].path, sources[from].start, true)?
+    }
+    t
+}
+
 test "a font read as its letters are drawn measures and draws as one read whole" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let whole = scootui.draw.text.Text.none()
         whole.files.push(scootui.draw.font.File.parse(std.sys.Fs.read(scootui.test_fonts.dejavu())?.view_of().to_vec())?)
         whole.add(0, 400, .None, .None)
         whole.ready()
-        let lean = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+        let lean = left(scootui.test_fonts.dejavu(), [400])?
         assert lean.files[0].data.len() * 2 < whole.files[0].data.len()
         let run = scootui.draw.text.Run { em: 15.0, weight: 400 }
         let ink = scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255))
@@ -55,7 +69,7 @@ test "of several fonts in one file it is the first" {
 
 test "reading a few hundred letters does not move what the font has" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let f = scootui.draw.font.File.open(scootui.test_fonts.dejavu())?
+        let f = scootui.draw.font.File.open_at(scootui.test_fonts.dejavu(), 0, true)?
         let (at, len) = (scootkit.sys.address_of(f.data), f.data.len())
         // Nor did those it has from the start: the room is as large as it was made.
         let first = len
@@ -106,7 +120,7 @@ test "a family writes as the whole fonts draw, and holds little of its files" {
         for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono-Light.ttf", "jetbrains-mono/JetBrainsMono-Bold.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.at(name))?)? }
         // A file for each weight, and one for all of them.
         for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] {
-            let (whole, lean) = (scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/${name}" }, [400, 600, 700])?, scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.at(name) }, [400, 600, 700])?)
+            let (whole, lean) = (scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/${name}" }, [400, 600, 700])?, left(scootui.test_fonts.at(name), [400, 600, 700])?)
             for i in 0..lean.faces.len() { assert !lean.faces[..i].any({ f => f.weight == lean.faces[i].weight }) }
             assert lean.faces.len() == whole.faces.len() && lean.held() * 3 < whole.held() * 2
             for weight in [400i64, 600, 700] { for words in ["Quartz 3/4", "\u{c5}ngstr\u{f6}m \u{1e69}", "\u{4e00}"] {
@@ -142,7 +156,7 @@ test "only a font that is small in memory stays open, and is itself again after 
             // One that may be written over is read whole.
             std.sys.Fs.write("${d}/Some.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
             let whole = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
-            let t = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400])?
+            let t = left(scootui.test_fonts.dejavu(), [400])?
             assert !whole.is_light(262_144) && whole.is_light(1 << 24) && t.is_light(262_144)
             std.sys.Fs.remove("${d}/Some.ttf")?
             assert !whole.is_light(1 << 24)

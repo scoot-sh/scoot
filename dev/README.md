@@ -34,8 +34,9 @@ and their tests take, and CI's. On a Mac scoot is its client alone:
 [`docs/TESTS.md`](../docs/TESTS.md) says what each test command proves.
 
 The compiler comes from [blood-nix](https://github.com/steveyackey/blood-nix), an input of the
-flake whose tags are Blood's versions. `scripts/update-blood` moves scoot to its newest tag, locks
-Blood's packages again and checks the code; give it a version to take that one.
+flake, pinned by commit: what it mends between two releases of Blood has no tag. `scripts/update-blood`
+moves scoot to its newest commit, locks Blood's packages again and checks the code; give it a version
+of Blood to take that one.
 
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
 most 2 GB, and the stores of each checkout, at most 5 GB together. The shell and our

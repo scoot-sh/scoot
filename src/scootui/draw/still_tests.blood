@@ -44,6 +44,17 @@ test "only a file of root's that nobody may write is taken to stay" {
     for (owner, mode) in [(1000u32, 0o100444u32), (0, 0o100644), (0, 0o100464), (0, 0o100446)] { assert !is_roots(owner, mode) }
 }
 
+test "a font leaves its outlines in its file only where that stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = scootui.test_fonts.dejavu()
+        let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        defer std.os.close_quiet(std.os.from_raw(file))
+        let f = scootui.draw.font.File.open(path)?
+        assert f.shelf is .Some(_) == stays(file, std.os.stat_bytes(std.bytes.of_str(path))?)
+        f.close()
+    }
+}
+
 /// As `cp` does: the file stays, its bytes are others.
 priv fn put_over(path: str, bytes: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
     let raw = std.os.into_raw(std.os.open(path, std.os.O_WRONLY | std.os.O_TRUNC, 0)?)

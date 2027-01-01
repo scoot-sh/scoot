@@ -17,14 +17,6 @@ release, entries were dated.
 
 ## Unreleased
 
-### Building from source with Nix needs unprivileged user namespaces
-
-scoot's compiler now comes from [blood-nix](https://github.com/steveyackey/blood-nix),
-which runs it in bubblewrap, also inside Nix's sandbox. Where the system
-forbids that, as Ubuntu 24.04 and later do, a build stops with an error of
-`bwrap`; `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`
-allows it. Nothing changes if you take the packages from the public cache.
-
 ## [0.11.0](https://github.com/scoot-sh/scoot/compare/v0.10.0...v0.11.0) - 2026-12-30
 
 ### blood,ci,lab,docs
