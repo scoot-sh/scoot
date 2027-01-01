@@ -101,7 +101,7 @@ pub fn Layer.shrink(mut l: Layer, p: Picture, x: i64, y: i64, side: i64) {
     }
 }
 
-priv fn mean(sum: u64, n: u64) -> u32 { (((sum & 0xffff_ffff) + n / 2) / n).to_u32() }
+pub fn mean(sum: u64, n: u64) -> u32 { (((sum & 0xffff_ffff) + n / 2) / n).to_u32() }
 
 /// The samples of `from` that pixel `at` of `to` covers, at least one.
 priv fn covers(at: i64, from: i64, to: i64) -> (i64, i64) {
@@ -120,6 +120,26 @@ pub fn Layer.cut_picture(mut l: Layer, p: Picture, x: i64, y: i64, radius: i64) 
             l.lay(x + u, y + v, if share == 255 { pixel } else { dimmed(pixel, share) })
         }
     }
+}
+
+/// Puts `from` at `x`, `y`, its corners cut round.
+pub fn Layer.cut_layer(mut l: Layer, from: Layer, x: i64, y: i64, radius: i64) {
+    let r = rounded(scootui.draw.geom.Rect { x, y, w: from.width, h: from.height }, radius)
+    let (left, right) = (std.num.max(-x, 0), std.num.min(from.width, l.width - x))
+    for v in std.num.max(-y, 0)..std.num.min(from.height, l.height - y) {
+        // Only the ends of some rows are bent.
+        let bent = r.bent(y + v)
+        let (a, b) = (std.num.max(left, bent), std.num.min(right, from.width - bent))
+        for u in left..std.num.min(a, right) { l.cut_at(from, r, u, v) }
+        if b > a { l.lay_row(((y + v) * l.width + x + a) * 4, from.pixels, (v * from.width + a) * 4, b - a, 255) }
+        for u in std.num.max(b, a)..right { l.cut_at(from, r, u, v) }
+    }
+}
+
+priv fn Layer.cut_at(mut l: Layer, from: Layer, r: Rounded, u: i64, v: i64) {
+    let (x, y) = (r.rect.x + u, r.rect.y + v)
+    let (pixel, share) = (std.bytes.load_u32_le(from.pixels, ((v * from.width + u) * 4).to_u64()), r.cover(x, y))
+    l.lay(x, y, if share == 255 { pixel } else { dimmed(pixel, share) })
 }
 
 fn dimmed(pixel: u32, share: u32) -> u32 {

@@ -60,13 +60,13 @@ test "a panel of all that fits is no wider than the output, and one more would b
     }
 }
 
-test "a place is a card's when it is inside its square" {
+test "a place is a card's when it is inside it" {
     let (w, h) = size(3)
     for y in 0..h {
         for x in 0..w {
             let want: Option<u64> = .None
             for i in 0..3u64 {
-                let r = scootui.draw.geom.Rect { x: PAD + i.to_i64() * (SIDE + GAP), y: PAD, w: SIDE, h: SIDE }
+                let r = scootui.draw.geom.Rect { x: PAD + i.to_i64() * (WIDTH + GAP), y: PAD, w: WIDTH, h: HEIGHT }
                 if r.holds(x, y) { want = .Some(i) }
             }
             assert at(x, y, 3) == want

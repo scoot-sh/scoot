@@ -225,7 +225,7 @@ fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, 
 
 priv fn Gpu.wash(mut g: Gpu, part: scoot.world.Rect, color: u32) needs { scoot_gl.Driver } { if color >> 24 == 255 { g.glass.fill(area(part), color) } else { g.glass.tint(area(part), color) } }
 
-priv fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, t: scoot_gl.Texture, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, t: scoot_gl.Texture, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
     if piece.flat is .Some(_) { g.wash(part, piece.color); return }
     g.glass.show(t, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) })
 }
@@ -379,7 +379,7 @@ pub fn Gpu.forget(mut g: Gpu, key: u64) needs { scoot_gl.Driver } {
 }
 
 /// What a client drew since is only sure to be seen when the driver is told.
-priv fn Gpu.look_again(mut g: Gpu, piece: scoot.world.Piece) needs { scoot_gl.Driver } {
+fn Gpu.look_again(mut g: Gpu, piece: scoot.world.Piece) needs { scoot_gl.Driver } {
     let .Some(i) = g.images.find_index({ x => x.key == piece.image }) else { return }
     if g.images[i].version == piece.version { return }
     g.images[i].version = piece.version

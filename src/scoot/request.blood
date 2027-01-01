@@ -97,6 +97,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwpIdleInhibitManagerV1 => w.inhibit_manager_request(c, id, scoot.zwp_idle_inhibit_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwpIdleInhibitorV1 => { let _ = scoot.zwp_idle_inhibitor_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?; w.drop_inhibitor(c, id, s) }
         .ExtOutputImageCaptureSourceManagerV1 => w.capture_source_manager_request(c, id, v, scoot.ext_output_image_capture_source_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtForeignToplevelImageCaptureSourceManagerV1 => w.window_source_manager_request(c, id, v, scoot.ext_foreign_toplevel_image_capture_source_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtImageCaptureSourceV1 => { let _ = scoot.ext_image_capture_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?; w.retire(c, id) }
         .ExtImageCopyCaptureManagerV1 => w.capture_manager_request(c, id, v, scoot.ext_image_copy_capture_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtImageCopyCaptureSessionV1 => w.capture_session_request(c, id, s, v, scoot.ext_image_copy_capture_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)

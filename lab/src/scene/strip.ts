@@ -28,12 +28,14 @@ export function useStrip(t: ComputedRef<Theme>) {
       : null
     return usableArea(out, th.desktop.layout.gap, bar)
   })
-  const widths = computed(() => {
-    const gap = t.value.desktop.layout.gap
-    const props = t.value.desktop.layout.columnWidths
-    return workspace.value.columns.map((c) => columnWidth(area.value.w, gap, props[c.width % props.length] ?? 0.5))
-  })
+  const widths = computed(() => columnWidths(workspace.value, area.value, t.value))
   return { area, widths }
+}
+
+/** The widths of a workspace's columns in `area`. */
+export function columnWidths(ws: WorkspaceModel, area: Rect, t: Theme): number[] {
+  const props = t.desktop.layout.columnWidths
+  return ws.columns.map((c) => columnWidth(area.w, t.desktop.layout.gap, props[c.width % props.length] ?? 0.5))
 }
 
 export interface PlacedWindow {

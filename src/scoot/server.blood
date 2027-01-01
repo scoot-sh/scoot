@@ -49,6 +49,9 @@ pub struct Server {
     /// When frames that the GPU gave a screen were last wanted in memory, if they
     /// still are there.
     recalled: u64 = 0
+    /// The client whose windows are drawn first, and how long they may take; see `sitter`.
+    priv sitter: u32 = 0
+    sitting_ns: u64 = SITTING_NS
     /// Commands started here, until they end.
     priv children: Vec<scootkit.proc.Child> = []
     /// When they are looked after next; 0 while nobody is there.
@@ -431,10 +434,11 @@ fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     s.world.advance(now)
     let tells = s.world.changed || s.world.ticking
     if s.world.changed { s.paint() }
-    if s.world.any_due() { s.recall() } else { s.let_go_of_frames(now) }
+    if s.world.is_due(false) { s.recall() } else { s.let_go_of_frames(now) }
     let alone = s.nested is .None
     s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
     s.painter.shoot(mut s.world, mut s.shapes)
+    s.portray()
     let covers = s.world.guard.state is .Closing
     let waits = s.show(now)
     if plain && !waits && s.world.versions() == had {

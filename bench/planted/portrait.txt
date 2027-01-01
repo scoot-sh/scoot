@@ -1,0 +1,94 @@
+# Pictures of single windows: scoot draws them, scootui asks for them, the switcher shows them.
+# scoot's own are seen by portrait_tests, sitter_tests and capture_tests.
+
+<<<< scoot/portrait.blood  # a picture of a window is given out behind the lock
+    if w.guard.is_shut() { return false }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # the shadow that a program draws round its window is in its picture
+round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(
+====
+0.0, round(
+>>>>
+
+<<<< scoot/portrait.blood  # a window of any size has a picture of any size
+std.num.clamp(round(w.pixels(o, n.to_f64())), 1, most)
+====
+std.num.max(round(w.pixels(o, n.to_f64())), 1)
+>>>>
+
+<<<< scoot/portrait.blood  # what is new on a subsurface is not in the picture
+    for child in w.clients[c].surfaces[s].children { h = tree_version(w, c, child, h) }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # the session of a window that closed never ends
+if w.clients[c].lenses[i].window == id && w.clients[c].lenses[i].live() { w.stop_lens(c, i) }
+====
+if w.clients[c].lenses[i].window == id && !w.clients[c].lenses[i].live() { w.stop_lens(c, i) }
+>>>>
+
+<<<< scoot/sitter.blood  # forty windows are drawn in one turn, and a key waits for them
+            if std.perf.now_ns() - from >= s.sitting_ns { s.sitter = c + 1; return }
+====
+>>>>
+
+<<<< scoot/sitter.blood  # the screen has a window's picture on it
+    s.painter.rise()
+====
+>>>>
+
+<<<< scootui/portrait.blood  # another window's picture on a card
+        if b == '-' { n = 0; digits = 0 }
+====
+        if b == '-' { digits = 0 }
+>>>>
+
+<<<< scootui/portrait.blood  # the switcher goes on looking at windows when it is closed
+    for l in sh.gallery.listed { sh.wire.call(l.handle, 0) }
+====
+>>>>
+
+<<<< scootui/portrait.blood  # a busy window has a picture taken of it sixty times a second
+        sh.gallery.all[i].at = now + PORTRAIT_NS
+    } else if
+====
+        sh.gallery.all[i].at = now
+    } else if
+>>>>
+
+<<<< scootui/portrait.blood  # nobody hears that a window has no picture, and the card waits
+            end_portrait(mut sh, i)
+            missed(mut sh, i)
+====
+            end_portrait(mut sh, i)
+>>>>
+
+<<<< scootui/portrait.blood  # red and blue are exchanged
+scootui.draw.layer.mean(rb, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb >> 32, n) << 16
+====
+scootui.draw.layer.mean(rb >> 32, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb, n) << 16
+>>>>
+
+<<<< scootui/draw/pieces.blood  # the bent ends of a picture's rows are not cut
+        let (a, b) = (std.num.max(left, bent), std.num.min(right, from.width - bent))
+====
+        let (a, b) = (left, right)
+>>>>
+
+<<<< scootlaunch/shots.blood  # the switcher is first drawn without pictures, and again with them
+    a.holds = .Some(std.sys.Clock.now() + HOLD_NS)
+====
+>>>>
+
+<<<< scootlaunch/switcher.blood  # the memory of pictures is kept when the switcher closes
+    a.forget_shots(true)
+====
+>>>>
+
+<<<< scootlaunch/shots.blood  # what is new on a window comes onto its neighbour's card
+a.fresh |= 1u32 << (i - a.range.from).to_u32()
+====
+a.fresh |= 2u32 << (i - a.range.from).to_u32()
+>>>>

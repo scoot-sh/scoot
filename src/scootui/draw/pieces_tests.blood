@@ -54,3 +54,15 @@ test "a cross that has no room for its lines leaves its place as it is" {
     }
     for b in l.pixels { assert b == 77 }
 }
+
+test "a layer cut round on another is the same as a picture that is" {
+    let side = 12i64
+    let p = squares(side)
+    let from = Layer { pixels: p.pixels.clone(), width: side, height: side }
+    for (x, y) in [(4i64, 4i64), (-3, -5), (14, 13), (-20, 2), (2, 40)] { for radius in [0i64, 1, 4, 6] {
+        let (one, other) = (Layer { pixels: Vec.filled(20 * 20 * 4, 9u8), width: 20, height: 20 }, Layer { pixels: Vec.filled(20 * 20 * 4, 9u8), width: 20, height: 20 })
+        one.cut_picture(p, x, y, radius)
+        other.cut_layer(from, x, y, radius)
+        assert one.pixels == other.pixels
+    } }
+}

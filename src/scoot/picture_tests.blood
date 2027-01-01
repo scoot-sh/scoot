@@ -96,7 +96,7 @@ test "redrawing what changed gives the whole picture" {
             if !why.is_empty() { bad.push(why) }
         }
         // A walk ends early when its client was sent away.
-        assert std.text.join(bad, "; ") == "" && compared == 331
+        assert std.text.join(bad, "; ") == "" && compared == 332
     }
 }
 

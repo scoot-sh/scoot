@@ -1,5 +1,5 @@
-/// Pictures of the output, and of the pointer alone, for who asks:
-/// ext-image-copy-capture. This side knows who waits for what; the painter
+/// Pictures of the output, of one window (`portrait`) and of the pointer alone, for who
+/// asks: ext-image-copy-capture. This side knows who waits for what; the painter
 /// has the pixels.
 namespace scoot.world
 
@@ -15,6 +15,8 @@ pub struct Lens {
     pub own: u32 = 0
     /// What it shows, or for the pointer where it has to be.
     pub output: u64 = 0
+    /// The window it shows, in place of an output.
+    pub window: u64 = 0
     /// Of the pointer's picture alone.
     pub pointer: bool = false
     /// Of the output with the pointer on it.
@@ -78,7 +80,8 @@ fn Lens.stands(l: Lens) -> bool { if l.pointer { l.own != 0 } else { l.id != 0 }
 /// Whether it can still show anything.
 pub fn Lens.live(l: Lens) -> bool { l.stands() && !l.over }
 
-pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32, output: u64, pointer: bool, paint: bool) {
+pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32, source: u32, pointer: bool, paint: bool) {
+    let (output, window) = source_at(source)
     let have: u64 = 0
     let i = w.clients[c].lenses.len()
     for k in 0..w.clients[c].lenses.len() {
@@ -87,26 +90,33 @@ pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32
     // The protocol has no error for this.
     if have >= 2 * MAX_LENSES { w.fail(c, manager, 0, "too many capture sessions"); return }
     w.claim(c, id, if pointer { .ExtImageCopyCaptureCursorSessionV1 } else { .ExtImageCopyCaptureSessionV1 }, version, i.to_u32())
-    let l = Lens { id: if pointer { 0 } else { id }, own: if pointer { id } else { 0 }, output, pointer, paint }
+    let l = Lens { id: if pointer { 0 } else { id }, own: if pointer { id } else { 0 }, output, window, pointer, paint }
     if i == w.clients[c].lenses.len() { w.clients[c].lenses.push(l) } else { w.clients[c].lenses[i] = l }
     let on = w.output_at(output)
-    if have >= MAX_LENSES || on is .None { w.clients[c].lenses[i].over = true; w.tell_stopped(c, i.to_u32()); return }
+    // Where the pointer is on a window nobody is told.
+    let sits = !pointer && w.window_at(window) is .Some(_)
+    if have >= MAX_LENSES || on is .None && !sits { w.clients[c].lenses[i].over = true; w.tell_stopped(c, i.to_u32()); return }
     w.lenses += 1
     // How large the pointer is the painter knows, and says it in its turn.
     if !pointer && on is .Some(o) { w.tell_room(c, i.to_u32(), Extent { w: w.outputs[o].width, h: w.outputs[o].height }) }
+    if sits && w.window_at(window) is .Some(k) && w.portrait_room(k) is .Some(room) { w.tell_room(c, i.to_u32(), room) }
+}
+
+/// Session `i` can show nothing any more.
+fn World.stop_lens(mut w: World, c: u32, i: u32) {
+    w.lenses -= 1
+    let held = w.clients[c].lenses[i].held
+    if held != NONE { w.fail_film(c, held, STOPPED) }
+    w.place_pointer(c, i, .None)
+    w.clients[c].lenses[i].over = true
+    w.tell_stopped(c, i)
 }
 
 /// Output `id` is gone, and so is what sessions on it could show.
 fn World.stop_lenses(mut w: World, id: u64) {
     for c in 0u32..w.clients.len().to_u32() {
         for i in 0u32..w.clients[c].lenses.len().to_u32() {
-            if w.clients[c].lenses[i].output != id || !w.clients[c].lenses[i].live() { continue }
-            w.lenses -= 1
-            let held = w.clients[c].lenses[i].held
-            if held != NONE { w.fail_film(c, held, STOPPED) }
-            w.place_pointer(c, i, .None)
-            w.clients[c].lenses[i].over = true
-            w.tell_stopped(c, i)
+            if w.clients[c].lenses[i].output == id && w.clients[c].lenses[i].live() { w.stop_lens(c, i) }
         }
     }
 }
@@ -310,6 +320,7 @@ fn World.mind_stroke(mut w: World, c: u32, s: u32) {
 }
 
 fn World.view(w: World, l: Lens) -> View {
+    if l.window != 0 { return View { version: if w.window_at(l.window) is .Some(i) { w.portrait_version(i) } else { 0 } } }
     let o = w.output_at(l.output) ?? 0
     let all = View { cursor: w.seat.cursor, strokes: w.strokes, shown: !w.pointer_hidden(), scale: w.outputs[o].scale }
     if l.pointer { return all }
@@ -323,6 +334,7 @@ fn World.view(w: World, l: Lens) -> View {
 pub fn World.lens_due(w: World, c: u32, i: u32) -> bool {
     let l: view Lens = w.clients[c].lenses[i]
     if !l.live() || w.clients[c].failed { return false }
+    if l.window != 0 { return w.sitter_due(c, i) }
     let fresh = l.held != NONE && l.done != .Some(w.view(l))
     if !l.pointer { return fresh }
     if l.id != 0 && l.told is .None { return true }
@@ -332,9 +344,12 @@ pub fn World.lens_due(w: World, c: u32, i: u32) -> bool {
     fresh || l.at != at
 }
 
-pub fn World.any_due(w: World) -> bool {
+pub fn World.any_due(w: World) -> bool { w.is_due(false) || w.is_due(true) }
+
+/// The same of sessions that are of a window, or of the others, which are of a frame.
+pub fn World.is_due(w: World, of_window: bool) -> bool {
     if w.lenses == 0 { return false }
-    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if w.lens_due(c, i) { return true } } }
+    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if (w.clients[c].lenses[i].window != 0) == of_window && w.lens_due(c, i) { return true } } }
     false
 }
 
@@ -401,8 +416,8 @@ fn World.capture_source_manager_request(mut w: World, c: u32, id: u32, v: u32, r
 
 fn World.capture_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_image_copy_capture_manager_v1.Request) {
     match r {
-        .CreateSession { session: new, source, options } => w.open_lens(c, id, new, v, source.slot.to_u64(), false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
-        .CreatePointerCursorSession { session: new, source, .. } => w.open_lens(c, id, new, v, source.slot.to_u64(), true, false)
+        .CreateSession { session: new, source, options } => w.open_lens(c, id, new, v, source.slot, false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
+        .CreatePointerCursorSession { session: new, source, .. } => w.open_lens(c, id, new, v, source.slot, true, false)
         .Destroy => w.retire(c, id)
     }
 }

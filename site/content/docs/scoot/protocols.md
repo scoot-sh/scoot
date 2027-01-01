@@ -28,8 +28,8 @@ read your files anyway.
 | `ext-foreign-toplevel-list-v1` | 1 | [Window lists](#window-lists-two-protocols), enumeration only. |
 | `wlr-foreign-toplevel-management-v1` | 3 | [Window lists](#window-lists-two-protocols), with `activate`, `close`, fullscreen and maximize. |
 | `wlr-output-management-v1` | 4 | [Display information](#display-information-wlr-output-management-v1), read-only. |
-| `ext-image-copy-capture-v1` | 1 | [Screen capture](#screen-capture-ext-image-copy-capture-v1), output only. |
-| `ext-image-capture-source-v1` | 1 | Output sources only; no toplevel source manager. |
+| `ext-image-copy-capture-v1` | 1 | [Screen capture](#screen-capture-ext-image-copy-capture-v1), of an output or of one window. |
+| `ext-image-capture-source-v1` | 1 | Output sources, and window sources from a handle of `ext-foreign-toplevel-list-v1`. |
 | `zwp_linux_dmabuf_v1` | 6 | [GPU-rendering clients](#gpu-rendering-clients-zwp_linux_dmabuf_v1): real dmabuf import, formats from the active renderer. |
 | `linux-drm-syncobj-v1` | 1 | [Explicit sync](#explicit-sync-linux-drm-syncobj-v1), **only on the `--tty` GPU scanout tier** and only where the DRM device supports syncobj timelines. |
 | `ext-session-lock-v1` | 1 | [Screen locking](#screen-locking-ext-session-lock-v1). |
@@ -66,10 +66,9 @@ read your files anyway.
   [Clipboard, drag-and-drop and input methods](#clipboard-drag-and-drop-and-input-methods)).
 - **`wlr-screencopy-v1`.** Capture tools use the `ext-` protocol instead:
   `grim` 1.5.0 and quickshell 0.3.1 (the base of DMS and Noctalia) both do.
-- **Capturing a single window.** Neither
-  `ext_foreign_toplevel_image_capture_source_manager_v1` nor
-  `hyprland-toplevel-export-v1` is advertised, so a shell's per-window
-  thumbnails take their fallback path at once.
+- **`hyprland-toplevel-export-v1`.** A shell that wants a picture of one
+  window uses the `ext-` protocols instead: see
+  [Screen capture](#screen-capture-ext-image-copy-capture-v1).
 - **Minimized windows.** scoot has no minimized state, so a taskbar's
   minimize button does nothing. The `xdg_toplevel` `wm_capabilities` event
   still lists `minimize`, so a client may show that button anyway.
@@ -671,9 +670,13 @@ grim -t ppm - | ...           # or to stdout
 To record video, use [`scoot record`](./backends.md#recording-a-headless-session),
 which keeps one capture session open and writes 60 fps.
 
-- **Outputs only.** Each output is captured from its own framebuffer. A
-  single window cannot be captured on its own, so DMS's window thumbnails
-  need a change on the shell side.
+- **An output or one window.** An output is captured as it is shown. A
+  window comes from a source that
+  `ext_foreign_toplevel_image_capture_source_manager_v1` makes of its handle
+  in the [window list](#window-lists-two-protocols). It is drawn by itself:
+  without what lies over it, its border, shadow and rounded corners, and also
+  when it is scrolled away or on another workspace. Its popups are not in it.
+  The size is the window's, in pixels of the output it is on.
 - **`wl_shm` buffers only, `Xrgb8888` or `Argb8888`.** `Xrgb8888` forces the
   image opaque even when `[appearance] background_color` is translucent;
   `Argb8888` keeps the alpha.
@@ -693,7 +696,8 @@ which keeps one capture session open and writes 60 fps.
   > **Symptom:** a recorder or remote-desktop server works for a while, then
   > every new session comes back `stopped`. It is leaking sessions (often on
   > reconnect); restart it.
-- **While locked, a capture sees the lock screen.**
+- **While locked, a capture of an output sees the lock screen**, and one of a
+  window waits until the screen is unlocked.
 - **On the GPU scanout tier a capture never sees a stale frame**, even under
   a fullscreen window shown directly: a capturing client keeps the output
   composited until about a second after its last capture.

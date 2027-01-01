@@ -293,7 +293,7 @@ priv fn seat_fault(w: World) -> str {
     let all = w.desktop()
     if w.seat.x < all.x0.to_f64() || w.seat.y < all.y0.to_f64() || w.seat.x > all.x1.to_f64() || w.seat.y > all.y1.to_f64() { return "the pointer is off the outputs" }
     if w.outputs.is_empty() { return "no output is left" }
-    for o in w.outputs { for l in w.clients { for x in l.lenses { if x.live() && w.output_at(x.output) is .None { return "a picture of an output that is gone" } } } }
+    for o in w.outputs { for l in w.clients { for x in l.lenses { if x.live() && w.output_at(x.output) is .None && w.window_at(x.window) is .None { return "a picture of what is gone" } } } }
     let known = w.layout.outputs()
     if known.len() != w.outputs.len() { return "the layout has other outputs" }
     for i in 0..known.len() {

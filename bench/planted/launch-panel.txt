@@ -11,7 +11,7 @@ c.chosen - std.num.min(c.chosen, n)
 >>>>
 
 <<<< scootlaunch/cards.blood
-slot < n && (x - PAD) % (SIDE + GAP) < SIDE
+slot < n && (x - PAD) % (WIDTH + GAP) < WIDTH
 ====
 slot < n
 >>>>

@@ -1,0 +1,363 @@
+/// Small pictures of other programs' windows, by `ext-image-copy-capture`: what is on each
+/// now, and again when something new is. They come as `News.Portrait`:
+///
+///     shell.portray([7, 9], 160, 100)     // these, each to fit in so many pixels; [] ends it
+///     .Portrait(id) => if shell.portrait(id) is .Some(picture) { ... }
+///     turn.expect(.Again, shell.portrays_at(), now)  ...  .Again => shell.portray_due(now)
+///
+/// A window is known by scoot's number for it, which is at the end of its identifier. Of the
+/// windows nothing is heard while none is asked for.
+namespace scootui.shell
+
+/// How long a picture is good before another is asked for. The compositor gives that one
+/// only once something has changed.
+const PORTRAIT_NS: u64 = 500_000_000
+/// How much memory first pictures may take on their way, if it is more than one. It is there
+/// for some milliseconds.
+priv const ON_THE_WAY: i64 = 33_554_432
+/// So many rows of a window are enough for one of its picture: more are hard to tell from it,
+/// and a large window takes no longer than a small one.
+priv const ROWS: i64 = 4
+/// The most files kept for the next pictures. Memory that is there already is written to in
+/// half the time.
+priv const SPARES: u64 = 2
+
+/// A window of the compositor's list, by the number of its object.
+@derive(Copy)
+priv struct Listed { handle: u32, window: Option<u64> = .None }
+
+priv struct Portrait {
+    window: u64
+    wanted: bool = true
+    session: u32 = 0
+    /// The size of the window, once it is told.
+    width: i64 = 0
+    height: i64 = 0
+    /// The picture that is on its way: its object, and where it will be.
+    frame: u32 = 0
+    buffer: u32 = 0
+    file: i32 = -1
+    frame_width: i64 = 0
+    frame_height: i64 = 0
+    /// When to ask for the next.
+    at: u64 = 0
+    /// One has come, and whether it, or word that there is none, has not been taken.
+    came: bool = false
+    small: Option<scootui.draw.layer.Layer> = .None
+}
+
+priv struct Gallery {
+    /// The two that make a session of a window.
+    sources: u32 = 0
+    camera: u32 = 0
+    /// The list of windows: its number among the globals, and the object while it is in use.
+    global: u32 = 0
+    list: u32 = 0
+    listed: Vec<Listed> = []
+    all: Vec<Portrait> = []
+    width: i64 = 0
+    height: i64 = 0
+    /// Files that nobody writes to any more, and how long each is.
+    spares: Vec<(i32, i64)> = []
+    /// For shrinking: what was read, and the sums of a row.
+    row: Vec<u8> = []
+    sums: Vec<u64> = []
+}
+
+/// Whether the compositor gives pictures of windows.
+pub fn Shell.can_portray(sh: Shell) -> bool { sh.gallery.sources != 0 && sh.gallery.camera != 0 && sh.gallery.global != 0 && sh.have.shm != 0 }
+
+/// Wants pictures of these windows and of no others, each as large as fits in `width` by
+/// `height`. Another size has them all come anew.
+pub fn Shell.portray(mut sh: Shell, windows: [u64], width: i64, height: i64) needs { scootkit.sys.Sys } {
+    if !sh.can_portray() { return }
+    let resized = (width, height) != (sh.gallery.width, sh.gallery.height)
+    if windows.len() == 0 { if sh.gallery.list != 0 { close_gallery(mut sh) }; return }
+    for i in 0..sh.gallery.all.len() {
+        if !resized && windows.any({ w => w == sh.gallery.all[i].window }) { continue }
+        end_portrait(mut sh, i)
+        sh.gallery.all[i].wanted = false
+    }
+    sh.gallery.all.retain({ p => p.wanted })
+    sh.gallery.width = width
+    sh.gallery.height = height
+    if sh.gallery.list == 0 {
+        let id = object(mut sh, .Titles)
+        sh.gallery.list = id
+        sh.wire.begin(sh.have.registry, 0)
+        sh.wire.uint(sh.gallery.global)
+        sh.wire.text(b"ext_foreign_toplevel_list_v1")
+        sh.wire.uint(1)
+        sh.wire.uint(id)
+        sh.wire.end()
+    }
+    for w in windows {
+        if sh.gallery.all.any({ p => p.window == w }) { continue }
+        sh.gallery.all.push(Portrait { window: w })
+        sit(mut sh, sh.gallery.all.len() - 1)
+    }
+}
+
+/// The newest picture of a window, once; `.None` if there is none to be had.
+pub fn Shell.portrait(mut sh: Shell, window: u64) -> Option<scootui.draw.layer.Layer> {
+    let .Some(i) = sh.gallery.all.find_index({ p => p.window == window }) else { return .None }
+    std.mem.take(mut sh.gallery.all[i].small)
+}
+
+/// When `portray_due` has something to do, by the clock.
+pub fn Shell.portrays_at(sh: Shell) -> Option<u64> {
+    let first: Option<u64> = .None
+    for p in sh.gallery.all { if p.at > 0 && p.frame == 0 && p.session != 0 && p.at < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(p.at) } }
+    first
+}
+
+/// Asks for the pictures whose time has come.
+pub fn Shell.portray_due(mut sh: Shell, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let busy: i64 = 0
+    for p in sh.gallery.all { if p.frame != 0 && !p.came { busy += p.frame_width * p.frame_height * 4 } }
+    for i in 0..sh.gallery.all.len() {
+        let p: view Portrait = sh.gallery.all[i]
+        if p.session == 0 || p.frame != 0 || p.width == 0 || p.at > now { continue }
+        let size = p.width * p.height * 4
+        // One that only waits for news is in nobody's memory yet.
+        if !p.came {
+            if busy > 0 && busy + size > ON_THE_WAY { continue }
+            busy += size
+        }
+        // Without memory it is tried again later, and nobody waits for it.
+        if !ask_portrait(mut sh, i) { sh.gallery.all[i].at = now + PORTRAIT_NS; missed(mut sh, i) }
+    }
+}
+
+/// Has a session of window `i` begin, if the compositor has named it.
+priv fn sit(mut sh: Shell, i: u64) {
+    let window = sh.gallery.all[i].window
+    if sh.gallery.all[i].session != 0 { return }
+    let .Some(k) = sh.gallery.listed.find_index({ l => l.window == .Some(window) }) else { return }
+    let source = object(mut sh, .Quiet)
+    sh.wire.begin(sh.gallery.sources, 0)
+    sh.wire.uint(source)
+    sh.wire.uint(sh.gallery.listed[k].handle)
+    sh.wire.end()
+    let session = object(mut sh, .Sitting)
+    sh.wire.begin(sh.gallery.camera, 0)
+    sh.wire.uint(session)
+    sh.wire.uint(source)
+    sh.wire.uint(0)
+    sh.wire.end()
+    end_object(mut sh, source, 0)
+    sh.gallery.all[i].session = session
+}
+
+/// Gives the compositor memory for a picture of window `i`; false when there is none.
+priv fn ask_portrait(mut sh: Shell, i: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let (width, height) = (sh.gallery.all[i].width, sh.gallery.all[i].height)
+    let size = width * height * 4
+    let file = if sh.gallery.spares.find_index({ s => s.1 == size }) is .Some(k) { let s = sh.gallery.spares[k]; let _ = sh.gallery.spares.try_remove(k); s.0 } else { try { std.os.into_raw(scootkit.sys.memfd(size.to_u64())?) } catch { std.os.Errno { .. } => return false } }
+    let theirs = try { std.os.Libc.fcntl(file, 1030, 3i32)? } catch { std.os.Errno { .. } => { scootkit.sys.close(file); return false } }
+    let pool = object(mut sh, .Quiet)
+    sh.wire.begin(sh.have.shm, 0)
+    sh.wire.uint(pool)
+    sh.wire.int(size)
+    sh.wire.end_giving(move std.os.from_raw(theirs))
+    let buffer = object(mut sh, .Quiet)
+    sh.wire.begin(pool, 0)
+    sh.wire.uint(buffer)
+    sh.wire.uint(0)
+    sh.wire.int(width)
+    sh.wire.int(height)
+    sh.wire.int(width * 4)
+    // ARGB: what shows through a window shows through its picture.
+    sh.wire.uint(0)
+    sh.wire.end()
+    end_object(mut sh, pool, 1)
+    let frame = object(mut sh, .Shot)
+    sh.wire.begin(sh.gallery.all[i].session, 0)
+    sh.wire.uint(frame)
+    sh.wire.end()
+    sh.wire.begin(frame, 1)
+    sh.wire.uint(buffer)
+    sh.wire.end()
+    sh.wire.call(frame, 3)
+    sh.gallery.all[i].frame = frame
+    sh.gallery.all[i].buffer = buffer
+    sh.gallery.all[i].file = file
+    sh.gallery.all[i].frame_width = width
+    sh.gallery.all[i].frame_height = height
+    true
+}
+
+/// The picture that was on its way is there, or never will be. Only if it is `there` is its
+/// file surely left alone from now on.
+priv fn end_frame(mut sh: Shell, i: u64, there: bool = false) needs { scootkit.sys.Sys } {
+    end_object(mut sh, sh.gallery.all[i].frame, 0)
+    end_object(mut sh, sh.gallery.all[i].buffer, 0)
+    let file = sh.gallery.all[i].file
+    if file >= 0 && there {
+        if sh.gallery.spares.len() >= SPARES && sh.gallery.spares.try_remove(0) is .Some(s) { scootkit.sys.close(s.0) }
+        sh.gallery.spares.push((file, sh.gallery.all[i].frame_width * sh.gallery.all[i].frame_height * 4))
+    } else if file >= 0 { scootkit.sys.close(file) }
+    sh.gallery.all[i].frame = 0
+    sh.gallery.all[i].buffer = 0
+    sh.gallery.all[i].file = -1
+}
+
+priv fn end_portrait(mut sh: Shell, i: u64) needs { scootkit.sys.Sys } {
+    end_frame(mut sh, i)
+    end_object(mut sh, sh.gallery.all[i].session, 1)
+    sh.gallery.all[i].session = 0
+}
+
+priv fn close_gallery(mut sh: Shell) needs { scootkit.sys.Sys } {
+    for i in 0..sh.gallery.all.len() { end_portrait(mut sh, i) }
+    sh.gallery.all = []
+    for l in sh.gallery.listed { sh.wire.call(l.handle, 0) }
+    sh.gallery.listed = []
+    // It says when it is over, and is let go then.
+    sh.wire.call(sh.gallery.list, 0)
+    sh.gallery.list = 0
+    for s in sh.gallery.spares { scootkit.sys.close(s.0) }
+    sh.gallery.spares = []
+    sh.gallery.row = []
+    sh.gallery.sums = []
+}
+
+priv fn titles_event(mut sh: Shell, e: scootkit.wire.Event) {
+    if e.opcode == 1 {
+        end_object(mut sh, e.object, 1)
+        if sh.gallery.list == e.object { sh.gallery.list = 0 }
+        return
+    }
+    if e.opcode != 0 { return }
+    let id = sh.wire.word(e, 0)
+    // One that came after its list was closed.
+    if e.object != sh.gallery.list || sh.gallery.listed.len() >= MAX_WINDOWS { sh.wire.call(id, 0) } else { sh.gallery.listed.push(Listed { handle: id }) }
+}
+
+/// Whether `e` was of a window of that list.
+priv fn listed_event(mut sh: Shell, e: scootkit.wire.Event) -> bool {
+    let .Some(k) = sh.gallery.listed.find_index({ l => l.handle == e.object }) else { return false }
+    if e.opcode == 0 {
+        sh.wire.call(e.object, 0)
+        let _ = sh.gallery.listed.try_remove(k)
+    } else if e.opcode == 4 {
+        let .Some(window) = number_of(sh.wire.bytes(e, 0)) else { return true }
+        sh.gallery.listed[k].window = .Some(window)
+        if sh.gallery.all.find_index({ p => p.window == window }) is .Some(i) { sit(mut sh, i) }
+    }
+    true
+}
+
+/// The number that an identifier ends with, past its last `-`.
+fn number_of(text: [u8]) -> Option<u64> {
+    let (n, digits): (u64, u64) = (0, 0)
+    for b in text {
+        if b == 0 { break }
+        if b == '-' { n = 0; digits = 0 } else if b >= '0' && b <= '9' && digits < 18 { n = n * 10 + (b - '0').to_u64(); digits += 1 } else { digits = 99 }
+    }
+    if digits > 0 && digits < 19 { .Some(n) } else { .None }
+}
+
+priv fn sitting_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(i) = sh.gallery.all.find_index({ p => p.session == e.object }) else { return }
+    match e.opcode {
+        0 => {
+            sh.gallery.all[i].width = std.num.min(sh.wire.word(e, 0), LONGEST).to_i64()
+            sh.gallery.all[i].height = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64()
+            // What was asked for in the old size is refused. Nobody waits for the next.
+            if sh.gallery.all[i].height == 0 { sh.gallery.all[i].width = 0 }
+            sh.gallery.all[i].at = 0
+        }
+        4 => sh.portray_due(0)
+        5 => {
+            end_portrait(mut sh, i)
+            missed(mut sh, i)
+        }
+        _ => {}
+    }
+}
+
+/// Says that a first picture will not come.
+priv fn missed(mut sh: Shell, i: u64) {
+    if sh.gallery.all[i].came { return }
+    sh.gallery.all[i].came = true
+    sh.news.push(.Portrait(sh.gallery.all[i].window))
+}
+
+priv fn shot_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys } {
+    if e.opcode != 3 && e.opcode != 4 { return }
+    let .Some(i) = sh.gallery.all.find_index({ p => p.frame == e.object }) else { return }
+    let now = std.sys.Clock.now()
+    if e.opcode == 3 {
+        let (w, h, file) = (sh.gallery.all[i].frame_width, sh.gallery.all[i].frame_height, sh.gallery.all[i].file)
+        let small = shrunk(mut sh.gallery, file, w, h)
+        sh.gallery.all[i].small = move small
+        sh.gallery.all[i].came = true
+        sh.news.push(.Portrait(sh.gallery.all[i].window))
+        sh.gallery.all[i].at = now + PORTRAIT_NS
+    } else if (sh.gallery.all[i].frame_width, sh.gallery.all[i].frame_height) == (sh.gallery.all[i].width, sh.gallery.all[i].height) {
+        sh.gallery.all[i].at = now + PORTRAIT_NS
+        missed(mut sh, i)
+    }
+    end_frame(mut sh, i, e.opcode == 3)
+    // There may be room for another now.
+    sh.portray_due(now)
+}
+
+/// How large a picture of `w` by `h` is where `width` by `height` are free: no larger than it is.
+pub fn fitted(w: i64, h: i64, width: i64, height: i64) -> (i64, i64) {
+    if w <= width && h <= height { return (w, h) }
+    if w * height >= h * width { (width, std.num.max((h * width + w / 2) / w, 1)) } else { (std.num.max((w * height + h / 2) / h, 1), height) }
+}
+
+/// The picture in `file` made to fit, each pixel the mean of those it covers, in `ROWS` rows if
+/// there are more.
+priv fn shrunk(mut g: Gallery, file: i32, w: i64, h: i64) -> Option<scootui.draw.layer.Layer> needs { std.os.Libc } {
+    let (tw, th) = fitted(w, h, g.width, g.height)
+    if tw <= 0 || th <= 0 { return .None }
+    let out: Vec<u8> = Vec.zeroed_u8((tw * th * 4).to_u64())
+    let stride = (w * 4).to_u64()
+    // Two sums a pixel, each of two channels.
+    g.sums.clear()
+    for _ in 0..tw * 2 { g.sums.push(0) }
+    for v in 0..th {
+        let (top, bottom) = (v * h / th, (v + 1) * h / th)
+        let n = std.num.min(bottom - top, ROWS)
+        for k in 0..n {
+            g.row.clear()
+            // From the middle of each share, so that they lie evenly.
+            let from = (top + (2 * k + 1) * (bottom - top) / (2 * n)).to_u64() * stride
+            while g.row.len() < stride {
+                let got = g.row.read_at(file, from + g.row.len(), stride - g.row.len()) catch { std.os.Errno { .. } => return .None }
+                if got == 0 { return .None }
+            }
+            add_row(g.row, mut g.sums, w, tw)
+        }
+        for u in 0..tw.to_u64() {
+            let n = n.to_u64() * ((u + 1) * w.to_u64() / tw.to_u64() - u * w.to_u64() / tw.to_u64())
+            let (rb, ag) = (g.sums[u * 2], g.sums[u * 2 + 1])
+            out.put_u32_le(((v * tw).to_u64() + u) * 4, scootui.draw.layer.mean(rb, n) | scootui.draw.layer.mean(ag, n) << 8 | scootui.draw.layer.mean(rb >> 32, n) << 16 | scootui.draw.layer.mean(ag >> 32, n) << 24)
+            g.sums[u * 2] = 0
+            g.sums[u * 2 + 1] = 0
+        }
+    }
+    .Some(scootui.draw.layer.Layer { pixels: out, width: tw, height: th })
+}
+
+/// Adds the pixels of a row to those of the smaller one that they fall in.
+@overflow(wrap)
+priv fn add_row(row: [u8], mut sums: Vec<u64>, w: i64, tw: i64) {
+    let x: u64 = 0
+    for u in 0..tw.to_u64() {
+        let end = ((u + 1) * w.to_u64() / tw.to_u64()) * 4
+        let (rb, ag): (u64, u64) = (0, 0)
+        while x < end {
+            let c = std.bytes.load_u32_le(row, x).to_u64()
+            rb += c & 0xff | (c & 0xff0000) << 16
+            ag += c >> 8 & 0xff | (c & 0xff000000) << 8
+            x += 4
+        }
+        sums[u * 2] += rb
+        sums[u * 2 + 1] += ag
+    }
+}

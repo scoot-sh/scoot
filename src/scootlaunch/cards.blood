@@ -5,7 +5,12 @@ namespace scootlaunch.cards
 /// The most cards in sight.
 priv const MOST: u64 = 7
 /// Lengths in the app's own pixels.
-pub const SIDE: i64 = 136
+pub const WIDTH: i64 = 180
+pub const HEIGHT: i64 = 174
+/// Where the picture of the window is: as far from the card's sides as from its top.
+pub const INSET: i64 = 10
+pub const SHOT_W: i64 = 160
+pub const SHOT_H: i64 = 100
 pub const PAD: i64 = scootui.draw.measure.PAD
 pub const GAP: i64 = scootui.draw.measure.STEP
 /// The most bars that say in which column a window is.
@@ -82,19 +87,19 @@ pub fn Cards.range(c: Cards, room: u64) -> Range {
 }
 
 /// How many cards fit on an output.
-pub fn room(width: i64) -> u64 { std.num.max((scootui.draw.geom.less(width, 2 * PAD + 2 * GAP) + GAP) / (SIDE + GAP), 1).to_u64() }
+pub fn room(width: i64) -> u64 { std.num.max((scootui.draw.geom.less(width, 2 * PAD + 2 * GAP) + GAP) / (WIDTH + GAP), 1).to_u64() }
 
 /// The size of a panel with `n` cards.
 pub fn size(n: u64) -> (i64, i64) {
     let many = std.num.max(n, 1).to_i64()
-    (2 * PAD + many * SIDE + (many - 1) * GAP, 2 * PAD + SIDE)
+    (2 * PAD + many * WIDTH + (many - 1) * GAP, 2 * PAD + HEIGHT)
 }
 
 /// Which of `n` cards is at a place.
 pub fn at(x: i64, y: i64, n: u64) -> Option<u64> {
-    if y < PAD || y >= PAD + SIDE || x < PAD { return .None }
-    let slot = ((x - PAD) / (SIDE + GAP)).to_u64()
-    if slot < n && (x - PAD) % (SIDE + GAP) < SIDE { .Some(slot) } else { .None }
+    if y < PAD || y >= PAD + HEIGHT || x < PAD { return .None }
+    let slot = ((x - PAD) / (WIDTH + GAP)).to_u64()
+    if slot < n && (x - PAD) % (WIDTH + GAP) < WIDTH { .Some(slot) } else { .None }
 }
 
 /// How many bars stand for `columns` columns, and which of them for `column`.

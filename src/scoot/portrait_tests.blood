@@ -1,0 +1,142 @@
+namespace scoot.world
+
+/// A session of the window that is `k`th on the client's list: its number.
+fn Stage.sits(mut e: Stage, k: u64, pointer: bool = false) -> u32 {
+    let source = e.g.fresh()
+    scoot.ask.ext_foreign_toplevel_image_capture_source_manager_v1_create_source(mut e.g.out, EASEL, source, e.g.ids(.ExtForeignToplevelHandleV1)[k])
+    e.g.say(mut e.w)
+    let own = e.g.fresh()
+    if pointer { scoot.ask.ext_image_copy_capture_manager_v1_create_pointer_cursor_session(mut e.g.out, CAMERA, own, source, POINTER) } else { scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut e.g.out, CAMERA, own, source, 1) }
+    scoot.ask.ext_image_capture_source_v1_destroy(mut e.g.out, source)
+    e.g.say(mut e.w)
+    if !pointer { return own }
+    let id = e.g.fresh()
+    scoot.ask.ext_image_copy_capture_cursor_session_v1_get_capture_session(mut e.g.out, own, id)
+    e.g.say(mut e.w)
+    id
+}
+
+test "a window by itself has a picture, and another once something is new on it" {
+    let e = up()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.go() == ""
+    let (big, small) = (e.sits(0), e.sits(1))
+    // It hears at once how large.
+    assert e.go() == "" && e.g.heard.contains((big, 0, 100)) && e.g.heard.contains((small, 0, 50)) && !e.due(1)
+    let (a, b) = (e.shoots(big, e.sheet(60, 100, 100, 1)), e.shoots(small, e.sheet(61, 50, 40, 0)))
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.shots == [a, b] && !e.due(1)
+    let c = e.shoots(big, e.sheet(62, 100, 100, 1))
+    // What is new on the screen or on another window is not new here.
+    assert e.go() == "" && !e.due(2)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.go() == "" && !e.due(3)
+    e.g.show(mut e.w, e.s, e.x, BIG)
+    assert e.go() == "" && e.due(3)
+    expose(mut e.w, 3, CARD_SIZE)
+    assert e.go() == "" && e.g.shots == [a, b, c]
+}
+
+test "what is new on a part of a window is new on the window" {
+    let e = up()
+    let part = e.surface()
+    let sub = e.g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, part, e.s)
+    e.g.say(mut e.w)
+    scoot.ask.wl_subsurface_set_desync(mut e.g.out, sub)
+    scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, part)
+    e.g.show(mut e.w, e.s, e.x, BIG)
+    let (id, b) = (e.sits(0), e.sheet(60, 100, 100, 1))
+    let _ = e.shoots(id, b)
+    assert e.go() == ""
+    let pieces: Vec<Piece> = []
+    e.w.portrait(0, Extent { w: 100, h: 100 }, mut pieces)
+    assert pieces.len() == 2 && pieces[0].seen == Rect.sized(0, 0, 100, 100) && pieces[1].seen == Rect.sized(0, 0, 50, 40)
+    expose(mut e.w, 1, CARD_SIZE)
+    let _ = e.shoots(id, b)
+    assert e.go() == "" && !e.due(1)
+    scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, part)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    let _ = e.shoots(id, b)
+    // Moved, which is so once the window says it.
+    scoot.ask.wl_subsurface_set_position(mut e.g.out, sub, 9, 9)
+    assert e.go() == "" && !e.due(1)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.due(1)
+}
+
+test "a window that has another size says so, and the old one no longer fits" {
+    let e = up()
+    let (id, b) = (e.sits(0), e.sheet(60, 100, 100, 1))
+    let f = e.shoots(id, b)
+    assert e.go() == "" && e.due(1)
+    e.g.show(mut e.w, e.s, e.x, SMALL)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.heard.contains((id, 0, 50)) && e.g.heard.contains((f, 4, MISFIT))
+    let g = e.shoots(id, e.sheet(61, 50, 40, 1))
+    assert e.go() == ""
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.shots.contains(g)
+}
+
+test "a window that claims to be vast has a picture no larger than its screen" {
+    let e = up()
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 0, 0, 100, 100)
+    let view = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, view, e.s)
+    e.g.say(mut e.w)
+    scoot.ask.wp_viewport_set_destination(mut e.g.out, view, 30_000, 30_000)
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 0, 0, 30_000, 30_000)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let id = e.sits(0)
+    assert e.w.portrait_room(0) == .Some(Extent { w: 400, h: 300 }) && e.go() == "" && e.g.heard.contains((id, 0, 400))
+}
+
+test "who waits for a window hears it when that closes, and who comes too late as well" {
+    let e = up()
+    let id = e.sits(0)
+    let f = e.shoots(id, e.sheet(60, 100, 100, 1))
+    // Of where the pointer is on it nobody hears.
+    let pointer = e.sits(0, true)
+    assert e.go() == "" && e.g.times(pointer, 5) == 1 && e.w.lenses == 1
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    assert e.go() == "" && e.g.heard.contains((f, 4, STOPPED)) && e.g.times(id, 5) == 1 && e.w.lenses == 0 && !e.due(1)
+    let late = e.sits(0)
+    assert e.go() == "" && e.g.times(late, 5) == 1 && e.w.lenses == 0
+}
+
+test "a window without a picture is waited for, and so is one behind a lock" {
+    let e = stage()
+    let (s, x, _) = e.g.open(mut e.w)
+    assert e.go() == ""
+    let id = e.sits(0)
+    assert e.go() == "" && e.g.times(id, 0) == 0 && !e.due(1)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.heard.contains((id, 0, 100))
+    let f = e.shoots(id, e.sheet(60, 100, 100, 1))
+    let _ = e.g.locks(mut e.w)
+    assert e.w.guard.is_shut() && !e.w.sitter_due(e.g.c, 0)
+    expose(mut e.w, 2, CARD_SIZE)
+    let _ = e.g.hear(mut e.w)
+    assert !e.g.shots.contains(f)
+}
+
+test "the shadow that a program draws round its window is not in its picture" {
+    let e = up()
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 10, 20, 80, 70)
+    e.g.show(mut e.w, e.s, e.x, BIG)
+    assert e.go() == ""
+    let pieces: Vec<Piece> = []
+    assert e.w.portrait_room(0) == .Some(Extent { w: 80, h: 70 })
+    e.w.portrait(0, Extent { w: 80, h: 70 }, mut pieces)
+    assert pieces.len() == 1 && pieces[0].whole == Rect.sized(-10, -20, 100, 100) && pieces[0].seen == Rect.sized(0, 0, 80, 70)
+}

@@ -5,8 +5,8 @@
 // scoot owns the switcher (the focus history, the cycle, every key) and the
 // UI draws what its `switcher` event says: a centered strip of cards on the
 // output the cycle opened on, most recent first, the previous window
-// selected. Each card: the app icon (or its letter tile in the app's
-// color), the title cut with an ellipsis, and where the window sits (its
+// selected. Each card: a small picture of the window with the app icon (or its
+// letter tile in the app's color) on a corner, the title cut with an ellipsis, and where the window sits (its
 // workspace number and one bar per column of that strip, its own lit in the
 // app's color). The selected card is lifted off the panel, washed in its
 // app's color and ringed in the color the window's focus ring takes.
@@ -19,11 +19,16 @@ import type { WorkspaceModel } from "../state"
 /** The most cards shown at once; past it the strip scrolls around the selection. */
 export const MAX_CARDS = 7
 /** A card, logical px. */
-export const CARD_W = 136
-export const CARD_H = 136
-/** The icon's side and its top inset in a card. */
-export const ICON = 56
-export const ICON_TOP = 18
+export const CARD_W = 180
+export const CARD_H = 174
+/** What the picture of the window has to fit in, as far from the card's sides as from its top; its corners, and its hairline out of 255 of the ink. */
+export const SHOT_W = 160
+export const SHOT_H = 100
+export const SHOT_RADIUS = 6
+export const SHOT_LINE = 36
+/** The app's icon on the picture's lower left corner, and how far from its sides. */
+export const ICON = 32
+export const ICON_INSET = 4
 /** The panel's inset around the cards and the gap between two. */
 export const PAD = SURFACE_PAD
 export const GAP = STEP
@@ -51,6 +56,13 @@ export function fit(outputWidth: number): number {
 export function panelSize(shown: number): { w: number; h: number } {
   const n = Math.max(1, shown)
   return { w: 2 * PAD + n * CARD_W + (n - 1) * GAP, h: 2 * PAD + CARD_H }
+}
+
+/** How large the picture of a `w` by `h` window is on a card (src/scootui/portrait.blood fitted): never larger than the window. */
+export function fitted(w: number, h: number): { w: number; h: number } {
+  if (w <= SHOT_W && h <= SHOT_H) return { w, h }
+  if (w * SHOT_H >= h * SHOT_W) return { w: SHOT_W, h: Math.max(1, Math.floor((h * SHOT_W + Math.floor(w / 2)) / w)) }
+  return { w: Math.max(1, Math.floor((w * SHOT_H + Math.floor(h / 2)) / h)), h: SHOT_H }
 }
 
 /** The cards on screen: at most `fitCount` (and MAX_CARDS), the selection in view, centered as the ends allow (model.rs Model::window). */

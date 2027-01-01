@@ -1,0 +1,97 @@
+/// A window of which a part lies in a dma-buf, drawn by itself: either way as from plain memory.
+namespace scoot.world
+
+/// A window of 40 by 30 in plain memory, and on it a part of 20 by 10 from the same bytes.
+priv fn patched(file: i32, in_pool: bool, patch_alone: bool) -> World {
+    let w = World.new(200, 100)
+    w.keymap = -1
+    let g = greet(mut w, file)
+    let (s, x, _) = g.open(mut w)
+    let small = g.fresh()
+    if in_pool { scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, small, 4800, 20, 10, 80, 0) } else {
+        small += 1
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, small - 1)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, small - 1, file, 0, 4800, 80, 0, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut g.out, small - 1, small, 20, 10, ARGB, 0)
+    }
+    g.say(mut w)
+    if patch_alone { g.show(mut w, s, x, small); return w }
+    let plain = g.fresh()
+    scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, plain, 0, 40, 30, 160, 0)
+    g.say(mut w)
+    let part = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, part)
+    g.say(mut w)
+    let sub = g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, part, s)
+    g.say(mut w)
+    scoot.ask.wl_subsurface_set_position(mut g.out, sub, 5, 7)
+    scoot.ask.wl_surface_attach(mut g.out, part, small, 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, part)
+    g.show(mut w, s, x, plain)
+    w
+}
+
+/// The picture of its window; the frame of the screen has to come through it whole.
+priv fn sat(w: World, mut g: Option<scoot.glass.Gpu>) -> Vec<u8> needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } {
+    let p = scoot.paint.Painter.new(200, 100)
+    for i in 0u64..20_000 { p.frame.put_u32_le(i * 4, i.to_u32()) }
+    let before = p.frame.clone()
+    let .Some(size) = w.portrait_room(0) else { return [] }
+    let out: Vec<u8> = []
+    // Twice: the second finds the first in the memory it gets.
+    for _ in 0..2 {
+        p.sit(w, 0, size)
+        for k in 0..p.sitter.len() {
+            let piece = p.sitter[k]
+            let fine = if piece.image == 0 { p.sketch(piece) } else if g.take() is .Some(x) { let why = x.lift(mut p, w, piece, k == 0); g = .Some(x); why.is_empty() } else { p.sketch(piece) }
+            if !fine { return [] }
+        }
+        out = []
+        out.push_bytes(p.frame.view_range(0, (size.w * size.h * 4).to_u64()))
+        p.rise()
+    }
+    let same = p.frame == before && p.width == 200 && p.height == 100
+    p.close()
+    if same { out } else { [] }
+}
+
+priv fn both_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
+    let pixels: Vec<u8> = Vec.zeroed_u8(48_000)
+    for i in 0u32..1400 { let a = if i < 1200 { 255 } else { i % 256 }; pixels.put_u32_le(i.to_u64() * 4, a << 24 | (i % 50 * a / 255) << 16 | (i % 90 * a / 255) << 8 | a / 2) }
+    let (file, memory) = scoot.sys.shared(pixels)?
+    if file < 0 { return "there is no /dev/udmabuf" }
+    let plain = scoot.sys.sealed(pixels)?
+    let why = ""
+    for alone in [false, true] {
+        let none: Option<scoot.glass.Gpu> = .None
+        let want = sat(patched(plain, true, alone), mut none)
+        let planes: [Plane; 4] = [Plane {}; 4]
+        planes[0] = Plane { there: true, fd: file, offset: 4800, stride: 80 }
+        if g.take() is .Some(x) {
+            if !x.take_in(1, Trial { client: 0, params: 0, code: ARGB, modifier: LINEAR, width: 20, height: 10, flipped: false, planes }) { why = "the GPU will not" }
+            g = .Some(x)
+        }
+        let got = sat(patched(file, false, alone), mut g)
+        if g.take() is .Some(x) { x.forget(1); g = .Some(x) }
+        if want.is_empty() || got.len() != want.len() { return "no picture" }
+        let d = apart(got, want, if alone { 20 } else { 40 })
+        if d.0 > 0 { why = d.1 }
+    }
+    for fd in [file, memory, plain] { scoot.sys.close(fd) }
+    why
+}
+
+test "a part of a window in a dma-buf is in its picture as plain memory is" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } {
+            let none: Option<scoot.glass.Gpu> = .None
+            assert both_ways(mut none)? == ""
+            if !gpu_allowed() { return }
+            // As small as it is where the screens draw on the GPU alone.
+            let g: Option<scoot.glass.Gpu> = .Some(try { scoot.glass.Gpu.open(1, 1)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } })
+            assert both_ways(mut g)? == ""
+            if g is .Some(x) { x.close() }
+        }
+    }
+}

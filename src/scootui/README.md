@@ -15,6 +15,7 @@ its own `pointer`.
 | `fonts`, `fontconfig` | the one font finder: by option, file, family, then the usual ones |
 | `spare` | letters that an app's font lacks, from the machine's other fonts |
 | `icons` | icon themes; SVG by `scoot-svg` |
+| `portrait` | small pictures of other programs' windows, while an app wants them |
 | `cover` | what the lock and the login screen put on each output, and which part of it is owed |
 | `frost`, `frost_watch` | the wallpaper daemon's blurred pictures behind a surface |
 | `draw/` | text, outlines, panels, fields, rows, shadows and motion, on the CPU |
