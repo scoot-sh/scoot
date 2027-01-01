@@ -126,6 +126,7 @@ pub fn World.get_device(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, ve
         d.owed[which] = hears(kind, version, which) && (everywhere(kind) || w.seat.keyboard.client == c && w.has_source(w.picks[which]))
     }
     w.clients[c].devices.push(d)
+    w.clients[c].knows = .None
     w.clients[c].owed = true
     w.serve(c)
 }

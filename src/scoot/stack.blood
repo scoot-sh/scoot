@@ -285,8 +285,9 @@ pub fn World.settle(mut w: World) {
     w.rescaled = false
     if w.owing { configure_windows(mut w) }
     if moved {
-        w.own_menus()
         w.yield_menus()
+        // Not while a press that closed a menu has yet to say which window is next.
+        if !w.seat.judging { w.own_menus(); w.yield_menus() }
         w.refit_popups()
         w.travel()
         restack(mut w)

@@ -41,11 +41,15 @@ priv fn World.note_loan(mut w: World, l: Lent, serial: u32) {
 /// Tells client `c` what there is to paste, which only who has the keyboard knows; false
 /// when it has too much to read still.
 priv fn World.lend_clips(mut w: World, c: u32) -> bool {
-    if w.seat.keyboard.client == c { return true }
+    let news = [w.picks[0].key, w.picks[1].key]
+    // Each offer is an object that stays until the client lets go of it.
+    if w.seat.keyboard.client == c || w.clients[c].knows == .Some(news) { return true }
     w.clients[c].borrows = true
     w.offer_all(c)
     w.clients[c].borrows = false
-    !w.clients[c].devices.any({ d => d.is_late() })
+    if w.clients[c].devices.any({ d => d.is_late() }) { return false }
+    w.clients[c].knows = .Some(news)
+    true
 }
 
 /// The window, if input can be for it alone.
@@ -157,6 +161,8 @@ pub fn World.return_keyboard(mut w: World, l: Lent) {
     let (c, old) = (l.spot.client, w.seat.keyboard)
     w.agent_lent(l.window, .None)
     if l.here { w.say_mods(); return }
+    // Without the keyboard some programs forget what there is to paste.
+    w.clients[c].knows = .None
     for k in 0..w.clients[c].keyboards.len() {
         let (to, serial) = (w.to(c, w.clients[c].keyboards[k]), w.next_serial())
         scoot.wl_keyboard.send_leave(mut w.clients[c].out, to, serial, w.clients[c].surfaces[l.spot.surface].id)
@@ -274,6 +280,8 @@ priv fn World.types_in(w: World, id: u64) -> bool {
 /// that has not got the keyboard. It is up then, and has the keys that are for its window;
 /// but those of the seat stay where they are, and no click elsewhere closes it.
 fn World.borrows(w: World, i: u64, serial: u32) -> bool {
+    // Behind the lock none opens.
+    if w.guard.is_shut() { return false }
     let c = w.popups[i].client
     let under = if w.popup_of(c, w.popups[i].parent) is .Some(k) { w.popups[k].lent } else { false }
     if !under && (serial == 0 || !w.clients[c].lent.any({ x => x == serial })) { return false }

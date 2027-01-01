@@ -167,6 +167,7 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     w.ime.passed.clear()
     if w.has_id(old) {
         w.clients[old.client].copies_until = 0
+        w.clients[old.client].knows = .None
         w.leave_inputs(old.client, true)
         let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
         for i in 0..w.clients[c].keyboards.len() {

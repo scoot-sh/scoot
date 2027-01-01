@@ -158,7 +158,7 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
 - A program cannot use it to bring itself to the front. A new window that the
   program opens takes the focus as always.
 
-It is refused, with an `error` that says why and nothing sent, when:
+It is refused, with an `error` that says why and no input sent, when:
 
 | Case | What to do |
 | --- | --- |

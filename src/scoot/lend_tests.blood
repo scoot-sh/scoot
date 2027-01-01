@@ -351,3 +351,81 @@ test "a menu of the window in focus leaves the keyboard to a panel that was clic
     let _ = e.w.act(back)
     assert e.go() == "" && !e.w.popups[0].lent && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
 }
+
+/// A menu of guest `i` on its window `x`.
+priv fn Desk.pops(mut d: Desk, i: u64, x: u32, serial: u32) -> u32 {
+    let e = Stage { w: std.mem.replace(mut d.w, World.new(1, 1)), g: std.mem.replace(mut d.guests[i], Guest { c: 0 }), s: 0, x }
+    let (s, _, _) = e.menu(serial)
+    let Stage { w, g, .. } = move e
+    d.w = w
+    d.guests[i] = g
+    s
+}
+
+/// Three programs side by side; an ordinary menu of the first is open, the second's window is
+/// in focus and has a menu that was asked for by input for it alone.
+priv fn two_menus() -> Desk fails { Unlent } {
+    let d = Desk { w: World.new(2400, 300) }
+    d.w.keymap = 7
+    let xs: Vec<u32> = []
+    for i in 0i32..3 {
+        let g = greet(mut d.w, 50 + i)
+        let (s, x, _) = g.open(mut d.w)
+        g.show(mut d.w, s, x, BIG)
+        xs.push(x)
+        d.guests.push(g)
+    }
+    let _ = d.go()
+    d.press_on(0)
+    let _ = d.pops(0, xs[0], d.w.clients[0].recent[0])
+    let _ = d.go()
+    let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: d.w.windows[1].id }))
+    let _ = d.go()
+    d.w.tick(d.w.windows[1].id, 20.0, 20.0)?
+    let _ = d.pops(1, xs[1], d.w.clients[1].lent[7])
+    assert d.go() == "" && d.w.menu() == .Some(0) && d.w.popups[1].lent && d.w.popups[1].phase is .Shown
+    d
+}
+
+priv fn Desk.press_on(mut d: Desk, i: u64) {
+    let t = d.w.windows[i].slot
+    d.w.point(6, t.x0.to_f64() + 80.0, t.y0.to_f64() + 80.0)
+    d.w.button(7, 0x110, true)
+    d.w.button(8, 0x110, false)
+}
+
+test "a press that closes a menu is for the window under it, whoever else has one open" {
+    let d = two_menus()?
+    d.press_on(2)
+    assert d.go() == "" && d.w.menu() is .None && d.w.seat.keyboard.client == 2 && d.guests[2].times(POINTER, 3) == 2 && d.w.popups[1].lent
+    // And on the one with the other menu: that is its own now.
+    let d = two_menus()?
+    d.press_on(1)
+    assert d.go() == "" && d.w.seat.keyboard.client == 1 && !d.w.popups[1].lent && d.w.seat.keyboard.surface == d.w.popups[1].surface
+}
+
+test "click after click leaves one offer with a program, and each new keyboard another" {
+    let d = desk()
+    let (device, _) = d.gives(0, ["text/plain"])
+    let (own, mine) = d.gives(1, ["text/html"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, mine, 1)
+    assert d.go() == ""
+    let id = d.w.windows[0].id
+    d.w.tick(id, 20.0, 20.0)?
+    assert d.go() == ""
+    let first = d.pastes(0, device, 0)
+    for _ in 0..5 { d.w.tick(id, 20.0, 20.0)?; assert d.go() == "" && d.pastes(0, device, 0) == first }
+    d.w.tap(id, 30)?
+    d.w.tick(id, 20.0, 20.0)?
+    assert d.go() == "" && d.guests[0].heard.count({ x => x.0 == device && x.1 == 5 }) == 1 && d.pastes(0, device, 0) != first
+}
+
+test "behind the lock no menu waits for the unlock" {
+    let e = twins()
+    e.w.tick(e.w.windows[0].id, 20.0, 20.0)?
+    let serial = e.w.clients[0].lent[7]
+    let _ = e.g.locks(mut e.w)
+    e.w.settle()
+    let (_, _, _) = e.menu(serial)
+    assert e.go() == "" && e.w.popups.all({ p => p.phase is .Over && !p.lent })
+}

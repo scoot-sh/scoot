@@ -102,5 +102,31 @@ serial
 
 <<<< scoot/seat.blood  # who had the keyboard and lost it may copy still
         w.clients[old.client].copies_until = 0
+        w.clients[old.client].knows
+====
+        w.clients[old.client].knows
+>>>>
+
+<<<< scoot/stack.blood  # a press that closes one menu hands the keyboard to another
+if !w.seat.judging { w.own_menus(); w.yield_menus() }
+====
+w.own_menus(); w.yield_menus()
+>>>>
+
+<<<< scoot/lend.blood  # each click leaves an offer with the program
+ || w.clients[c].knows == .Some(news) { return true }
+====
+ { return true }
+>>>>
+
+<<<< scoot/lend.blood  # a menu that is asked for behind the lock waits there
+    if w.guard.is_shut() { return false }
+    let c = w.popups
+====
+    let c = w.popups
+>>>>
+
+<<<< scoot/lend.blood  # who lost a lent keyboard is not told again what there is to paste
+    w.clients[c].knows = .None
 ====
 >>>>
