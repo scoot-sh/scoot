@@ -2,7 +2,7 @@
 """bloodtest-plants.py [LIST...]: does bloodtest pick the test that notices a bug? Each bug of
 planted/*.txt is planted in a copy of src/, bloodtest is asked what it would run, and nothing
 runs: the package of the test that caught the bug has to be among it, and where that test is not
-known, the bug's own package and all that use it. Which test it is comes
+known, the bug's own package, or all that use it if that has no tests. Which test it is comes
 from --memory (the file of `plants`, as far as the sources are the same) and from --said FILE,
 logs of `plants`, such as those of the night. Needs bloodtest, blood and git on PATH.
 
@@ -118,14 +118,14 @@ def main():
                 finally: open(file, "w").write(was)
             finally: copies.put(c)
             test = by.get((p.list, p.line), ""); own = p.path.split("/")[0]; names = {n for n, _ in got}
-            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [w for w in (own, *users(own)) if w in tests]; lost = [w for w in whose if w not in names]
+            whose = [at[test.split(".")[0]]] if test.split(".")[0] in at else [own] if own in tests else users(own); lost = [w for w in whose if w not in names]
             with lock:
                 share.append(len(names)); picks.write(f"{p.list}:{p.line}\t{p.path}\t{' '.join(sorted(names))}\n")
                 if test: told.append(p)
                 if not whose: alone.append(p)
                 if test and whose != [own]: far.append(p)
                 if lost:
-                    missed.append(p); print(f"PASSED OVER {p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {' '.join(lost)} is not picked, {f'caught by {test}' if test else 'though it uses it'}; picked: {' '.join(sorted(names)) or 'nothing'}", flush=True)
+                    missed.append(p); print(f"PASSED OVER {p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {' '.join(lost)} is not picked, {f'caught by {test}' if test else 'though it is the one to see it'}; picked: {' '.join(sorted(names)) or 'nothing'}", flush=True)
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, asked))
     finally: shutil.rmtree(top, ignore_errors=True)
     print(f"{len(asked)} tried in {time.time() - began:.0f} s, of {len(told)} the test is known, {len(far)} of them are seen only by another package's; packages picked: {statistics.median(share):g} at the median, {sum(share) / len(share):.1f} on average, {max(share)} at most ({share.count(max(share))} times); that no test could catch, so not judged: {len(alone)}; passed over: {len(missed)}")
