@@ -1499,7 +1499,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
         # What else an arm64 runner does there would be lost.
         steps = re.findall(r"(?m)^      - name: (.*)\n(?:        if: (.*)\n)?", here)
         self.assertEqual([n for n, cond in steps if "== 'machines'" not in cond],
-                         ["Allow unprivileged user namespaces", "The packages, and hostile clients"])
+                         ["The packages, and hostile clients"])
 
     def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
         got = self.run_event("workflow_dispatch", "", only="blood")

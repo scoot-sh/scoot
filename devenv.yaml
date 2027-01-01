@@ -8,10 +8,10 @@
 inputs:
   nixpkgs:
     url: git+https://github.com/NixOS/nixpkgs?rev=78cc855faf4382e44b781c23bf9f456b924ef0e2&shallow=1
-  # The Blood compiler, of the same tag as in flake.nix; scripts/update-blood
+  # The Blood compiler, of the same commit as in flake.nix; scripts/update-blood
   # moves both.
   blood-nix:
-    url: git+https://github.com/steveyackey/blood-nix?ref=refs/tags/v0.0.28&shallow=1
+    url: git+https://github.com/steveyackey/blood-nix?rev=3e0aeab34ee4b53d2e5fec0b1fe732ad180ea88f&shallow=1
     inputs:
       nixpkgs:
         follows: nixpkgs

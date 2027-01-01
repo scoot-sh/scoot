@@ -5,9 +5,11 @@
 #     scripts/update-blood 0.0.28     # this one
 #     scripts/update-blood --pin-only [VERSION]
 #
-# The compiler comes from https://github.com/steveyackey/blood-nix, whose tags are
-# Blood's versions; it follows a release of Blood by itself, some minutes later.
-# This writes the tag into flake.nix and devenv.yaml, which `nix develop` and
+# The compiler comes from https://github.com/steveyackey/blood-nix; it follows a
+# release of Blood by itself, some minutes later. Its tags are Blood's versions, but
+# what it mends of its own between two releases is on its main alone. So this takes
+# main, and a tag only for a VERSION that main no longer has.
+# It writes the commit into flake.nix and devenv.yaml, which `nix develop` and
 # `devenv shell` read, and a copy of what blood-nix says of the archives into
 # nix/blood-release.json, for what runs without Nix (scripts/blood-sbom); the build
 # refuses a copy that is not the compiler's. Then, unless --pin-only, it locks
@@ -37,42 +39,51 @@ if [ "${1:-}" = --pin-only ]; then
 fi
 [ $# -le 1 ] || die "usage: scripts/update-blood [--pin-only] [VERSION]"
 
+wanted=
 if [ $# = 1 ]; then
-    version=${1#v}
-else
-    tags=$(git ls-remote --tags --refs "$from" 'v*') || die "cannot reach $from"
-    version=$(printf '%s\n' "$tags" | sed -n 's,.*refs/tags/v\([0-9.]*\)$,\1,p' | sort -t . -k1,1n -k2,2n -k3,3n | tail -1)
-    [ -n "$version" ] || die "$from has no tag of a version"
+    wanted=${1#v}
+    # It goes into a git command.
+    printf '%s\n' "$wanted" | grep -Eqx '[0-9]+(\.[0-9]+)+' || die "not a version: $wanted"
 fi
-# It goes into a URL and into Nix code.
-printf '%s\n' "$version" | grep -Eqx '[0-9]+(\.[0-9]+)+' || die "not a version: $version"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM HUP
-git -c advice.detachedHead=false clone -q --depth 1 --branch "v$version" "$from" "$work/blood-nix" 2>"$work/said" ||
-    { cat "$work/said" >&2; die "blood-nix has no Blood $version"; }
-new=$work/blood-nix/nix/blood-release.json
-[ -f "$new" ] || die "blood-nix v$version has no nix/blood-release.json: look where it names the archives now"
-said=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$new")
-[ "$said" = "$version" ] || die "the tag v$version of blood-nix has Blood ${said:-of no version}"
+theirs=$work/blood-nix
+new=$theirs/nix/blood-release.json
+version_there() {
+    [ -f "$new" ] || die "blood-nix has no nix/blood-release.json: look where it names the archives now"
+    sed -n 's/^  "version": "\(.*\)",$/\1/p' "$new"
+}
+git clone -q --depth 1 "$from" "$theirs" 2>"$work/said" || { cat "$work/said" >&2; die "cannot reach $from"; }
+version=$(version_there)
+if [ -n "$wanted" ] && [ "$wanted" != "$version" ]; then
+    git -C "$theirs" fetch -q --depth 1 origin "refs/tags/v$wanted" 2>"$work/said" ||
+        { cat "$work/said" >&2; die "blood-nix has no Blood $wanted"; }
+    git -C "$theirs" -c advice.detachedHead=false checkout -q FETCH_HEAD
+    version=$(version_there)
+    [ "$version" = "$wanted" ] || die "the tag v$wanted of blood-nix has Blood ${version:-of no version}"
+fi
+# They go into URLs and into Nix code.
+printf '%s\n' "$version" | grep -Eqx '[0-9]+(\.[0-9]+)+' || die "blood-nix has Blood of no version: $version"
+commit=$(git -C "$theirs" rev-parse HEAD)
 for system in x86_64-linux aarch64-linux aarch64-darwin; do
     grep -A 2 "^    \"$system\": {" "$new" | grep -Eq '^      "hash": "sha256-[A-Za-z0-9+/]{43}="' || die "Blood $version has no archive for $system"
 done
 
 # All new files are made before any of them is kept.
-old=$(sed -n 's,^    url = "github:steveyackey/blood-nix/v\(.*\)";$,\1,p' "$root/flake.nix")
-[ -n "$old" ] || die "no tag of blood-nix in flake.nix"
-sed "s,^    url = \"github:steveyackey/blood-nix/v.*\";\$,    url = \"github:steveyackey/blood-nix/v$version\";," "$root/flake.nix" >"$work/flake"
-sed "s,\(blood-nix?ref=refs/tags/v\)[0-9.]*,\1$version," "$root/devenv.yaml" >"$work/devenv"
-grep -q "blood-nix?ref=refs/tags/v$version&" "$work/devenv" || die "no tag of blood-nix in devenv.yaml"
+grep -Eq '^    url = "github:steveyackey/blood-nix/[0-9a-f]{40}";$' "$root/flake.nix" || die "no commit of blood-nix in flake.nix"
+grep -Eq 'blood-nix\?rev=[0-9a-f]{40}&' "$root/devenv.yaml" || die "no commit of blood-nix in devenv.yaml"
+old=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$record")
+sed "s,^    url = \"github:steveyackey/blood-nix/.*\";\$,    url = \"github:steveyackey/blood-nix/$commit\";," "$root/flake.nix" >"$work/flake"
+sed "s,\(blood-nix?rev=\)[0-9a-f]*,\1$commit," "$root/devenv.yaml" >"$work/devenv"
 if cmp -s "$work/flake" "$root/flake.nix" && cmp -s "$work/devenv" "$root/devenv.yaml" && cmp -s "$new" "$record"; then
-    echo "flake.nix has Blood $version already"
+    echo "flake.nix has Blood $version already, of blood-nix $commit"
 else
     cat "$work/flake" >"$root/flake.nix"
     cat "$work/devenv" >"$root/devenv.yaml"
     cat "$new" >"$record"
-    echo "flake.nix: Blood $old -> $version"
+    echo "flake.nix: Blood $old -> $version, of blood-nix $commit"
 fi
 [ -n "$check" ] || exit 0
 

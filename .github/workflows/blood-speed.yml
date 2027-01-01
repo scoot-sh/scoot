@@ -148,6 +148,7 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
       - uses: DeterminateSystems/nix-installer-action@v23
+      # Until January 2027 the compiler needed one, and either side may be as old.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -251,6 +252,7 @@ jobs:
           ref: ${{ needs.plan.outputs.new }}
           path: sources/new
       - uses: DeterminateSystems/nix-installer-action@v23
+      # As above.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

@@ -34,13 +34,19 @@ and their tests take, and CI's. On a Mac scoot is its client alone:
 [`docs/TESTS.md`](../docs/TESTS.md) says what each test command proves.
 
 The compiler comes from [blood-nix](https://github.com/steveyackey/blood-nix), an input of the
-flake whose tags are Blood's versions. `scripts/update-blood` moves scoot to its newest tag, locks
-Blood's packages again and checks the code; give it a version to take that one.
+flake, pinned by commit: what it mends between two releases of Blood has no tag. `scripts/update-blood`
+moves scoot to its newest commit, locks Blood's packages again and checks the code; give it a version
+of Blood to take that one.
 
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
 most 2 GB, and the stores of each checkout, at most 5 GB together. The shell and our
 scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
 `.blood` folder in `blood/`, where the programs were until December 2026, is from before Blood 0.0.23, and nothing reads it: delete both.
+
+On Ubuntu 24.04 and later the first `nix develop` stops with an error of `bwrap`: bloodtest, below, is
+built with an older Blood that starts in a user namespace. `nix develop .#blood-ci` has no bloodtest and
+needs none. For the full shell, allow them until the next start:
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
 only the tests that your edits can reach, in Blood, TypeScript, Python, Lean and TLA+:
