@@ -31,11 +31,13 @@ priv fn Server.portray_one(mut s: Server, c: u32, i: u32) needs { Machine, std.U
     let f = s.world.clients[c].lenses[i].held
     if f == scoot.world.NONE { return }
     if !s.world.fits_sitter(c, f, size) { s.world.fail_film(c, f, scoot.world.MISFIT); return }
-    s.painter.sit(s.world, window, size)
+    if !s.painter.sit(s.world, window, size) { s.world.fail_film(c, f, scoot.world.UNKNOWN); return }
     let whole = true
     for k in 0..s.painter.sitter.len() {
         let piece = s.painter.sitter[k]
         if piece.image != 0 && s.gpu.take() is .Some(g) {
+            // Without it, what an earlier window left there would be given out.
+            if !g.has(piece) { s.gpu = .Some(g); whole = false; break }
             let why = g.lift(mut s.painter, s.world, piece, k == 0)
             // The canvas goes again when nobody has looked for a while.
             s.recalled = s.world.idle.now

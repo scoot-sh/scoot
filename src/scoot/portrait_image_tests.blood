@@ -42,7 +42,7 @@ priv fn sat(w: World, mut g: Option<scoot.glass.Gpu>) -> Vec<u8> needs { scoot.s
     let out: Vec<u8> = []
     // Twice: the second finds the first in the memory it gets.
     for _ in 0..2 {
-        p.sit(w, 0, size)
+        if !p.sit(w, 0, size) { return [] }
         for k in 0..p.sitter.len() {
             let piece = p.sitter[k]
             let fine = if piece.image == 0 { p.sketch(piece) } else if g.take() is .Some(x) { let why = x.lift(mut p, w, piece, k == 0); g = .Some(x); why.is_empty() } else { p.sketch(piece) }

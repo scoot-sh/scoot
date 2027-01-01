@@ -676,7 +676,11 @@ which keeps one capture session open and writes 60 fps.
   in the [window list](#window-lists-two-protocols). It is drawn by itself:
   without what lies over it, its border, shadow and rounded corners, and also
   when it is scrolled away or on another workspace. Its popups are not in it.
-  The size is the window's, in pixels of the output it is on.
+  The size is the window's, in pixels of the output it is on, and at most
+  that output's. The pointer is never in it: `paint_cursors` counts for
+  outputs only, and a pointer session of a window is `stopped` at once. A
+  window that piles up more than eight times its own size in parts that do
+  not hide each other fails with `unknown`.
 - **`wl_shm` buffers only, `Xrgb8888` or `Argb8888`.** `Xrgb8888` forces the
   image opaque even when `[appearance] background_color` is translucent;
   `Argb8888` keeps the alpha.

@@ -19,7 +19,7 @@ std.num.max(round(w.pixels(o, n.to_f64())), 1)
 >>>>
 
 <<<< scoot/portrait.blood  # what is new on a subsurface is not in the picture
-    for child in w.clients[c].surfaces[s].children { h = tree_version(w, c, child, h) }
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE { at = w.clients[c].surfaces[at].parent }
 ====
 >>>>
 
@@ -91,4 +91,32 @@ scootui.draw.layer.mean(rb >> 32, n) | scootui.draw.layer.mean(ag, n) << 8 | sco
 a.fresh |= 1u32 << (i - a.range.from).to_u32()
 ====
 a.fresh |= 2u32 << (i - a.range.from).to_u32()
+>>>>
+
+<<<< scoot/portrait.blood  # one window of thousands of parts holds everybody up for seconds
+        if pixels > MOST_LAYERS * all.area() { out.clear(); return false }
+====
+>>>>
+
+<<<< scoot/portrait.blood  # what lies under something solid is drawn, and counts
+        if out[first].solid.covers(all) { break }
+====
+>>>>
+
+<<<< scoot/sitter.blood  # who asks for too much is asked about for ever, and never told
+    if !s.painter.sit(s.world, window, size) { s.world.fail_film(c, f, scoot.world.UNKNOWN); return }
+====
+    if !s.painter.sit(s.world, window, size) { return }
+>>>>
+
+<<<< scoot/surface.blood  # a part that was moved stays where it was in the picture
+            w.moved = true
+            w.redrawn(c, s)
+====
+            w.moved = true
+>>>>
+
+<<<< scoot/surface.blood  # a part that is gone stays in the picture
+    w.redrawn(c, parent)
+====
 >>>>

@@ -53,7 +53,7 @@ test "what is new on a part of a window is new on the window" {
     let _ = e.shoots(id, b)
     assert e.go() == ""
     let pieces: Vec<Piece> = []
-    e.w.portrait(0, Extent { w: 100, h: 100 }, mut pieces)
+    assert e.w.portrait(0, Extent { w: 100, h: 100 }, mut pieces)
     assert pieces.len() == 2 && pieces[0].seen == Rect.sized(0, 0, 100, 100) && pieces[1].seen == Rect.sized(0, 0, 50, 40)
     expose(mut e.w, 1, CARD_SIZE)
     let _ = e.shoots(id, b)
@@ -137,6 +137,52 @@ test "the shadow that a program draws round its window is not in its picture" {
     assert e.go() == ""
     let pieces: Vec<Piece> = []
     assert e.w.portrait_room(0) == .Some(Extent { w: 80, h: 70 })
-    e.w.portrait(0, Extent { w: 80, h: 70 }, mut pieces)
+    assert e.w.portrait(0, Extent { w: 80, h: 70 }, mut pieces)
     assert pieces.len() == 1 && pieces[0].whole == Rect.sized(-10, -20, 100, 100) && pieces[0].seen == Rect.sized(0, 0, 80, 70)
+}
+
+/// Another number when what is on the surface or its parts is another, told by looking at all of it.
+@overflow(wrap)
+priv fn looked_at(w: World, c: u32, s: u32, so_far: u64) -> u64 {
+    if w.clients[c].surfaces[s].buffer == NONE { return so_far * 31 }
+    let size = w.size(c, s)
+    let h = so_far
+    for n in [w.clients[c].surfaces[s].key.to_i64(), w.clients[c].surfaces[s].version.to_i64(), w.clients[c].surfaces[s].x, w.clients[c].surfaces[s].y, size.w, size.h, w.clients[c].surfaces[s].factor.to_i64(), w.clients[c].surfaces[s].transform.to_i64(), w.clients[c].surfaces[s].below.to_i64()] { h = (h ^ n.cast_unsigned()) * 0x100_0000_01b3 }
+    if w.clients[c].surfaces[s].crop is .Some(k) { for n in [k.x, k.y, k.w, k.h] { h = (h ^ n.cast_unsigned()) * 0x100_0000_01b3 } }
+    for child in w.clients[c].surfaces[s].children { h = looked_at(w, c, child, h) }
+    h
+}
+
+test "whatever programs do, a window that looks another way has another number" {
+    let (changes, rests) = (0u64, 0u64)
+    for seed in 0u64..40 {
+        let t = std.tape.fresh(seed)
+        let p = Play { w: World.new(400, 300), honest: true }
+        p.w.keymap = -1
+        for i in 0i32..2 { p.guests.push(greet(mut p.w, 50 + i)) }
+        // The window, its number, and how it looked.
+        let was: Vec<(u64, u64, u64)> = []
+        for _ in 0..80 {
+            let k = t.pick(2)
+            if p.w.clients[p.guests[k].c].failed { break }
+            usual(mut p, k, mut t)
+            for i in 0..2 { let _ = p.guests[i].hear(mut p.w) }
+            p.w.settle()
+            let now: Vec<(u64, u64, u64)> = []
+            for i in 0..p.w.windows.len() {
+                if p.w.portrait_room(i) is .None { continue }
+                let (c, s, g) = (p.w.windows[i].client, p.w.windows[i].surface, p.w.windows[i].geometry)
+                let looks = looked_at(p.w, c, s, (g.x0 * 1000 + g.y0).cast_unsigned())
+                let number = p.w.portrait_version(i)
+                let id = p.w.windows[i].id
+                if was.find_index({ x => x.0 == id }) is .Some(j) {
+                    if was[j].2 != looks { changes += 1; assert was[j].1 != number }
+                    if was[j].1 == number { rests += 1 }
+                }
+                now.push((id, number, looks))
+            }
+            was = now
+        }
+    }
+    assert changes > 100 && rests > 1000
 }

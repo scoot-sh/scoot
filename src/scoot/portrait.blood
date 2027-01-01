@@ -32,29 +32,51 @@ pub fn World.portrait_room(w: World, i: u64) -> Option<Extent> {
 
 priv fn World.side(w: World, o: u64, n: i64, most: i64) -> i64 { std.num.clamp(round(w.pixels(o, n.to_f64())), 1, most) }
 
-/// Its pieces, bottom first, with its upper left corner at (0, 0). Its menus are not among them.
-pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) {
+/// How many times its size a window may have drawn for its picture. What a client can pile up
+/// has no end, and everybody waits meanwhile.
+const MOST_LAYERS: i64 = 8
+
+/// Its pieces, bottom first, with its upper left corner at (0, 0), from the highest on that
+/// hides all below. Its menus are not among them. False when it is too much to draw.
+pub fn World.portrait(w: World, i: u64, size: Extent, mut out: Vec<Piece>) -> bool {
     out.clear()
     let x: view Window = w.windows[i]
     let o = w.studio(i)
-    add_tree(w, o, x.client, x.surface, round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(w.pixels(o, (0 - x.geometry.y0).to_f64())).to_f64(), Wear { sheet: .Some(Rect.sized(0, 0, size.w, size.h)) }, mut out)
+    let all = Rect.sized(0, 0, size.w, size.h)
+    add_tree(w, o, x.client, x.surface, round(w.pixels(o, (0 - x.geometry.x0).to_f64())).to_f64(), round(w.pixels(o, (0 - x.geometry.y0).to_f64())).to_f64(), Wear { sheet: .Some(all) }, mut out)
+    let first = out.len()
+    let pixels: i64 = 0
+    while first > 0 {
+        first -= 1
+        pixels += out[first].seen.area()
+        if pixels > MOST_LAYERS * all.area() { out.clear(); return false }
+        if out[first].solid.covers(all) { break }
+    }
+    if first > 0 {
+        for k in first..out.len() { out[k - first] = out[k] }
+        out.truncate(out.len() - first)
+    }
+    true
 }
 
-/// Another number when what is on the window may be another.
-fn World.portrait_version(w: World, i: u64) -> u64 { tree_version(w, w.windows[i].client, w.windows[i].surface, 0) }
+/// Surface `s` looks another way from now on, and so does what it is a part of. No deeper than
+/// `MAX_DEPTH`.
+fn World.redrawn(mut w: World, c: u32, s: u32) {
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE { at = w.clients[c].surfaces[at].parent }
+    w.redraws += 1
+    w.clients[c].surfaces[at].news = w.redraws
+}
+
+/// Another number when what is on the window may be another. Asked at every turn for each
+/// picture that is waited for, so it must not look at the window's parts.
+fn World.portrait_version(w: World, i: u64) -> u64 {
+    let x: view Window = w.windows[i]
+    stir(stir(w.clients[x.client].surfaces[x.surface].news, x.geometry.x0), x.geometry.y0)
+}
 
 @overflow(wrap)
 priv fn stir(h: u64, n: i64) -> u64 { (h ^ n.cast_unsigned()) * 0x100_0000_01b3 }
-
-priv fn tree_version(w: World, c: u32, s: u32, so_far: u64) -> u64 {
-    if w.clients[c].surfaces[s].buffer == NONE { return so_far }
-    let size = w.size(c, s)
-    let h = so_far
-    for n in [w.clients[c].surfaces[s].version.to_i64(), w.clients[c].surfaces[s].x, w.clients[c].surfaces[s].y, size.w, size.h, w.clients[c].surfaces[s].factor.to_i64(), w.clients[c].surfaces[s].transform.to_i64(), w.clients[c].surfaces[s].below.to_i64()] { h = stir(h, n) }
-    if w.clients[c].surfaces[s].crop is .Some(k) { for n in [k.x, k.y, k.w, k.h] { h = stir(h, n) } }
-    for child in w.clients[c].surfaces[s].children { h = tree_version(w, c, child, h) }
-    h
-}
 
 /// Whether session `i`, which is of a window, is owed a picture or word of its size. Behind
 /// a lock nobody sees what is on a window: who asks waits until it opens.

@@ -111,3 +111,41 @@ priv fn in_turn() needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } f
     for g in guests { scoot.sys.close(g.0); scoot.sys.close(g.1) }
     h.close()
 }
+
+test "a window of a pile of parts has a picture while that costs little, and holds nobody up when it costs much" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // Each hides all below it; then none of them does.
+        piled(0, true)?
+        piled(1, false)?
+    } }
+}
+
+priv fn piled(off: i32, comes: bool) needs { Machine, scoot.sys.Mine, std.sys.Stdio, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    let g = h.guest(0xff0000)?
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_registry_bind(mut o, 2, 2, b"wl_subcompositor", 1, 13)
+    for k in 0u32..40 {
+        let part = 14 + 2 * k
+        scoot.ask.wl_compositor_create_surface(mut o, 3, part)
+        scoot.ask.wl_subcompositor_get_subsurface(mut o, 13, part + 1, part, 10)
+        scoot.ask.wl_subsurface_set_position(mut o, part + 1, off, off)
+        scoot.ask.wl_surface_attach(mut o, part, 9, 0, 0)
+        scoot.ask.wl_surface_commit(mut o, part)
+    }
+    scoot.ask.wl_surface_commit(mut o, 10)
+    say(g.0, o)
+    h.run()
+    let before = h.server.painter.frame.clone()
+    let s = h.sketcher()?
+    h.sketch(mut s, 100, 1)?
+    h.run()
+    assert (s.color(0) != 0) == comes && h.server.painter.frame == before
+    assert h.server.world.clients[h.server.world.windows[0].client].surfaces.len() > 40
+    // It is refused, not waited for.
+    assert !h.server.world.any_due()
+    s.close()
+    scoot.sys.close(g.0)
+    scoot.sys.close(g.1)
+    h.close()
+}

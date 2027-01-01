@@ -6,8 +6,9 @@ namespace scoot.paint
 priv struct Aside { width: i64 = 0, height: i64 = 0, deep: bool = false }
 
 /// Makes room for the picture of window `i`, and lists its pieces in `sitter`. `rise` ends it.
-pub fn Painter.sit(mut p: Painter, w: scoot.world.World, i: u64, size: scoot.world.Extent) {
-    w.portrait(i, size, mut p.sitter)
+/// False, and nothing begun, when the window is too much to draw.
+pub fn Painter.sit(mut p: Painter, w: scoot.world.World, i: u64, size: scoot.world.Extent) -> bool {
+    if !w.portrait(i, size, mut p.sitter) { return false }
     let bytes = (size.w * size.h * 4).to_u64()
     let all = scoot.world.Rect.sized(0, 0, size.w, size.h)
     // What the lowest piece covers whole need not be wiped.
@@ -18,6 +19,7 @@ pub fn Painter.sit(mut p: Painter, w: scoot.world.World, i: u64, size: scoot.wor
     p.height = size.h
     p.deep = true
     p.ready = .None
+    true
 }
 
 /// Draws one of its pieces. False when its pixels cannot be read.
@@ -51,6 +53,9 @@ fn Painter.lay_lifted(mut p: Painter, part: scoot.world.Rect) {
 }
 
 namespace scoot.glass
+
+/// Whether the GPU has the image of a piece.
+pub fn Gpu.has(g: Gpu, piece: scoot.world.Piece) -> bool { g.images.any({ x => x.key == piece.image }) }
 
 /// Draws a piece that only the GPU can read into the picture `p` is at; `first` when nothing
 /// is there yet. What went wrong, or nothing.
