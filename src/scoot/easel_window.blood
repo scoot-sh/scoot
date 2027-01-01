@@ -43,6 +43,7 @@ pub fn Painter.put_easel_away(mut p: Painter) { if p.easel.len() > 0 { p.easel =
 
 /// Lays `part` of what the GPU drew, which is in `lifted`, over the picture.
 fn Painter.lay_lifted(mut p: Painter, part: scoot.world.Rect) {
+    if part.is_empty() { return }
     for y in part.y0..part.y1 {
         let (from, to) = (((y * p.width + part.x0) * 4).to_u64(), ((y * p.width + part.x1) * 4).to_u64())
         mix(p.lifted.view_range(from, to), mut p.frame.slice_mut(from, to))

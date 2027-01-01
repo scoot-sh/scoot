@@ -436,7 +436,7 @@ test "a screen's buffers have the pointer where it is, and the frame never does"
     provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
         let compared: u64 = 0
         for seed in 0u64..12 { assert points_well(seed, mut compared)? == "" }
-        assert compared == 288
+        assert compared == 294
     }
 }
 

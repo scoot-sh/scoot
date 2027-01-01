@@ -6,6 +6,8 @@ namespace scoot.server
 const SITTING_NS: u64 = 4_000_000
 
 /// Draws the windows that somebody waits for, as many as there is time for.
+// Bounded: n is the number of places for clients, first is one past such a place, and k is
+// below n, so with n of 0 there is no turn.
 fn Server.portray(mut s: Server) needs { Machine, std.Unsafe } {
     if s.world.lenses == 0 { s.painter.put_easel_away(); return }
     let from = std.perf.now_ns()
