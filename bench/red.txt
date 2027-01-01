@@ -203,6 +203,7 @@ apart plants: plants-test.sh runs it on programs that are wrong
 apart names.py: it looks at names in the sources; names-test.sh shows what it refuses
 verdict names-test.sh: NAMES=$IT/names.py bash names-test.sh
 apart mac-symbols.py: it compiles the sources and runs no program
+apart fonts-stay.sh: it runs tests and no program; with `stays` never true in font.blood it ends red
 apart package/distro.sh: package/package-plants.py and package/distro-plants.py plant bugs for it
 apart package/distro-tests.sh: the tests are the programs, and plants breaks those
 apart package/distro-plants.py: it plants bugs, and a survivor ends it badly
