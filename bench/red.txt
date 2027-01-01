@@ -241,6 +241,7 @@ counts compositor/far-cost.py
 counts compositor/frame-cost.sh
 counts lock/greet-cost.sh
 counts launch/launch-index.sh
+counts launch/launch-shots.py
 counts lock/lock-cost.sh
 counts look/look-cost.pl
 counts lock/memory-look.pl
