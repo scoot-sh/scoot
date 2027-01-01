@@ -45,3 +45,25 @@ test "only the window whose buffer the display read hears of no copy" {
     e.w.presented(1)
     assert feedback_of(e, f) == .Some((0, 0)) && e.w.outputs[0].shown == 3
 }
+
+test "a frame that another took the place of before anyone saw it was not shown" {
+    let e = up()
+    let present = e.g.fresh()
+    let name: u32 = 0
+    for k in 1u32..GLOBALS + 1 { if global(k).2 is .WpPresentation { name = k } }
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, name, b"wp_presentation", 1, present)
+    assert e.go() == ""
+    let first = e.g.fresh()
+    let asked = [first, first + 1]
+    for f in asked {
+        scoot.ask.wp_presentation_feedback(mut e.g.out, present, e.s, f)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    }
+    assert e.go() == ""
+    // 1 is "presented" and 2 "discarded".
+    assert (e.g.times(asked[0], 1), e.g.times(asked[0], 2), e.g.times(asked[1], 1), e.g.times(asked[1], 2)) == (0, 1, 0, 0)
+    e.w.flash = Flash { at: 1 }
+    e.w.presented(1)
+    assert e.go() == ""
+    assert (e.g.times(asked[0], 1), e.g.times(asked[0], 2), e.g.times(asked[1], 1), e.g.times(asked[1], 2)) == (0, 0, 1, 0)
+}

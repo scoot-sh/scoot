@@ -44,11 +44,13 @@ pub fn Compositor.seat_one(mut c: Compositor, window: u64, width: i64, height: i
     if c.studio.titles != 0 { c.name_one(window) }
 }
 
-/// The window closes.
-pub fn Compositor.leave_seat(mut c: Compositor, window: u64) {
+/// The window closes; false if there was none.
+pub fn Compositor.leave_seat(mut c: Compositor, window: u64) -> bool {
+    let was = c.studio.sitters.any({ s => s.window == window })
     c.studio.sitters.retain({ s => s.window != window })
     for (handle, of) in c.studio.handles { if of == window { c.say(handle, 0, []) } }
     for i in 0..c.studio.sittings.len() { if c.studio.sittings[i].window == window { c.stop_sitting(i) } }
+    was
 }
 
 priv fn Compositor.stop_sitting(mut c: Compositor, i: u64) {
