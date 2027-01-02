@@ -1,0 +1,33 @@
+namespace scootlaunch.session
+
+priv const MS: u64 = 1_000_000
+
+test "what ends the session wants a second word, neither at once nor late" {
+    let s = at("/nowhere", false)
+    assert s.press(LOCK, 0) == .Do
+    for r in 1..5 {
+        assert s.press(r, 1000 * MS) == .Arm
+        assert s.press(r, 1299 * MS) == .Early
+        assert s.press(r, 1300 * MS) == .Do
+        // That one is used up.
+        assert s.press(r, 1700 * MS) == .Arm
+        assert s.press(r, 6700 * MS) == .Arm
+        assert s.press(r, 11_699 * MS) == .Do
+        assert s.press(r, 20_000 * MS) == .Arm && s.disarm() && !s.disarm()
+        assert s.press(r, 21_000 * MS) == .Arm
+        // A second word for another is a first one.
+        assert s.press(r % 4 + 1, 22_000 * MS) == .Arm
+        assert s.press(r, 23_000 * MS) == .Arm && s.disarm()
+    }
+}
+
+test "scoot's two rows are there where scoot is, and logind's wait for its word" {
+    for r in 0..5 {
+        assert at("/nowhere", false).can(r) == (r < 2)
+        assert !at("", false).can(r) && !none().can(r)
+    }
+    let all = entries()
+    assert all.len() == 5
+    for i in 0..5 { assert number(all[i].id) == Option<u64>.Some(i) && all[i].typed && all[i].last == (i != 0) && all[i].aside == (if i < 2 { "Session" } else { "System" }) }
+    for id in ["", "do:", "do:0.desktop", "do:x", "win:0001", "firefox.desktop"] { assert number(id) is .None }
+}

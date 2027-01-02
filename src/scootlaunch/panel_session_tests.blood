@@ -1,0 +1,106 @@
+/// Lock, log out and the like in the panel, with a pretended logind.
+namespace scootlaunch.panel
+
+priv fn Rig.write(mut r: Rig, text: str) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    for i in 0..text.len() { r.app.act(r.app.panel.ui.key(text.byte(i).to_u32(), false, std.bytes.of_str(text[i..i + 1])), mut r.sh, r.id, mut r.turn) }
+}
+
+priv fn Rig.enter(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { r.app.act(r.app.panel.ui.key(scootkit.keysyms.RETURN, false, b"\r"), mut r.sh, r.id, mut r.turn) }
+
+/// What is listed, and how the chosen row is asked about.
+priv fn Rig.listed(r: Rig) -> str {
+    let out = ""
+    for i in 0..r.app.panel.ui.order.len() { out.push("${r.app.panel.ui.entries[r.app.panel.ui.at(i).0].name}${if r.app.panel.ui.armed == Option<u64>.Some(r.app.panel.ui.at(i).0) { "?" } else { "" }};") }
+    out
+}
+
+/// Time goes by, and logind has its turn.
+priv fn Rig.live(mut r: Rig, mut b: dbus.Pretend, ms: u64) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, No, std.os.Errno } {
+    for _ in 0..std.num.max(ms / 16, 12) {
+        std.sys.Clock.Test.advance(std.time.millis(16))
+        r.c.serve()
+        let _ = b.serve()?
+        if r.app.end == .Not { r.pass()? }
+    }
+}
+
+test "logind's rows are found once it can, asked for twice, and its refusal is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("bus") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                for (word, deed) in [("sleep", "Suspend true; "), ("reboot", "Reboot true; "), ("power", "PowerOff true; ")] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0, bus: true }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    b.deeds = ""
+                    b.refuses = "org.freedesktop.DBus.Error.AccessDenied"
+                    assert r.listed() == ""
+                    r.write(word)
+                    assert r.listed() == ""
+                    r.live(mut b, 300)?
+                    let name = match word { "sleep" => "Suspend", "reboot" => "Restart", _ => "Shut down" }
+                    assert r.listed() == "${name};"
+                    r.enter()
+                    assert r.listed() == "${name}?;" && b.deeds == ""
+                    // A double click, and a key that is held.
+                    r.enter()
+                    r.live(mut b, 1000)?
+                    r.app.held = true
+                    r.enter()
+                    r.app.held = false
+                    // The fresh one, which it is compared with, has no bus.
+                    r.plan.bus = false
+                    assert r.listed() == "${name}?;" && r.compare()? == ""
+                    // It is forgotten after a while, and when something is typed.
+                    r.live(mut b, 5000)?
+                    assert r.listed() == "${name};"
+                    r.enter()
+                    r.write(" ")
+                    assert r.app.panel.ui.armed is .None
+                    r.app.act(r.app.panel.ui.key(scootkit.keysyms.BACKSPACE, false, b""), mut r.sh, r.id, mut r.turn)
+                    assert r.listed() == "${name};"
+                    r.live(mut b, 400)?
+                    r.enter()
+                    r.live(mut b, 400)?
+                    assert b.deeds == "" && r.app.end == .Not
+                    r.enter()
+                    r.live(mut b, 200)?
+                    assert b.deeds == deed && r.app.end == .Not
+                    assert r.app.panel.error == "logind refused: org.freedesktop.DBus.Error.AccessDenied"
+                    b.refuses = ""
+                    r.enter()
+                    r.live(mut b, 400)?
+                    r.enter()
+                    // Only one is asked for at a time.
+                    r.enter()
+                    assert r.listed() == "${name};" && r.app.end == .Not
+                    r.live(mut b, 200)?
+                    assert b.deeds == "${deed}${deed}" && r.app.end == .Gone(0)
+                    r.close()
+                    let _ = b.serve()?
+                }
+            }
+            b.close()
+        }?
+    }
+}
+
+test "without a system bus only scoot's rows are found, and what scoot refuses is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("bus") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/none")?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0, bus: true }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                r.write("shut")
+                assert r.listed() == ""
+                for _ in 0..4 { r.app.act(r.app.panel.ui.key(scootkit.keysyms.BACKSPACE, false, b""), mut r.sh, r.id, mut r.turn) }
+                r.write("lo")
+                assert r.listed() == "Lock;Log out;"
+                r.enter()
+                assert r.app.end == .Not && r.app.panel.error.starts_with("scoot refused: ")
+                r.close()
+            }
+        }?
+    }
+}

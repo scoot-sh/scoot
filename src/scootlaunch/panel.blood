@@ -3,7 +3,7 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle }
+enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle, Late, Bus(dbus.Part) }
 
 /// How it ends.
 @derive(Copy, Eq)
@@ -49,6 +49,10 @@ struct App {
     disks: scootkit.disks.Disks
     /// This program, to hold what is copied once the panel is gone.
     copier: str = "/proc/self/exe"
+    /// Lock, log out and the like, in the list of programs only.
+    session: scootlaunch.session.Session = scootlaunch.session.none()
+    /// What is heard now is a key that is still held.
+    held: bool = false
 }
 
 pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
@@ -119,11 +123,18 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
         }
     }
     let windows = kind is .Some(.Windows)
-    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
+    let session = if kind is .None { scootlaunch.session.Session.new() } else { scootlaunch.session.none() }
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows: windows || kind is .None, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
     if windows {
         if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
         sh.round_trip()?
         entries = scootlaunch.others.windows(sh.windows, entries)
+    } else if kind is .None {
+        if sh.can_list() {
+            sh.round_trip()?
+            entries.append_move(scootlaunch.others.windows(sh.windows, entries, true))
+        }
+        entries.append_move(scootlaunch.session.entries())
     }
     let bare = kind is .Some(.Dmenu)
     let (width, height) = scootlaunch.layout.wanted(if bare { .Bare } else { .Rich }, look.font_size, look.radius, begun.config.width_em, rows)
@@ -137,12 +148,14 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
     if still.settle(STILL_MS) { look.motion.kind = .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
-    let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()) }
+    let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()), session: move session }
     if kind is .None { app.panel.ui.answers() }
+    app.offer()
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
     app.drive(mut sh, id)?
     app.leave(mut sh, id, mut claim)
+    app.session.close()
     // The panel goes before anything else is done, so that the focus is free.
     sh.close(id)
     match app.end {
@@ -203,10 +216,14 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.
 }
 
 /// Draws, and says in `turn` what to wait for.
-fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     // With the second time that it may draw, the first picture has been on screen.
-    if a.looks < 2 && sh.may(id) { a.looks += 1 }
+    if a.looks < 2 && sh.may(id) {
+        a.looks += 1
+        // Nothing that is seen waits for logind.
+        if a.looks == 2 { a.session.begin() }
+    }
     a.panel.show(mut sh, id, now)?
     let boxes = a.panel.text.trouble()
     if boxes != "" { scootlaunch.start.warn(boxes) }
@@ -223,6 +240,7 @@ fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootk
     let (door, opens) = a.door.expect(now)
     turn.on(door, scootkit.turn.IN, .Toggle)
     if opens is .Some(at) { turn.wake(.Toggle, at) } else { turn.still(.Toggle) }
+    for (fd, events, part) in a.session.sources() { turn.on(fd, events, .Bus(part)) }
     turn.still(.Repeat)
     if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
 }
@@ -235,21 +253,23 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
         match who {
             .Wire => sh.read()?
             .Toggle => if scootlaunch.toggle.closed(mut a.door) { a.end = .Gone(1); return }
-            .Repeat | .Error | .Asking | .Frame | .Idle => {}
+            .Bus(part) => a.told(part, mut turn)
+            .Repeat | .Error | .Asking | .Frame | .Idle | .Late => {}
         }
     }
     while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
     let now = std.sys.Clock.now()
     while turn.due(now) is .Some(who) {
         match who {
-            .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+            .Repeat => if sh.due(now) is .Some(news) { a.held = true; a.hear(news, mut sh, id, mut turn); a.held = false }
+            .Late => a.disarm(mut turn)
             .Error => { a.panel.error = "" }
             .Asking => {
                 if sh.size(id) is .None { fail No { why: "the surface never configured" } }
                 a.start("", mut turn)
             }
             .Idle => if idle { sh.learn_keymap() }
-            .Wire | .Toggle | .Frame => {}
+            .Wire | .Toggle | .Frame | .Bus(_) => {}
         }
     }
 }
@@ -310,6 +330,7 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
 
 fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let name = "scootlaunch"
+    if did != .Take && did != .Nothing { a.disarm(mut turn) }
     match did {
         .Nothing | .Changed => return
         .Cancel => { a.end = .Gone(1); return }
@@ -324,10 +345,15 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
         }
         .Take => {
             let .Some((e, action)) = a.panel.ui.chosen() else { return }
+            if scootlaunch.session.number(a.panel.ui.entries[e].id) is .Some(r) { a.press(e, r, mut turn); return }
+            a.disarm(mut turn)
             if a.panel.ui.is_answer(e) { a.hold(a.panel.ui.entries[e].name.clone(), mut turn); return }
+            if (a.kind is .Some(.Windows) || a.panel.ui.entries[e].typed) && a.panel.ui.entries[e].id.starts_with("win:") {
+                a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id))
+                return
+            }
             match a.kind {
                 .Some(.Dmenu) => { a.end = .Line(e); return }
-                .Some(.Windows) => { a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id)); return }
                 .Some(.Run) => { a.job = .Some(scootlaunch.start.Job.command([a.panel.ui.entries[e].name.clone()])) }
                 _ => {
                     a.job = .Some(scootlaunch.start.Job.entry(a.panel.ui.entries[e], action))
@@ -337,6 +363,49 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
         }
     }
     if sh.ask_token(id, sh.last(), name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
+}
+
+/// Lets those rows be found that work here.
+fn App.offer(mut a: App) {
+    for e in a.panel.ui.entries { if scootlaunch.session.number(e.id) is .Some(r) { a.panel.ui.allow(e.id, a.session.can(r)) } }
+}
+
+/// The row of entry `e`, which is `r` of the session's, was chosen.
+fn App.press(mut a: App, e: u64, r: u64, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // A key that is held is no second word.
+    if a.held || a.session.busy { return }
+    let now = std.sys.Clock.now()
+    match a.session.press(r, now) {
+        .Early => {}
+        .Arm => { a.panel.ui.armed = .Some(e); turn.wake(.Late, now + scootlaunch.session.CONFIRM_NS) }
+        .Do => {
+            let why = a.session.perform(r)
+            let waits = a.session.busy
+            a.disarm(mut turn)
+            if why != "" { a.complain(why, mut turn) } else if !waits { a.end = .Gone(0) }
+        }
+    }
+}
+
+fn App.disarm(mut a: App, mut turn: scootkit.turn.Turn<Source>) {
+    turn.still(.Late)
+    a.panel.ui.armed = .None
+    let _ = a.session.disarm()
+}
+
+/// Something came from the system bus.
+priv fn App.told(mut a: App, part: dbus.Part, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.os.Libc, dbus.sys.Sys } {
+    let news: Vec<scootlaunch.session.News> = []
+    a.session.ready(part, mut news)
+    let more = false
+    for n in news {
+        match n {
+            .Can(r) => { a.panel.ui.allow("${scootlaunch.session.MARK}${r}", true); more = true }
+            .Done => { a.end = .Gone(0) }
+            .Refused(why) => a.complain(why, mut turn)
+        }
+    }
+    if more { a.panel.ui.again() }
 }
 
 /// Copies an answer; the panel stays to say so when that fails.

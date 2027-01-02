@@ -48,6 +48,8 @@ pub struct Ui {
     priv found: Vec<Found> = []
     /// The hue of each entry's app, once it was wanted.
     priv hues: Vec<Option<u32>> = []
+    /// The entry that waits for a second press.
+    pub armed: Option<u64> = .None
     /// The table's row for the answer to a typed sum, where those are answered.
     priv answer: Option<u64> = .None
 }
@@ -72,6 +74,19 @@ pub fn Ui.answers(mut u: Ui) {
     u.entries.push(scootlaunch.entry.Entry { id: ANSWER, name: "", aside: "Enter copies", sign: "=", hidden: .Some(.NoDisplay) })
     u.seen.push(false)
     u.hues.push(.Some(scootkit.hue.NONE))
+}
+
+/// Whether the row with id `id` is to be found at all. What is listed stays.
+pub fn Ui.allow(mut u: Ui, id: str, on: bool) {
+    for r in 0..u.table.rows.len() { if u.entries[u.table.rows[r].entry].id == id { u.table.rows[r].off = !on } }
+}
+
+/// Searches again, as more may be found now, and keeps to what was chosen.
+pub fn Ui.again(mut u: Ui) {
+    if u.line.is_empty() { return }
+    let was = u.chosen()
+    u.search()
+    if was is .Some(w) { for i in 0..u.order.len() { if u.at(i) == w { u.list.choose(i); return } } }
 }
 
 /// Whether entry `e` is the answer.
@@ -172,6 +187,7 @@ pub fn Ui.hue(mut u: Ui, e: u64) -> u32 {
 
 /// The hue of the app an entry stands for.
 priv fn app_hue(e: scootlaunch.entry.Entry) -> u32 {
+    if e.id.starts_with(scootlaunch.session.MARK) { return scootkit.hue.NONE }
     if e.id.starts_with("win:") { return scootkit.hue.of(std.bytes.of_str(e.window)) }
     if e.id == "" || e.id.starts_with("run:") { return scootkit.hue.of(std.bytes.of_str(e.name)) }
     let id = std.bytes.of_str(e.id)
