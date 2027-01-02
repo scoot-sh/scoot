@@ -39,7 +39,8 @@ let
   # gate), Markdown and local build state, plus what
   # lab/src/tokens/presets.ts and default-bar.ts import from outside lab/
   # (the shipped looks, their example desktops, the add-on looks' tokens
-  # and desktops, scootbar's built-in bar). Keep `looks`, `examples` and
+  # and desktops, scootbar's built-in bar), and the letters scoot draws
+  # itself (lab/src/tokens/strokes.ts). Keep `looks`, `examples` and
   # `addons` in step with those `import.meta.glob`s.
   lab = fs.unions [
     (fs.difference ../lab (
@@ -92,6 +93,7 @@ stdenv.mkDerivation (finalAttrs: {
       examples
       addons
       ../resources/default-bar.toml
+      ../src/scoot/strokes.blood
     ];
   };
 

@@ -49,6 +49,10 @@ fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit.sys.
 fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
     // Who is far away may vanish with a key down, and a binding must not go on.
     let lasts = !(by is .Device(_))
+    if s.world.asks_quit && s.answered(symbol, mods) {
+        s.hands.kept.push(key)
+        return true
+    }
     if s.cycle.is_open() && s.steer(symbol, mods, now) is .Some(step) {
         s.hands.kept.push(key)
         // A held Tab goes on, whatever its binding says.
@@ -190,6 +194,7 @@ pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Whee
 pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
     // Nobody chose a window by going away.
     s.shut_cycle(.None)
+    s.world.ask_to_quit(false)
     while s.hands.grips.key_of(.Hand) is .Some(k) { s.lift(.Hand, k, false) }
     if s.tty is .Some(_) { s.unhand_devices() }
 }

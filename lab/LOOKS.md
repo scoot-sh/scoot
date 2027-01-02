@@ -684,6 +684,17 @@ a 2 px ring in the exact color the window's focus ring takes when it lands
 shows nothing: the strip appears only after 130 ms. Not mocked: the lab
 orders cards from the scene rather than real recency (`LAB_APPROXIMATIONS`).
 
+## The question before quitting
+
+Super+Shift+e asks before it ends the session. The compositor draws the
+card itself (`src/scene/Quit.vue`, tokens in `src/tokens/question.ts`, the
+twin of `src/scoot/question.blood`), so it is there with no bar or launcher
+running and needs no font. It belongs to every look without a token of its
+own: the paper is scoot's background, the inks are that color taken toward
+white or black, and the frame is the focused window's ring, glow, shadow and
+corners. Its letters are single strokes with round ends, drawn in one weight
+for each size (`src/scoot/strokes.blood`, which the lab reads too).
+
 ## The look picker
 
 `scoot look pick` (Super+Shift+p) opens `scootlaunch --looks`, mocked in

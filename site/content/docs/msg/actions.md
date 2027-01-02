@@ -29,6 +29,12 @@ window covered by its own fullscreen or maximized dialog focuses that
 dialog instead ([covering dialogs](../scoot/protocols.md#floating-windows)).
 Indexes are 0-based throughout.
 
+**Quit.** `quit` ends the session at once: every program closes and
+nothing asks back. Only the keybinding asks first
+([Quit asks first](../scoot/keybindings.md#quit-asks-first)). Keys sent
+with `scoot msg key` count as that keybinding, so send `scoot msg key
+Return` after them, or send this action instead.
+
 **Workspaces.** `focus-workspace-index N` and
 `move-window-to-workspace-index N` take a workspace index on the focused
 output. With `--output ID`, `focus-workspace-index N` switches that

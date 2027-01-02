@@ -1,0 +1,108 @@
+# What scoot asks before a key ends the session (scoot/question, scoot/strokes).
+
+<<<< scoot/obey.blood  # a key quits without asking
+.Some(.Quit) => if by is .Keys { s.ask_to_quit() } else { s.quit = true }
+====
+.Some(.Quit) => { s.quit = true }
+>>>>
+
+<<<< scoot/obey.blood  # who asks by the socket is asked back
+.Some(.Quit) => if by is .Keys { s.ask_to_quit() } else { s.quit = true }
+====
+.Some(.Quit) => { s.ask_to_quit() }
+>>>>
+
+<<<< scoot/question.blood  # the keys that asked say yes when they come again
+action is .Quit { return true }
+====
+action is .Quit { s.quit = true; return true }
+>>>>
+
+<<<< scoot/question.blood  # any key says yes
+    if press is .Commit { s.quit = true }
+====
+    s.quit = true
+>>>>
+
+<<<< scoot/question.blood  # the key that says no is the window's as well
+    if press is .Commit { s.quit = true }
+    true
+====
+    if press is .Commit { s.quit = true; return true }
+    false
+>>>>
+
+<<<< scoot/question.blood  # a key that is bound does nothing while the question is there
+    if bound is .Some(_) { return false }
+====
+    if bound is .Some(_) { return true }
+>>>>
+
+<<<< scoot/question.blood  # a modifier says no
+    if press is .Modifier { return false }
+====
+    if press is .Modifier { s.world.ask_to_quit(false); return false }
+>>>>
+
+<<<< scoot/question.blood  # the end of a password, typed as the locker starts, ends the session
+    s.mind_question()
+    if !s.world.asks_quit { return false }
+====
+    if !s.world.asks_quit { return false }
+>>>>
+
+<<<< scoot/question.blood  # it is asked while a locker starts
+    if s.awaits_lock() { return }
+====
+>>>>
+
+<<<< scoot/question.blood  # it is asked with every screen dark
+pub fn World.can_ask(w: World) -> bool { !w.guard.is_shut() && w.outputs.any({ o => o.powered }) }
+====
+pub fn World.can_ask(w: World) -> bool { !w.guard.is_shut() }
+>>>>
+
+<<<< scoot/question.blood  # its picture is kept when it is gone
+    if !asks { w.art.forget_card() }
+====
+>>>>
+
+<<<< scoot/question.blood  # the card is not in the middle
+w.outputs[o].y + (all.h - high) / 2
+====
+w.outputs[o].y + (all.h - high) / 3
+>>>>
+
+<<<< scoot/question.blood  # dark words on a dark card
+light < 117 * 117 * 10_000
+====
+light > 117 * 117 * 10_000
+>>>>
+
+<<<< scoot/hands.blood  # the question waits for who comes back from another terminal
+    s.world.ask_to_quit(false)
+====
+>>>>
+
+<<<< scoot/remote.blood  # a click says no, and presses what is under the card
+{ s.world.ask_to_quit(false); return }
+====
+{ s.world.ask_to_quit(false) }
+>>>>
+
+<<<< scoot/server.blood  # it stays when the screen goes dark
+    s.mind_question()
+====
+>>>>
+
+<<<< scoot/plan.blood  # a look without corners has no card
+ && !w.asks_quit && !w.agent_shows()
+====
+ && !w.agent_shows()
+>>>>
+
+<<<< scoot/strokes.blood  # a part of a circle is a whole one
+            if angle <= to { return
+====
+            if angle <= to + 360.0 { return
+>>>>

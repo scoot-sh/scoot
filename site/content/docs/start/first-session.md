@@ -34,7 +34,7 @@ browser keeps `Super` for itself.
 | <kbd>Super</kbd>+<kbd>Return</kbd> | A new terminal |
 | <kbd>Super</kbd>+<kbd>h</kbd> / <kbd>Super</kbd>+<kbd>l</kbd> | Focus the column left / right |
 | <kbd>Super</kbd>+<kbd>q</kbd> | Close the focused window |
-| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot |
+| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot: <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> cancels |
 
 Try it: open three terminals, then <kbd>Super</kbd>+<kbd>h</kbd> and
 <kbd>Super</kbd>+<kbd>l</kbd> to walk between them.

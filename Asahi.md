@@ -29,7 +29,7 @@ Nothing here can strand you out of your own desktop:
   `Ctrl+Alt+F1` through `Ctrl+Alt+F12` to VT switching after the config
   loads, and they win over any colliding config bind, so
   `Ctrl+Alt+F<your desktop's VT>` always gets you back.
-- `Super+Shift+e` quits scoot (not `Super+Shift+q`, one slipped Shift from
+- `Super+Shift+e`, then `Enter`, quits scoot (not `Super+Shift+q`, one slipped Shift from
   `Super+q`, close window).
 - **Stay on the VT while measuring**: a compositor on an inactive VT is
   paused, and its numbers look spectacular for the wrong reason.
@@ -262,7 +262,7 @@ scootctl screenshot --out /tmp/fx/t5-fs.png
 scootctl action toggle-fullscreen; sleep 5          # the same client, tiled
 sudo cat /sys/kernel/debug/dri/*/state > /tmp/fx/t5-kms-tiled.txt
 scootctl action toggle-fullscreen; sleep 5
-# quit scoot (Super+Shift+e), then:
+# quit scoot (Super+Shift+e, Enter), then:
 sed 's/\x1b\[[0-9;]*m//g' /tmp/fx/t5.log > /tmp/fx/t5.clean.log
 grep -o 'testing direct scan-out .* on plane::Handle([0-9]*)' /tmp/fx/t5.clean.log | grep -o 'plane::Handle([0-9]*)' | sort | uniq -c
 grep -o 'successfully assigned element .* to plane::Handle([0-9]*)' /tmp/fx/t5.clean.log | grep -o 'plane::Handle([0-9]*)' | sort | uniq -c
@@ -402,7 +402,7 @@ scootctl action toggle-fullscreen; sleep 5; kill %2
 WAYLAND_DISPLAY=wayland-1 WAYLAND_DEBUG=1 mpv --fs --vo=gpu --gpu-context=wayland \
   --loop some-video.mkv 2> /tmp/fx/t6c-mpv.trace &
 sleep 10; sudo cat /sys/kernel/debug/dri/*/state > /tmp/fx/t6c-kms-mpv.txt; kill %2
-# quit scoot (Super+Shift+e), then:
+# quit scoot (Super+Shift+e, Enter), then:
 sed -i 's/\x1b\[[0-9;]*m//g' /tmp/fx/t6c.log
 grep 'scanout tranche\|scanout steering changed\|eligibility changed' /tmp/fx/t6c.log
 grep -c 'get_surface_feedback' /tmp/fx/t6c-*.trace          # did the client ask at all
@@ -460,7 +460,7 @@ scootctl action toggle-fullscreen; sleep 6
 scootctl screenshot --out /tmp/fx/t7-vkcube-fs.png
 sudo cat /sys/kernel/debug/dri/*/state > /tmp/fx/t7-kms-fs.txt
 kill %2
-# quit scoot (Super+Shift+e), then:
+# quit scoot (Super+Shift+e, Enter), then:
 sed -i 's/\x1b\[[0-9;]*m//g' /tmp/fx/t7.log
 grep 'explicit sync\|explicit-sync candidate' /tmp/fx/t7.log
 grep -c 'import_timeline' /tmp/fx/t7-vkcube.trace
@@ -652,7 +652,7 @@ across the screenshot lines: the RSS column must not climb by about one
 frame per capture (~8 MB at 1080p), and, if the driver reports DRM fdinfo,
 `grep -h '^drm-total-' /proc/$(pidof scoot)/fdinfo/*` should not grow by a
 frame per capture either ([fixed leak](https://linear.app/yackey-labs/issue/YAC-649)).
-Quit with `Super+Shift+e` (scoot) or, from a `foot` in niri,
+Quit with `Super+Shift+e`, `Enter` (scoot) or, from a `foot` in niri,
 `niri msg action quit --skip-confirmation`.
 
 ## Test 10 — does the GPU driver keep a copy of each imported dma-buf plane

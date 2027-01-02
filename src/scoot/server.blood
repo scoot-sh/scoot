@@ -320,6 +320,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
     s.mind_cycle()
+    s.mind_question()
     s.serve()
     s.tick()
     s.mind_guard()

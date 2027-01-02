@@ -3,7 +3,7 @@
 // scaled to fit its box. Each surface is its own component, stacked in the
 // order scoot composites them: background layer (wallpaper), windows, top
 // layer (bar), overlay layer (notifications, launcher, window switcher,
-// OSD), lock.
+// OSD), the question before quitting, lock.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { OUTPUTS, state } from "../state"
 import { provideTheme, themeFor, type Theme } from "./theme"
@@ -16,6 +16,7 @@ import NotifyStack from "./NotifyStack.vue"
 import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
 import Toast from "./Toast.vue"
+import Quit from "./Quit.vue"
 import Picker from "./picker/Picker.vue"
 import Lock from "./Lock.vue"
 import Greeter from "./greet/Greeter.vue"
@@ -88,6 +89,7 @@ defineExpose({ scale, paint })
           <Picker v-if="state.surfaces.picker" />
           <Osd v-if="state.surfaces.osd" />
           <Toast v-if="state.surfaces.toast" />
+          <Quit v-if="state.surfaces.quit && !state.surfaces.lock" />
           <Lock v-if="state.surfaces.lock" />
           <AuthKit v-if="state.surfaces.authkit" />
           <Badges v-if="state.badges && state.fidelity === 'aspirational' && !state.surfaces.authkit" />

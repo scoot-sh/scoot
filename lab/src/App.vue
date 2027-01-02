@@ -65,6 +65,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   picker: "Look picker",
   osd: "OSD",
   toast: "Toast",
+  quit: "Quit question",
   lock: "Lock",
   greeter: "Greeter",
   agent: "Agent",
