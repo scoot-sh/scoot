@@ -21,7 +21,7 @@ fn file_named(config: [u8]) -> Option<str> {
 /// Where the settings file is that goes with the config at `config`. One that was given by
 /// `--config` has none, unless it names it: such a session may be a test.
 fn place_of(config: str, named: Option<str>) -> scoot.saved.Place needs { std.sys.Env } {
-    let p = scoot.saved.Place {}
+    let p = scoot.saved.Place { config: config.clone() }
     if config_path() == .Some(config.clone()) { p.usual = .Some(std.path.join(std.path.parent(config) ?? "/", scoot.saved.FILE)) }
     let .Some(said) = named else {
         p.path = p.usual.clone()
@@ -38,6 +38,13 @@ fn read_kept(place: scoot.saved.Place, mut far: scootkit.disks.Disks, before: [u
     let k = scoot.saved.Kept { place: place.clone() }
     let .Some(path) = place.path else {
         if place.usual is .Some(_) { k.wrong = place.why.clone(); scoot.log.warn("config: ${k.wrong}") }
+        return k
+    }
+    if far.want([path.clone(), place.config.clone()]) && same_file(path, place.config) {
+        k.place.path = .None
+        k.place.why = "settings.file is the config itself, which scoot never writes"
+        k.wrong = k.place.why.clone()
+        scoot.log.warn("config: ${k.wrong}")
         return k
     }
     let text = read_saved(path, mut far)
@@ -58,6 +65,12 @@ fn read_kept(place: scoot.saved.Place, mut far: scootkit.disks.Disks, before: [u
     k
 }
 
+/// Whether both are one file, by whatever names and links.
+priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    try { std.sys.Fs.resolve(a)? == std.sys.Fs.resolve(b)? } catch { std.sys.IoError { .. } => false }
+}
+
 /// Its text, nothing if it is not there, or why it cannot be used.
 priv fn read_saved(path: str, mut far: scootkit.disks.Disks) -> Result<Option<Vec<u8>>, str> needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.os.Libc } {
     if !far.want([path.clone()]) { return .Err("could not read settings file `${path}`: ${scootkit.disks.SILENT}") }
@@ -76,7 +89,7 @@ priv fn read_saved(path: str, mut far: scootkit.disks.Disks) -> Result<Option<Ve
 /// Brings what was chosen before to the file the config names now, so that nothing is lost
 /// when it gets one. Until that can be written the old file counts.
 fn Server.carry_over(mut s: Server) needs { Machine } {
-    if !s.kept.carried || s.private_state { return }
+    if !s.kept.carried || s.fleeting { return }
     try { s.save(s.kept.text.clone())? } catch { Refused { why } => { scoot.log.warn("${why}; the settings in ${s.kept.place.usual ?? "the usual file"} are used until it can be"); return } }
     scoot.log.info("the settings of ${s.kept.place.usual ?? ""} are in ${s.kept.place.path ?? ""} now")
 }
@@ -91,6 +104,7 @@ fn Server.save(mut s: Server, text: [u8]) needs { Machine } fails { Refused } {
     try {
         if there {
             real = std.sys.Fs.resolve(path)?
+            if same_file(real, s.kept.place.config) { fail no("could not save ${path}: it leads to the config, which scoot never writes") }
             if real.starts_with("/nix/store/") { fail no("could not save ${path}: it leads to ${real}, and nothing can change what is in the Nix store; give `settingsFile` the path in quotes") }
             mode = std.sys.Fs.stat(real)?.mode.to_u32() & 0o777
         } else {
@@ -139,7 +153,7 @@ pub fn flush_file(path: str) -> u8 needs { std.sys.Fs } {
 /// The settings file's text now: someone may have edited it, or git changed it.
 priv fn Server.saved_now(mut s: Server) -> Vec<u8> needs { Machine } fails { Refused } {
     // A session with a state of its own leaves the user's files alone.
-    if s.private_state { return s.kept.text.clone() }
+    if s.fleeting { return s.kept.text.clone() }
     let .Some(path) = s.kept.place.path.clone() else { fail no("nothing can be saved: ${s.kept.place.why}") }
     if s.kept.carried { return s.kept.text.clone() }
     match read_saved(path, mut s.far) {
@@ -151,22 +165,52 @@ priv fn Server.saved_now(mut s: Server) -> Vec<u8> needs { Machine } fails { Ref
 /// Goes over to this text of the settings file. What it is told of `changes` that cannot
 /// be done is a failure, and leaves all as it was.
 priv fn Server.wear_settings(mut s: Server, text: [u8], changes: [ipc.SettingChange]) -> ipc.Reloaded needs { Machine, std.Unsafe } fails { Refused } {
-    let before = s.kept.whole()
     let asked = s.asked_scales.clone()
     s.asked_scales.retain { x => !changes.any({ c => c.key == "outputs.${x.0}.scale" }) }
-    let did = s.put_on(text)?
+    let did = try { s.put_on(text)? } catch { Refused { why } => { s.asked_scales = asked; fail Refused { why } } }
     s.world.settle()
     for c in changes {
         let table = c.key[0..c.key.find(".") ?? c.key.len()].clone()
         for x in did.refused {
             if !x.starts_with("${c.key} (") && !x.starts_with("${table} (") { continue }
-            s.asked_scales = asked
-            let _ = s.put_on(before)?
-            s.world.settle()
+            let _ = s.go_back(s.kept.whole(), asked)
             fail no("refused: ${x}")
         }
     }
     ipc.Reloaded { applied: did.applied, refused: [], scope: .Some(.Settings) }
+}
+
+/// Goes back to a text that was worn before. This never fails: what cannot be had any
+/// more, or never could, must not keep in place what is taken back. `asked`: the scales
+/// that the socket had asked for then.
+priv fn Server.go_back(mut s: Server, text: [u8], asked: [(str, i64)]) -> Report needs { Machine, std.Unsafe } {
+    let did = s.put_on(text) catch { Refused { why } => Report { refused: [why] } }
+    if did.refused.any({ x => x.starts_with("keyboard (") }) {
+        // A keymap that is refused leaves the one there is, which is the one to get rid of.
+        let keys: Vec<ipc.SettingChange> = [ ipc.SettingChange { key: "keyboard.${k}", value: .None } for k in ["layout", "variant", "options", "model"] ]
+        let plain = scoot.saved.edited(text, keys) catch { scoot.options.Refused { .. } => text.to_vec() }
+        let more = s.put_on(plain) catch { Refused { .. } => Report {} }
+        for x in more.applied { if !did.applied.contains(x) { did.applied.push(x.clone()) } }
+    }
+    for x in asked { if s.asked_scale(x.0) is .None { s.asked_scales.push((x.0.clone(), x.1)) } }
+    for i in 0..s.world.outputs.len() { s.world.set_scale(s.world.outputs[i].id, s.scale_of(s.world.outputs[i].name)) }
+    s.world.settle()
+    did
+}
+
+/// The scales that the socket asked for, and those that the trial there is took away.
+priv fn Server.scales_before(s: Server) -> Vec<(str, i64)> {
+    let all = s.asked_scales.clone()
+    if s.kept.trial is .Some(t) { for x in t.asked { if !all.any({ y => y.0 == x.0 }) { all.push((x.0.clone(), x.1)) } } }
+    all
+}
+
+/// Ends the trial, whatever comes of it.
+fn Server.take_back(mut s: Server) -> Report needs { Machine, std.Unsafe } {
+    let asked = if s.kept.trial.take() is .Some(t) { t.asked.clone() } else { [] }
+    let did = s.go_back(s.kept.text.clone(), asked)
+    for x in did.refused { scoot.log.warn("config: ${x}") }
+    did
 }
 
 priv fn Server.put_on(mut s: Server, text: [u8]) -> Report needs { Machine, std.Unsafe } fails { Refused } {
@@ -189,18 +233,20 @@ fn Server.set(mut s: Server, changes: Vec<ipc.SettingChange>, for_ms: Option<u64
     let text = now.clone()
     let trial: Option<scoot.saved.Trial> = .None
     try {
-        if for_ms is .Some(ms) { trial = .Some(scoot.saved.Trial { changes: changes.clone(), until_ns: std.sys.Clock.now() + ms * 1_000_000 }) } else {
+        if for_ms is .Some(ms) { trial = .Some(scoot.saved.Trial { changes: changes.clone(), until_ns: std.sys.Clock.now() + ms * 1_000_000, asked: s.scales_before() }) } else {
             text = scoot.saved.edited(now, changes)?
             // Something else may be tried meanwhile, and goes on.
             if s.kept.trial is .Some(t) {
                 let rest = t.changes.clone()
                 rest.retain { x => !changes.any({ c => c.key == x.key }) }
-                if !rest.is_empty() { trial = .Some(scoot.saved.Trial { changes: rest, until_ns: t.until_ns }) }
+                if !rest.is_empty() { trial = .Some(scoot.saved.Trial { changes: rest, until_ns: t.until_ns, asked: t.asked.clone() }) }
             }
         }
         let whole = if trial is .Some(t) { scoot.saved.edited(text, t.changes)? } else { text.clone() }
+        if whole.len() > MAX_FILE { fail no("refused: the settings file would be larger than the ${MAX_FILE} bytes it may be") }
+        let asked = s.asked_scales.clone()
         let r = s.wear_settings(whole, changes)?
-        if for_ms is .None { s.save_or_undo(text)? }
+        if for_ms is .None { s.save_or_undo(text, move asked)? }
         s.kept.text = text
         s.kept.wrong = ""
         s.kept.trial = trial
@@ -213,11 +259,10 @@ fn Server.set(mut s: Server, changes: Vec<ipc.SettingChange>, for_ms: Option<u64
 }
 
 /// Saves the text that is worn already, or goes back to the one before.
-priv fn Server.save_or_undo(mut s: Server, text: [u8]) needs { Machine, std.Unsafe } fails { Refused } {
-    if s.private_state { return }
+priv fn Server.save_or_undo(mut s: Server, text: [u8], move asked: Vec<(str, i64)>) needs { Machine, std.Unsafe } fails { Refused } {
+    if s.fleeting { return }
     try { s.save(text)? } catch { Refused { why } => {
-        let _ = s.put_on(s.kept.whole())?
-        s.world.settle()
+        let _ = s.go_back(s.kept.whole(), asked)
         fail Refused { why }
     } }
 }
@@ -226,18 +271,16 @@ priv fn Server.save_or_undo(mut s: Server, text: [u8]) needs { Machine, std.Unsa
 fn Server.end_trial(mut s: Server, keep: bool) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let .Some(t) = s.kept.trial else { fail no("refused: no settings are being tried") }
     if keep { return s.set(t.changes.clone(), .None)? }
-    let changes = t.changes.clone()
-    let r = s.wear_settings(s.kept.text.clone(), changes)?
-    s.kept.trial = .None
-    .Reloaded(r)
+    let did = s.take_back()
+    .Reloaded(ipc.Reloaded { applied: did.applied, refused: did.refused, scope: .Some(.Settings) })
 }
 
 /// Takes back what was tried and not kept, when its time is over.
 fn Server.mind_settings(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(t) = s.kept.trial else { return }
     if std.sys.Clock.now() < t.until_ns { return }
-    scoot.log.info("nobody kept the settings that were tried; they are as they were")
-    let _ = s.end_trial(false) catch { Refused { why } => { scoot.log.warn("${why}"); s.kept.trial = .None; .Ok {} } }
+    scoot.log.info("nobody kept the settings that were tried; going back to those before")
+    let _ = s.take_back()
 }
 
 /// Whether the config is one that Nix wrote.
@@ -249,7 +292,7 @@ priv fn Server.from_nix(mut s: Server) -> bool needs { Machine } {
 /// What can be set, what it is, and what made it so.
 fn Server.list_settings(mut s: Server) -> ipc.Response needs { Machine } {
     let r = ipc.SettingsSnapshot { file: s.kept.place.path.clone(), config: s.path.clone(), nix: s.from_nix(), settings: [] }
-    if s.private_state { r.file = .None; r.why = .Some("this session has a state of its own; what is set ends with it") } else if r.file is .None { r.why = .Some(s.kept.place.why.clone()) } else if !s.kept.wrong.is_empty() { r.why = .Some(s.kept.wrong.clone()) }
+    if s.fleeting { r.file = .None; r.why = .Some("this session has a state of its own; what is set ends with it") } else if r.file is .None { r.why = .Some(s.kept.place.why.clone()) } else if !s.kept.wrong.is_empty() { r.why = .Some(s.kept.wrong.clone()) }
     if s.kept.trial is .Some(t) { let now = std.sys.Clock.now(); r.trial_ms = .Some(if t.until_ns > now { (t.until_ns - now) / 1_000_000 } else { 0 }) }
     for i in 0..s.options.values.len() {
         let row: view scoot.settings.Row = scoot.settings.ROWS[i]

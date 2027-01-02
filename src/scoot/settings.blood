@@ -155,7 +155,13 @@ priv fn Row.take(r: Row, v: toml.Value, mut notes: Vec<str>) -> Option<Read> {
             .Some(.Is { value: .Real { x: fit } })
         }
         .Flag => if v is .Bool { v: on } { .Some(.Is { value: .Flag { on } }) } else { .None }
-        .Text => if v is .Str { v: s } { .Some(.Is { value: .Text { s: s.clone() } }) } else { .None }
+        .Text => {
+            let .Str { v: s } = v else { return .None }
+            let why = r.odd_text(s)
+            if why.is_empty() { return .Some(.Is { value: .Text { s: s.clone() } }) }
+            notes.push("${r.name} ${why}; using ${r.usual}")
+            .Some(.Usual)
+        }
         .Color => {
             let .Str { v: s } = v else { return .None }
             if scoot.options.straight(s) is .Some(c) { return .Some(.Is { value: .Color { straight: c } }) }
@@ -183,6 +189,15 @@ priv fn Row.take(r: Row, v: toml.Value, mut notes: Vec<str>) -> Option<Read> {
             .Some(.Usual)
         }
     }
+}
+
+/// What is wrong with a text. A theme's name is looked for as a folder, in many places.
+priv fn Row.odd_text(r: Row, s: str) -> str {
+    let most: u64 = if r.key is .CursorTheme { 255 } else { 4096 }
+    if s.len() > most { return "is longer than ${most} bytes" }
+    if s.contains("\0") { return "has a zero byte in it" }
+    if r.key is .CursorTheme && s.contains("/") { return "is a name, and has no `/`" }
+    ""
 }
 
 priv fn words(v: toml.Value) -> Option<Vec<str>> {

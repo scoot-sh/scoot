@@ -11,7 +11,7 @@ fn entry(o: scoot.options.Options, name: str) -> scoot.options.Output {
 priv fn scale_in(o: scoot.options.Options, name: str) -> i64 { entry(o, name).scale ?? o.scale }
 
 /// The one the socket asked for.
-priv fn Server.asked_scale(s: Server, name: str) -> Option<i64> {
+fn Server.asked_scale(s: Server, name: str) -> Option<i64> {
     for x in s.asked_scales { if x.0 == name { return .Some(x.1) } }
     .None
 }

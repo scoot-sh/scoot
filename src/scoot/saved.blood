@@ -4,6 +4,7 @@
 namespace scoot.saved
 
 pub const FILE: str = "settings.toml"
+const LONGEST_NAME: u64 = 255
 
 /// Where a config's settings file is. Without a path nothing can be saved, and `why` says so.
 @derive(Eq)
@@ -12,10 +13,17 @@ pub struct Place {
     /// Where it is when nobody names another: what was chosen before is taken from there.
     pub usual: Option<str> = .None
     pub why: str = ""
+    /// The config itself, which is never to be written.
+    pub config: str = ""
 }
 
 /// What is being tried, and when it is taken back.
-pub struct Trial { pub changes: Vec<ipc.SettingChange>, pub until_ns: u64 }
+pub struct Trial {
+    pub changes: Vec<ipc.SettingChange>
+    pub until_ns: u64
+    /// The scales that `output-scale` had asked for before it.
+    pub asked: Vec<(str, i64)> = []
+}
 
 pub struct Kept {
     pub place: Place = Place {}
@@ -50,6 +58,7 @@ pub fn spot(key: str) -> Spot fails { scoot.options.Refused } {
     if parts.len() > 2 && parts[0] == "outputs" {
         let what = parts[parts.len() - 1].clone()
         let name = key[8..key.len() - what.len() - 1].clone()
+        if name.len() > LONGEST_NAME { fail no("an output's name has ${LONGEST_NAME} bytes at most") }
         if (what == "scale" || what == "mode" || what == "position") && !name.is_empty() { return .Output { name, what } }
     }
     fail no("there is no setting `${key}`; `scoot msg settings` lists them")
@@ -80,7 +89,7 @@ fn written(key: str, at: Spot, said: str) -> str fails { scoot.options.Refused }
                 if !(x >= 0.5 && x <= 4.0) { fail no("${key} `${said}` is not a number from 0.5 to 4") }
                 scoot.options.spelled(v)
             }
-            "mode" => if scoot.options.mode(said) is .Some(_) { "\"${said}\"" } else { fail no("${key} `${said}` is not WxH, like 1920x1080") }
+            "mode" => if scoot.options.mode(said) is .Some(_) { "\"${said}\"" } else { fail no("${key} `${said}` is not WxH, like 1920x1080, and 15360x8640 at most") }
             _ => {
                 let .Array { items } = literal("[${said}]") else { fail no("${key} `${said}` is not X,Y, like -1920,0") }
                 if !(items.len() == 2 && items[0] is .Int { v: x } && items[1] is .Int { v: y } && scoot.options.fits(x) && scoot.options.fits(y)) { fail no("${key} `${said}` is not X,Y, like -1920,0") }
@@ -168,9 +177,10 @@ priv fn name_in(own: [toml.Entry]) -> str {
 fn lay_saved(saved: [u8], mut entries: Vec<toml.Entry>, mut o: Options) {
     if saved.len() == 0 { return }
     let all = entries_of(saved) catch { Refused { why } => { o.notes.push("${WHERE}: ${why}; using none of it"); return } }
+    let seen: Vec<str> = []
     for e in all {
         if e.key == "outputs" {
-            if e.value is .Array { items } { for x in items { lay_output(x, mut entries, mut o) } } else { o.notes.push("${WHERE}: outputs must be tables, each under [[outputs]]; ignoring it") }
+            if e.value is .Array { items } { for x in items { lay_output(x, mut entries, mut o, mut seen) } } else { o.notes.push("${WHERE}: outputs must be tables, each under [[outputs]]; ignoring it") }
             continue
         }
         let .Table { entries: own } = e.value else { o.notes.push("${WHERE}: `${e.key}` is no table of settings; ignoring it"); continue }
@@ -200,9 +210,12 @@ priv fn put_in(mut entries: Vec<toml.Entry>, table: str, x: toml.Entry) -> bool 
 }
 
 /// The same for one of its [[outputs]], key by key.
-priv fn lay_output(x: toml.Value, mut entries: Vec<toml.Entry>, mut o: Options) {
+priv fn lay_output(x: toml.Value, mut entries: Vec<toml.Entry>, mut o: Options, mut seen: Vec<str>) {
     let .Table { entries: own } = x else { return }
     let name = name_in(own)
+    // As in the config, and as `set` changes it, the first counts.
+    if seen.contains(name) { o.notes.push("${WHERE}: `${name}` has an entry under [[outputs]] already; ignoring the other"); return }
+    seen.push(name.clone())
     let trial = Options {}
     let why = try { trial.output(1, own)?; "" } catch { Refused { why } => why }
     for n in trial.notes { o.notes.push("${WHERE}: ${n}") }

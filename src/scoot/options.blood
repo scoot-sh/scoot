@@ -343,7 +343,7 @@ fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Refused
             "scale" => { let k = real("outputs.scale", e.value)?; if k.is_finite() { x.scale = o.scale_of("outputs.scale", k) } else { odd.push("scale is not a finite number") } }
             "mode" => {
                 x.mode = mode(text("outputs.mode", e.value)?)
-                if x.mode is .None { odd.push("mode is not WxH (like 1920x1080)") }
+                if x.mode is .None { odd.push("mode is not WxH (like 1920x1080, and 15360x8640 at most)") }
             }
             "position" => {
                 if e.value is .Array { items } && items.len() == 2 && items[0] is .Int { v: a } && items[1] is .Int { v: b } && fits(a) && fits(b) { x.position = .Some((a, b)) } else { odd.push("position is not [x, y] (two integers, like [-1920, 0])") }
@@ -426,12 +426,15 @@ pub fn hex(c: u32) -> str {
 /// The same with its alpha, where that says something.
 pub fn hex_alpha(c: u32) -> str { if c >> 24 == 255 { hex(c) } else { "${hex(c)}${hex(c >> 24)[5..7]}" } }
 
+/// The most pixels of an output: 16K, half a gigabyte a picture.
+const MOST_PIXELS: u64 = 15_360 * 8_640
+
 /// "1920x1080".
 fn mode(said: str) -> Option<(i64, i64)> {
     let parts = std.text.split(said, "x")
     if parts.len() != 2 { return .None }
     let (w, h) = (scootctl.whole_of(parts[0], 65_535) ?? 0, scootctl.whole_of(parts[1], 65_535) ?? 0)
-    if w == 0 || h == 0 { .None } else { .Some((w.to_i64(), h.to_i64())) }
+    if w == 0 || h == 0 || w * h > MOST_PIXELS { .None } else { .Some((w.to_i64(), h.to_i64())) }
 }
 
 priv fn real(key: str, v: toml.Value) -> f64 fails { Refused } { match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => fail wrong(key, "a number", v) } }

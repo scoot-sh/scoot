@@ -83,7 +83,14 @@ test "a set leaves the scales of other outputs that the socket asked for" {
         let r = keeping("")?
         r.house.server.rescale(.Id(1), .Some(2.0))?
         assert r.sets([as_set("layout.gap", "20"), as_set("outputs.other.scale", "3")]).contains("layout.gap") && r.house.server.world.outputs[0].scale == 240
-        assert r.sets([as_set("outputs.headless.scale", "1.5")]) == "outputs.headless.scale" && r.house.server.world.outputs[0].scale == 180
+        // Nor does one that is only tried, or cannot be saved.
+        assert r.sets([as_set("outputs.headless.scale", "1.5")], .Some(60_000)) == "outputs.headless.scale" && r.house.server.world.outputs[0].scale == 180
+        assert r.ends(false).contains("scale") && r.house.server.world.outputs[0].scale == 240
+        std.sys.Fs.remove("${r.house.dir}/mine.toml")?
+        std.sys.Fs.symlink("${r.house.dir}/none.toml", "${r.house.dir}/mine.toml")?
+        assert r.sets([as_set("outputs.headless.scale", "1.5")]).contains("could not save") && r.house.server.world.outputs[0].scale == 240
+        std.sys.Fs.remove("${r.house.dir}/mine.toml")?
+        assert r.sets([as_set("outputs.headless.scale", "1.5")]).contains("outputs.headless.scale") && r.house.server.world.outputs[0].scale == 180
         r.close()
     } }
 }
@@ -133,9 +140,9 @@ test "a file that cannot be written or used leaves all as it was" {
 test "a session with a state of its own writes nothing" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = keeping("")?
-        r.house.server.private_state = true
+        r.house.server.fleeting = true
         assert r.sets([as_set("layout.gap", "30")]) == "layout.gap" && r.saved() == "none" && r.sets([as_set("mouse.speed", "0.5")]) == "mouse.speed" && r.house.server.options.layout.gap == 30
-        r.house.server.private_state = false
+        r.house.server.fleeting = false
         r.close()
     } }
 }
@@ -191,6 +198,92 @@ test "the list says what is set, by what, and what can be" {
             // What it says can be set as it is.
             if x.value is .Some(v) && !(x.source is .Config) && !x.key.starts_with("output") && x.key != "keyboard.layout" { let _ = scoot.saved.edited([], [as_set(x.key, v)])? }
         }
+        r.close()
+    } }
+}
+
+test "what is tried goes even if what was before cannot be had" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("")?
+        std.sys.Fs.write("${r.house.dir}/mine.toml", std.bytes.of_str("[keyboard]\nlayout = \"zz-none\"\n"))?
+        assert r.reload().contains("no keymap for")
+        // By its time, by who asks for it, and by a reload.
+        for way in 0..3 {
+            assert r.sets([as_set("keyboard.layout", "de")], .Some(60_000)).contains("keyboard.layout") && r.house.server.options.keyboard.layout == .Some("de")
+            if way == 0 {
+                if r.house.server.kept.trial is .Some(t) { r.house.server.kept.trial = .Some(scoot.saved.Trial { changes: t.changes.clone(), until_ns: 0 }) }
+                r.house.server.mind_settings()
+            } else if way == 1 { assert r.ends(false).contains("keyboard.layout") } else { assert r.reload().contains("no keymap for") }
+            assert r.house.server.options.keyboard.layout is .None && r.house.server.kept.trial is .None && r.saved().contains("zz-none")
+        }
+        r.close()
+    } }
+}
+
+test "the config is never written, whatever names it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("")?
+        let config = "${r.house.dir}/config.toml"
+        std.sys.Fs.symlink(config, "${r.house.dir}/link.toml")?
+        for named in ["config.toml", "link.toml", "./config.toml"] {
+            let text = "[settings]\nfile = \"${r.house.dir}/${named}\"\n[layout]\ngap = 20\n"
+            r.config(text)?
+            assert r.reload().contains("the config itself")
+            assert r.sets([as_set("mouse.speed", "0.5")]).contains("never writes") && r.sets([ipc.SettingChange { key: "layout.gap", value: .None }]).contains("never writes")
+            assert std.sys.Fs.read_text(config)? == text
+        }
+        // A link that came to lead there since.
+        r.config("[settings]\nfile = \"${r.house.dir}/mine.toml\"\n")?
+        let _ = r.reload()
+        std.sys.Fs.symlink(config, "${r.house.dir}/mine.toml")?
+        assert r.sets([as_set("mouse.speed", "0.5")]).contains("never writes") && !std.sys.Fs.read_text(config)?.contains("mouse")
+        r.close()
+    } }
+}
+
+test "a set starts no program, and takes up no look that was turned down" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("[wallpaper]\nimage = \"/a\"\ncommand = \"/none/scootbg\"\n[autostart]\ncommands = [\"spawn /none/program\"]\n")?
+        assert r.house.server.options.autostart.is_empty()
+        let (sent, tries) = (r.house.server.paper.core.asked, r.house.server.sheet is .Some(_))
+        for i in 0..3 { assert r.sets([as_set("layout.gap", "${20 + i}")]) == "layout.gap" }
+        assert r.house.server.paper.core.asked == sent && r.house.server.options.autostart.is_empty() && !tries
+        assert r.reload().contains("autostart.commands")
+        // A look beside a config with a mistake in it.
+        r.house.server.sheet = .Some(scoot.worn.sheet(std.bytes.of_str("[appearance]\ncursor_size = 30\n"))?)
+        let state = "${r.house.dir}/state"
+        std.sys.Fs.create_dir(state)?
+        r.house.server.state = .Some(state)
+        r.config("[layout\n")?
+        assert r.reload().contains("could not reload") && r.house.server.sheet is .Some(_)
+        r.close()
+    } }
+}
+
+test "without a config, a settings file that was emptied is taken up" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("")?
+        r.house.server.kept.place.usual = .Some("x")
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", "${r.house.dir}/c")?) } {
+            r.house.server.path = .Some("${r.house.dir}/c/scoot/config.toml")
+            std.sys.Fs.make_dir_all("${r.house.dir}/c/scoot")?
+            let usual = "${r.house.dir}/c/scoot/settings.toml"
+            std.sys.Fs.write(usual, std.bytes.of_str("[layout]\ngap = 33\n"))?
+            let _ = r.reload()
+            assert r.house.server.options.layout.gap == 33
+            std.sys.Fs.write(usual, b"")?
+            assert r.reload() == "layout.gap|" && r.house.server.options.layout.gap == 12
+            assert r.reload().contains("No such file")
+        }
+        r.close()
+    } }
+}
+
+test "a file that would be too large to read is not written" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("")?
+        std.sys.Fs.write("${r.house.dir}/mine.toml", std.bytes.of_str("#${std.text.repeat("x", MAX_FILE - 10)}\n"))?
+        assert r.reload() == "|" && r.sets([as_set("layout.gap", "30")]).contains("would be larger") && r.house.server.options.layout.gap == 12
         r.close()
     } }
 }

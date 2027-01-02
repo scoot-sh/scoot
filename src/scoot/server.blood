@@ -81,6 +81,8 @@ pub struct Server {
     /// that was read from it.
     priv state: Option<str> = .None
     priv private_state: bool = false
+    /// What is set ends with this session, also when its state had to be the user's own.
+    priv fleeting: bool = false
     pub worn: Option<scoot.worn.Identity> = .None
     /// The layer that was read last, and the text it is from.
     priv sheet: Option<scoot.worn.Sheet> = .None

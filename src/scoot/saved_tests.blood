@@ -31,6 +31,8 @@ test "what is wrong is not written, and why is told" {
         ("mouse.speed", "fast", "a number"), ("mouse.speed", "5", "outside -1.0 to 1.0"), ("mouse.speed", "nan", "finite"), ("touchpad.tap", "yes", "true or false"),
         ("touchpad.tap", "true\n[x]", "true or false"), ("mouse.acceleration", "x", "not one of"), ("toast.duration", "1", "outside"), ("appearance.cursor_color", "red", "no color"),
         ("outputs.DP-1.scale", "9", "from 0.5 to 4"), ("outputs.DP-1.scale", "nan", "from 0.5"), ("outputs.DP-1.mode", "big", "WxH"), ("outputs.DP-1.position", "1", "X,Y"), ("outputs.DP-1.position", "1,99999999999", "X,Y"),
+        ("outputs.DP-1.mode", "65535x65535", "15360x8640 at most"), ("outputs.${std.text.repeat("a", 300)}.scale", "1", "255 bytes"),
+        ("appearance.cursor_theme", "a/b", "no `/`"), ("appearance.cursor_theme", std.text.repeat("a", 300), "255 bytes"), ("keyboard.layout", "u\0s", "zero byte"), ("keyboard.options", std.text.repeat("a", 5000), "4096 bytes"),
         ("outputs..scale", "1", "no setting"), ("outputs.DP-1.name", "1", "no setting"), ("nope", "1", "no setting"), ("lock.command", "x", "only be set in config.toml"),
         ("tty.gpu", "x", "only be set"), ("settings.file", "/x", "only be set"), ("autostart.commands", "x", "only be set"),
     ] {
@@ -75,4 +77,11 @@ test "it goes before the look" {
     let o = scoot.options.parse_from(scoot.options.usual_values(), [], .Some(under), std.bytes.of_str("[appearance]\ncursor_size = 40\n"))?
     assert o.pointer.size == 40 && o.look.ring == 2 && source(o, "appearance.cursor_size") == "settings" && source(o, "appearance.focus_ring_width") == "look"
     assert o.shadowed == ["appearance.cursor_size"]
+}
+
+test "of two entries for one output the first counts" {
+    let twice = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n[[outputs]]\nname = \"DP-1\"\nscale = 3\nposition = [1, 2]\n"
+    let o = read("", twice)
+    assert o.outputs.len() == 1 && o.outputs[0].scale == .Some(240) && o.outputs[0].position is .None && o.notes.len() == 1 && o.notes[0].contains("an entry under [[outputs]] already")
+    assert read("", after(twice, [to("outputs.DP-1.scale", "1")])).outputs[0].scale == .Some(120)
 }

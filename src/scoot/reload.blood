@@ -163,11 +163,11 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     if laid { s.world.set_layout(o.layout.clone()) }
     s.take_motion(was, mut o, mut r)
     s.take_outputs(was, mut o, mut r, part)
-    s.take_autostart(was, mut o, mut r)
+    if part { o.autostart = was.autostart.clone() } else { s.take_autostart(was, mut o, mut r) }
     let _ = r.did(o.rules.all != was.rules.all, "window_rule")
     for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
     s.world.set_rules(o.rules)
-    s.take_binds(was, o, mut r)
+    if !part { s.take_binds(was, o, mut r) }
     s.take_keyboard(was, mut o, mut r)
     s.keyboard.refresh()
     if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, o.wishes()) }
@@ -190,7 +190,8 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
         s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
     }
     r.unmet(was, o)
-    s.take_wallpaper(o, mut r)
+    // To hand it over starts a program.
+    if !part { s.take_wallpaper(o, mut r) }
     s.options = o
     r
 }

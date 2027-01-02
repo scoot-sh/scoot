@@ -76,7 +76,7 @@ settings file, and `set` refuses it and names the file. Everything else in
 |---|---|
 | Can be set | Every key with one value that applies live, and the scale, mode and position of each output. Not commands, binds, rules, the wallpaper, or what needs a restart. |
 | Order | Default, then the look, then the settings file, then `config.toml`. |
-| By hand | Edit it like `config.toml`, then `scoot msg reload`. scoot keeps your comments. A line it cannot use is skipped with a warning in the log. |
+| By hand | Edit it like `config.toml`, then `scoot msg reload`. scoot keeps your comments. A value it cannot use is skipped with a warning in the log. A file that is not valid TOML is not used at all: a reload says where the mistake is and keeps your settings as they are. |
 | With `--config PATH` | Nothing is saved unless that config names a file. |
 | `--headless`, `--private-look` | Changes last until the session ends and are not saved. |
 
@@ -98,6 +98,8 @@ With `--try`, scoot takes the change back by itself unless you keep it:
 scoot msg set outputs.DP-1.mode 2560x1440 --try 15000   # milliseconds
 scoot msg set --keep                                    # or --undo
 ```
+
+A second `--try` replaces the first, and a reload ends it.
 
 ## Reloading the config
 
