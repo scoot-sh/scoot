@@ -394,10 +394,10 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 >>>>
 
 <<<< scoot/lock.blood  # a clicked panel does not get the keyboard back after the lock
-    w.dismiss_lent()
+    w.x.wm.forget_errands()
     w.seat.buttons.clear()
 ====
-    w.dismiss_lent()
+    w.x.wm.forget_errands()
     w.seat.clicked = 0
     w.seat.buttons.clear()
 >>>>

@@ -155,15 +155,18 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
   other.
 - Copy and paste work, by key and by mouse, and share the one clipboard with
   you. The program may copy for up to 10 seconds after the input.
-- A program cannot use it to bring itself to the front. A new window that the
-  program opens takes the focus as always.
+- A program cannot use it to bring itself to the front. A window that the
+  program opens within 10 seconds of the input opens without the focus, and so
+  does every window of a program started from it, such as a command typed into
+  a terminal. That ends when you click or type in the program yourself. If
+  nothing has the focus, the new window takes it.
 
 It is refused, with an `error` that says why and no input sent, when:
 
 | Case | What to do |
 | --- | --- |
 | The session is locked. | Wait until it is unlocked. |
-| The window is an X11 window (`--xwayland`). | Focus it, then use `key`, `type` or `pointer`. |
+| The window is an X11 window and the X server lacks XInput 2.2, XTEST or XKB. Every current `Xwayland` has them. | Focus it, then use `key`, `type` or `pointer`. |
 | A mouse button or a pointer lock is held in the same program, or something is being dragged anywhere (clicks and scrolls only). | Try again when it is let go. |
 | The program takes no keyboard, or no pointer. | Use the other one. |
 | The program has not read the input it was sent before. | Wait until it is no longer busy. |
@@ -174,6 +177,16 @@ A window that is out of sight gets no new frames to draw, and some programs
 (games above all) answer input only when they draw. They catch up when the
 window is shown again. A `screenshot` shows only what is on a screen, so read
 the result of input to a hidden window by other means, or show the window.
+
+X11 windows (`--xwayland`) take the same input, with a few differences:
+
+- A scroll goes in wheel steps of 15, at least one and at most 100 for each
+  direction. Smaller amounts round up to one step.
+- A menu or tooltip that it opens in a window out of sight is not drawn, and is
+  there when you show the window.
+- To an X11 program the input comes from a second keyboard and pointer, which
+  `xinput` lists as "scoot agent". A program that listens to one device only
+  does not hear it.
 
 ## What the replies carry
 

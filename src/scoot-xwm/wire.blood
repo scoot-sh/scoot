@@ -162,6 +162,13 @@ pub fn Out.raise(mut o: Out, window: u32) {
     o.end()
 }
 
+/// Puts a window right under another.
+pub fn Out.sink(mut o: Out, window: u32, under: u32) {
+    o.begin(12, 0)
+    for x in [window, 32 | 64, under, 1] { o.u32(x) }
+    o.end()
+}
+
 pub fn Out.intern(mut o: Out, name: str) {
     o.begin(16, 0)
     o.u16(name.len().to_u32())

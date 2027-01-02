@@ -63,7 +63,7 @@ const X_BACKLOG: u64 = 4 << 20
 const X_PIECE: u64 = 65_536
 
 /// Who a process descends from, by what the system says.
-priv layer LiveKin: scoot.world.Kin needs { std.os.Libc } {
+layer LiveKin: scoot.world.Kin needs { std.os.Libc } {
     fn parent(pid: i32) -> i32 {
         let all = std.bytes.Bytes.new()
         std.os.read_file("/proc/${pid}/stat", mut all) catch { std.os.Errno { .. } => return 0 }

@@ -147,7 +147,7 @@ priv fn open_window(mut w: World, c: u32, xdg: u32, id: u32, s: u32) {
     w.clients[c].surfaces[s].role = .Toplevel
     w.clients[c].surfaces[s].shell = window
     w.windows.push(Window { id: window, client: c, surface: s, toplevel: id, output: w.outputs[w.here()].id })
-    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(core_id(w.outputs[w.here()].id)), focus: true })
+    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(core_id(w.outputs[w.here()].id)), focus: !w.stays_aside(c) })
     w.relayout = true
     w.relisted = true
 }

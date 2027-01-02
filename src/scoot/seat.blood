@@ -159,15 +159,17 @@ priv fn enter_keyboard(mut w: World, c: u32, id: u32) {
     w.sent_input(c, serial)
 }
 
+/// Who loses the keyboard may not copy any more, and is told anew what there is to paste.
+fn World.forgets_loans(mut w: World, at: Spot) { if at.is_some() { w.clients[at.client].copies_until = 0; w.clients[at.client].knows = .None } }
+
 /// Moves the keyboard to `next`, telling both sides.
 priv fn focus_keyboard(mut w: World, next: Spot) {
     let old = w.seat.keyboard
     if old == next { return }
     // All keys are up for who loses it.
     w.ime.passed.clear()
+    w.forgets_loans(old)
     if w.has_id(old) {
-        w.clients[old.client].copies_until = 0
-        w.clients[old.client].knows = .None
         w.leave_inputs(old.client, true)
         let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
         for i in 0..w.clients[c].keyboards.len() {
@@ -240,6 +242,7 @@ fn World.say_key(mut w: World, time: u32, key: u32, down: bool) {
         scoot.wl_keyboard.send_key(mut w.clients[c].out, to, serial, time, key, state)
         w.sent_input(c, serial)
         w.tokens.struck(c, serial, w.idle.now)
+        w.taken_back(w.seat.keyboard)
     }
 }
 
@@ -451,6 +454,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         }
         w.sent_input(at.client, serial)
         w.tokens.struck(at.client, serial, w.idle.now)
+        w.taken_back(at)
         if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.pressed = at; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
     }
     if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }

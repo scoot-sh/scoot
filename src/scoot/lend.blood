@@ -30,6 +30,8 @@ pub fn World.may_copy(w: World, c: u32, serial: u32) -> bool {
 priv fn World.note_loan(mut w: World, l: Lent, serial: u32) {
     let c = l.spot.client
     w.sent_input(c, serial)
+    w.clients[c].aside = true
+    w.clients[c].aside_until = w.idle.now + scoot.tokens.STROKE_LIFE
     for i in 1..w.clients[c].lent.len() { w.clients[c].lent[i - 1] = w.clients[c].lent[i] }
     w.clients[c].lent[w.clients[c].lent.len() - 1] = serial
     // It may still be at the copying that the last one was for.
@@ -53,13 +55,35 @@ priv fn World.lend_clips(mut w: World, c: u32) -> bool {
 }
 
 /// The window, if input can be for it alone.
-priv fn World.lendable(w: World, id: u64) -> u64 fails { Unlent } {
+fn World.lendable(w: World, id: u64) -> u64 fails { Unlent } {
     if w.guard.is_shut() { fail Unlent { why: "refused: the session is locked, and no window gets input until it is unlocked" } }
     let .Some(i) = w.window_at(id) else { fail Unlent { why: "no such window: ${id}" } }
-    // The X server gives keys to the window that it knows to be in focus, and only to that.
-    if w.windows[i].x != 0 { fail Unlent { why: "refused: window ${id} is an X11 window, which takes input only in focus; focus it (`action focus-window-id ${id}`) and use `key`, `type` or `pointer`" } }
     if !(w.windows[i].phase is .Shown) { fail Unlent { why: "refused: window ${id} shows nothing yet" } }
     i
+}
+
+// Whose new windows come to the front.
+
+/// Somebody at the desk uses the program of a surface.
+fn World.taken_back(mut w: World, at: Spot) {
+    w.clients[at.client].aside = false
+    w.clients[at.client].child_of_aside = false
+    if w.is_x(at.client) { let x = w.x_at(at); w.x.wm.own_again(x) }
+}
+
+/// Whether a new window of client `c` is put down to such input. It leaves the focus where
+/// it is then; where nothing has it, the layout gives it the focus all the same.
+fn World.stays_aside(w: World, c: u32) -> bool {
+    w.clients[c].child_of_aside || w.clients[c].aside && w.idle.now < w.clients[c].aside_until
+}
+
+/// Notes whether a client that just came was started from a program that gets such input: a
+/// command typed in a terminal, for one.
+pub fn World.note_parent(mut w: World, c: u32) needs { Kin } {
+    let pid = w.clients[c].pid
+    if pid <= 1 { return }
+    for k in w.clients { if k.live && k.aside && k.pid > 1 && k.pid != pid && descends(pid, k.pid) { w.clients[c].child_of_aside = true; return } }
+    for x in w.x.wm.lent_windows() { let from = w.x_pid(x); if from > 1 && from != pid && descends(pid, from) { w.clients[c].child_of_aside = true; return } }
 }
 
 // The keyboard.

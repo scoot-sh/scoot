@@ -56,6 +56,7 @@ priv fn World.close_off(mut w: World, news: bool) {
     w.end_haul()
     w.dismiss_menus()
     w.dismiss_lent()
+    w.x.wm.forget_errands()
     w.seat.buttons.clear()
     w.seat.press_client = NONE
     w.seat.cursor = ARROW

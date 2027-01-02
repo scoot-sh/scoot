@@ -12,6 +12,8 @@ pub struct Loose {
     /// It came or moved while an X client dragged something: the picture of
     /// that, most likely, and nothing to drop on.
     pub along: bool = false
+    /// The window it belongs to, if input for that one alone brought it up; 0 is none.
+    pub of: u64 = 0
 }
 
 /// The surface that shows window `x` says this number.
@@ -109,7 +111,8 @@ priv fn x_news(mut w: World, n: xwm.News) needs { Kin } {
             match_pair(mut w, serial)
         }
         .Loose(x) => {
-            w.x.loose.push(Loose { x, at: loose_place(w, x), along: w.x_drags() })
+            let of = if w.window_of_x(w.x.wm.lent_by(x)) is .Some(i) { w.windows[i].id } else { 0 }
+            w.x.loose.push(Loose { x, at: loose_place(w, x), along: w.x_drags(), of })
             if w.x.pairs.find_index({ p => p.x == x }) is .Some(i) { match_pair(mut w, w.x.pairs[i].serial) }
             w.moved = true
         }
@@ -435,6 +438,8 @@ fn World.stack_loose(mut w: World) {
     for i in 0..w.x.loose.len() {
         let l = w.x.loose[i]
         if l.surface == NONE || w.clients[w.x.client].surfaces[l.surface].buffer == NONE { continue }
+        // X has it over all windows; with the one it is for out of sight it would cover others.
+        if l.of != 0 && w.window_at(l.of) is .Some(i) && !w.windows[i].visible { continue }
         for o in 0..w.outputs.len() {
             if l.at.both(w.lies(o)).is_empty() { continue }
             w.stack.push(Root { spot: Spot { client: w.x.client, surface: l.surface }, shell: 0, output: w.outputs[o].id, kind: .Loose, x: l.at.x0, y: l.at.y0 })
@@ -492,6 +497,7 @@ fn World.leaves_x(mut w: World, x: f64, y: f64) -> bool {
 priv fn may_come(mut w: World, x: u32) -> bool needs { Kin } {
     if redeem(mut w, x) { return true }
     let .Some(front) = w.layout.focused_window() else { return true }
+    if w.x.wm.was_lent(x) { return false }
     if w.window_at(front.n) is .Some(i) && w.windows[i].x != 0 { let (a, b) = (w.x_pid(w.windows[i].x), w.x_pid(x)); a != 0 && a == b } else { false }
 }
 
@@ -515,7 +521,7 @@ priv fn redeem(mut w: World, x: u32) -> bool needs { Kin } {
 }
 
 /// Whether process `pid` is `above` or a child of it, however far down.
-priv fn descends(pid: i32, above: i32) -> bool needs { Kin } {
+fn descends(pid: i32, above: i32) -> bool needs { Kin } {
     let at = pid
     for _ in 0..64 {
         if at == above { return above > 0 }

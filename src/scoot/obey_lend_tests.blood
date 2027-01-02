@@ -1,7 +1,7 @@
 /// Input for one window, asked for on the socket.
 namespace scoot.server
 
-priv fn to(id: u64, input: str) -> str { "{\"type\":\"to_window\",\"window\":${id},\"input\":{${input}}}" }
+fn to(id: u64, input: str) -> str { "{\"type\":\"to_window\",\"window\":${id},\"input\":{${input}}}" }
 
 /// A line too long to be read at once, and the answer.
 priv fn House.asks_at_length(mut h: House, line: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {

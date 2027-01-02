@@ -567,6 +567,7 @@ pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, scootki
 priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     let c = s.world.admit(scoot.sys.pid_of(fd), locker)
     if c == scoot.world.NONE { s.closer.hang_up(fd); return c }
+    provide { LiveKin } { s.world.note_parent(c) }
     while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
     scoot.sys.take_in_turn(fd)
     s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }

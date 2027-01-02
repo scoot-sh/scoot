@@ -57,6 +57,30 @@ pub struct Toy {
     /// Clients whose process is another than their number says.
     pub pids: Vec<(u32, u32)> = []
     pub broken: str = ""
+    /// The second pair's first number, 0 while there is none, and how often one was made.
+    pub pair: u32 = 0
+    pub pairs: u64 = 0
+    /// No more devices can be made.
+    pub full: bool = false
+    /// It lacks the extensions that a second pair takes.
+    pub old: bool = false
+    /// Whether requests are about the second pair, its focus, and where it points.
+    pub aimed: bool = false
+    pub second: u32 = 0
+    pub at: Box4 = Box4 {}
+    /// Whose menu holds the second pair.
+    pub holder: u32 = 0
+    /// What was played on it: the window it was for, the kind, the key or button.
+    pub played: Vec<(u32, u8, u8)> = []
+    /// The types of the user's keymap, one byte each to tell them apart, and the keymap
+    /// that the second pair was given last.
+    pub sort: u8 = 1
+    pub given: Vec<u8> = []
+    /// The types that each of its two keyboards has: XTEST's, and the one it plays into.
+    pub taught: [u8; 2] = [0; 2]
+    /// How often the user's focus was set.
+    pub focuses: u64 = 0
+    pub group: u32 = 0
 }
 
 /// One that no window manager has greeted yet.
@@ -369,7 +393,11 @@ pub fn Toy.serve_one(mut t: Toy) {
             }
             if mask & 64 != 0 {
                 let x = t.panes.try_remove(i) ?? Pane { id: 0, parent: 0 }
+                // Right under another, or on top.
+                let to = if mask & 32 != 0 { t.find(u32_at(b, 12)) ?? t.panes.len() } else { t.panes.len() }
                 t.panes.push(move x)
+                let k = t.panes.len() - 1
+                while k > to { t.panes.swap(k, k - 1); k -= 1 }
             }
         }
         14 => if t.find(id) is .Some(i) {
@@ -420,12 +448,13 @@ pub fn Toy.serve_one(mut t: Toy) {
         }
         42 => {
             if id != 0 && t.find(id) is .None { return t.error(3) }
-            t.focus = id
+            if t.aimed { t.second = id } else { t.focus = id; t.focuses += 1 }
         }
         43 => t.reply(0, [t.focus], [])
         98 => {
-            let major: u32 = match b[8] { 'C' => 142, 'X' => if b[9] == 'F' { 138 } else { 140 }, _ => 0 }
-            t.reply(0, [1 | major << 8 | (if major == 138 { OWNERS.to_u32() } else { 0 }) << 16], [])
+            let major: u32 = match b[8] { 'C' => 142, 'X' => match b[9] { 'F' => 138, 'T' => 132, 'I' => 131, 'K' => 135, _ => 140 }, _ => 0 }
+            let there = !t.old || major >= 138
+            t.reply(0, if there { [1 | major << 8 | (if major == 138 { OWNERS.to_u32() } else if major == 135 { 85 } else { 0 }) << 16] } else { [0u32] }, [])
         }
         113 => {
             t.killed.push(id)
@@ -438,6 +467,9 @@ pub fn Toy.serve_one(mut t: Toy) {
         78 => if t.colormaps.contains(id) || t.find(id) is .Some(_) { t.fault("an id that is taken") } else { t.colormaps.push(id) }
         94 => if !b.view_range(20, 32).eq(b"\0\0\0\0\0\0\xff\xff\xff\xff\xff\xff") { t.fault("an arrow that is not black and white") }
         45 => {}
+        26 | 31 => t.reply(if t.holder != 0 { 1 } else { 0 }, [], [])
+        27 | 32 => if len != 8 { t.fault("a hold let go") }
+        131 | 132 | 135 => t.second_pair(b)
         _ => t.fault("request ${code}")
     }
 }
@@ -449,4 +481,104 @@ fn Toy.pid_answer(t: Toy, id: u32) -> Vec<u8> {
     let b: Vec<u8> = []
     for x in [id, 2, 4, pid] { b.push_u32_le(x) }
     b
+}
+
+// The second pair of devices.
+
+/// Bounded: each request's length is asked first.
+fn Toy.second_pair(mut t: Toy, b: [u8]) {
+    let len = b.len()
+    match (b[0], b[1]) {
+        (131, 47) | (135, 0) => if len == 8 { t.reply(0, [2, 2], []) } else { t.fault("a version") }
+        (131, 43) => if u16_at(b, 8) == 1 {
+            let n = u16_at(b, 12).to_u64()
+            if len != 16 + (n + 3) / 4 * 4 || u16_at(b, 10).to_u64() * 4 != len - 8 || b[14] != 1 || b[15] != 1 { return t.fault("a new pair") }
+            if t.pair != 0 { return t.fault("two pairs of its own") }
+            if t.full { return t.error(11) }
+            t.pair = 10
+            t.pairs += 1
+        } else {
+            if len != 20 || u16_at(b, 8) != 2 || u16_at(b, 10) != 3 || t.pair == 0 || u16_at(b, 12) != t.pair || b[14] != 2 { return t.fault("a pair that goes") }
+            t.pair = 0
+            t.second = 0
+            t.holder = 0
+            t.given.clear()
+            t.taught = [0; 2]
+        }
+        (131, 48) => {
+            let all: Vec<u8> = []
+            let list = [(2u32, 1u32, "Virtual core pointer"), (3, 2, "Virtual core keyboard"), (5, 4, "Virtual core XTEST keyboard")]
+            for (id, kind, name) in list { device(mut all, id, kind, name) }
+            if t.pair != 0 { for (k, kind, name) in [(0u32, 1u32, "pointer"), (1, 2, "keyboard"), (2, 3, "XTEST pointer"), (3, 4, "XTEST keyboard")] { device(mut all, t.pair + k, kind, "${HAND} ${name}") } }
+            t.reply(0, [if t.pair != 0 { 7 } else { 3 }], all)
+        }
+        (131, 44) => {
+            let to = u16_at(b, 8)
+            if len != 12 || u32_at(b, 4) != 0 || to != 2 && (to != t.pair || t.pair == 0) { return t.fault("aimed at nothing") }
+            t.aimed = to != 2
+        }
+        (135, 1) => if len != 16 { t.fault("what to hear of the keymap") }
+        (135, 8) => {
+            if len != 28 || u16_at(b, 4) != 0x100 || u16_at(b, 6) != 0xff { return t.fault("which keymap") }
+            // Two types: one of two levels, and one that keeps a modifier.
+            let p: Vec<u8> = [1, 1, 0, 0, 2, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, t.sort, 1, 0, 0, 2, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 7, 7, 0, 0, 9, 9, 9, 9]
+            let m: Vec<u8> = [0, 0, 8, 255, 0xff, 0, 0, 2, 2, 8, 1, 0, 1, 8, 1, 0, 1, 8, 1, 0, 8, 1, 0, 8, 1, 0, 8, 1, 0, 0, 0, 0]
+            let e: Vec<u8> = [1, 3]
+            e.push_u16_le(t.seq.to_u16())
+            e.push_u32_le(((m.len() + 8 + p.len() - 32) / 4).to_u32())
+            e.push_bytes(m)
+            e.push_bytes(p)
+            t.said.push(e)
+        }
+        (135, 9) => {
+            // The entries are half as long here.
+            if len != 36 + 32 || u16_at(b, 4) != t.pair + 1 && u16_at(b, 4) != t.pair + 3 || u16_at(b, 6) != 0xff || u16_at(b, 8) != 1 || b[10] != 8 || b[11] != 255 || b[13] != 2 { return t.fault("a keymap") }
+            if b[48] != t.sort && t.said.is_empty() && t.asked.is_empty() { return t.fault("an old keymap") }
+            if u16_at(b, 4) == t.pair + 3 { t.taught[0] = b[48] } else { t.taught[1] = b[48] }
+            t.given.clear()
+            t.given.push_bytes(b[36..])
+        }
+        (135, 5) => {
+            if len != 16 || b[6] != 0xff || b[7] != 0 || b[8] != 1 || t.given.is_empty() { return t.fault("a layout") }
+            t.group = b[9].to_u32()
+        }
+        (132, 2) => {
+            if len != 36 || !t.aimed { return t.fault("played for the user") }
+            let (kind, what) = (b[4], b[5])
+            if kind == 6 { t.at = Box4 { x: i16_at(b, 24), y: i16_at(b, 26) }; return }
+            if kind < 4 && (t.taught[0] == 0 || t.taught[0] != t.taught[1]) { return t.fault("a key that is another's on one of its keyboards") }
+            let to = if kind < 4 { t.second } else { t.top_at(t.at.x, t.at.y) }
+            if t.holder != 0 && t.holder & ~0x1fffff != to & ~0x1fffff && to != 0 { return t.fault("another's menu took what was for ${to}") }
+            t.played.push((to, kind, what))
+        }
+        _ => t.fault("request ${b[0]} ${b[1]}")
+    }
+}
+
+priv fn device(mut all: Vec<u8>, id: u32, kind: u32, name: str) {
+    // With one class of eight bytes.
+    for x in [id, kind, 0, 1, name.len().to_u32(), 1] { all.push_u16_le(x.to_u16()) }
+    all.push_str(name)
+    while all.len() % 4 != 0 { all.push_byte(0) }
+    for x in [1u32, 2, id, 0] { all.push_u16_le(x.to_u16()) }
+}
+
+/// The client's window on top at a place.
+pub fn Toy.top_at(t: Toy, x: i32, y: i32) -> u32 {
+    let i = t.panes.len()
+    while i > 0 {
+        i -= 1
+        let p: view Pane = t.panes[i]
+        if p.parent != ROOT || !p.mapped || p.id >= MINE && p.id < 0x400000 && p.clicks_only { continue }
+        if x < p.at.x || y < p.at.y || x >= p.at.x + p.at.w.to_i32() || y >= p.at.y + p.at.h.to_i32() { continue }
+        for k in t.panes { if k.parent == p.id { return k.id } }
+        return p.id
+    }
+    0
+}
+
+/// The user takes another keymap.
+pub fn Toy.change_map(mut t: Toy) {
+    t.sort = t.sort % 100 + 1
+    t.said.push(packet(85, 0, t.seq, []))
 }

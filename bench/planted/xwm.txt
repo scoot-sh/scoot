@@ -95,7 +95,7 @@ targets(mut w, k, b)
 >>>>
 
 <<<< scoot-xwm/pick.blood
-    if !w.picks.open { return }
+    if !may_pick(w, owner) { return }
 
 ====
 >>>>

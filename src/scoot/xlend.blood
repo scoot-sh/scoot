@@ -1,0 +1,55 @@
+/// Input for one X11 window, whoever has the keyboard and the pointer. The X server would
+/// take what comes over Wayland for the window that it has in focus, so this goes through a
+/// keyboard and a pointer inside it that are nobody else's; see `xwm.Hand`.
+namespace scoot.world
+
+pub fn World.is_x_window(w: World, id: u64) -> bool { if w.window_at(id) is .Some(i) { w.windows[i].x != 0 } else { false } }
+
+priv fn World.lendable_x(w: World, id: u64) -> u64 fails { Unlent } {
+    let i = w.lendable(id)?
+    if !w.x.wm.hand.is_able() { fail Unlent { why: "refused: this X server cannot give input to one window alone (it lacks XTEST, XInput 2 or XKB); focus window ${id} and use `key`, `type` or `pointer`" } }
+    i
+}
+
+priv fn busy(id: u64) -> Unlent { Unlent { why: "refused: the X server has not read what it was told for window ${id} or others before; split the text across several requests, and wait if it is busy" } }
+
+/// Presses keys in X window `id`, by X's numbers, on layout `group`.
+pub fn World.lend_x_keys(mut w: World, id: u64, move keys: Vec<(u8, bool)>, group: u32) fails { Unlent } {
+    let i = w.lendable_x(id)?
+    if !w.x_takes_keys(i) { fail Unlent { why: "refused: the program of window ${id} takes no keyboard" } }
+    let x = w.windows[i].x
+    if !w.x.wm.lend_keys(x, move keys, group) { fail busy(id) }
+    w.touch()
+    w.agent_lent(id, .None)
+}
+
+/// Presses buttons, each so many times, at (`x`, `y`) in X window `id` or in a menu there.
+pub fn World.lend_x_buttons(mut w: World, id: u64, x: f64, y: f64, buttons: Vec<(u8, u64)>) fails { Unlent } {
+    let i = w.lendable_x(id)?
+    let (c, s, g, own) = (w.windows[i].client, w.windows[i].surface, w.windows[i].geometry, w.windows[i].x)
+    let k = w.x.scale.to_f64()
+    let (left, top) = (narrow(((x + g.x0.to_f64()) * k).to_i64()), narrow(((y + g.y0.to_f64()) * k).to_i64()))
+    if surface_under(w, c, s, 0 - g.x0, 0 - g.y0, x, y) is .None && !w.x.wm.has_menu_at(own, left, top) {
+        fail Unlent { why: "refused: nothing of window ${id} takes the pointer there; x and y count from the window's own top left corner, and it is ${g.width()} by ${g.height()}" }
+    }
+    let presses: Vec<xwm.Press> = []
+    for (button, times) in buttons { presses.push(xwm.Press { x: left, y: top, button, times }) }
+    if !w.x.wm.lend_presses(own, move presses) { fail busy(id) }
+    w.touch()
+    w.agent_lent(id, if w.windows[i].visible { .Some((w.windows[i].slot.x0.to_f64() + x, w.windows[i].slot.y0.to_f64() + y)) } else { .None })
+}
+
+/// How far a click of an X wheel goes, and the most of them at once.
+const A_NOTCH: f64 = 15.0
+const MOST_NOTCHES: i64 = 100
+
+/// X has buttons for what a wheel does: up, down, left and right.
+pub fn notches(dx: f64, dy: f64) -> Vec<(u8, u64)> {
+    let all: Vec<(u8, u64)> = []
+    for (by, back, on) in [(dy, 4u8, 5u8), (dx, 6, 7)] {
+        if by == 0.0 { continue }
+        let n = std.num.clamp(round((if by < 0.0 { 0.0 - by } else { by }) / A_NOTCH), 1, MOST_NOTCHES)
+        all.push((if by < 0.0 { back } else { on }, n.to_u64()))
+    }
+    all
+}

@@ -1,0 +1,133 @@
+/// Input for one X window, and the windows that come of it.
+namespace scoot.world
+
+/// Two X programs, the second in focus.
+priv fn pair_up(scale: i64) -> Both {
+    let b = two_servers(scale)
+    for pid in [100u32, 200] {
+        let i = b.make(false)
+        b.is_process(i, pid)
+        b.show(i)
+        assert b.run() == ""
+        b.pair(i)
+        b.say_serial(i)
+        b.draw(i, BIG)
+        assert b.run() == ""
+    }
+    b.to_front(1)
+    b
+}
+
+priv fn Both.id(b: Both, i: u64) -> u64 { b.w.windows[b.window(i)].id }
+
+priv fn Both.to_front(mut b: Both, i: u64) {
+    let _ = b.w.act(.FocusWindowId(scoot_core.WindowId { n: b.id(i) }))
+    assert b.run() == "" && b.has_focus(i)
+}
+
+priv fn Both.tap(mut b: Both, i: u64) -> str { try { b.w.lend_x_keys(b.id(i), [(38u8, true), (38, false)], 0)?; b.run() } catch { Unlent { why } => why } }
+
+priv fn Both.press(mut b: Both, i: u64, x: f64, y: f64) -> str { try { b.w.lend_x_buttons(b.id(i), x, y, [(1u8, 1u64)])?; b.run() } catch { Unlent { why } => why } }
+
+/// Another window of the same program, shown and drawn.
+priv fn Both.more(mut b: Both, of: u64, loose: bool, pid: u32) -> u64 {
+    let x = b.seen[of].x + b.seen.len().to_u32()
+    b.t.create(x, xwm.Box4 { x: 30, y: 20, w: 60, h: 50 })
+    b.t.panes[b.t.find(x) ?? 0].loose = loose
+    b.seen.push(Seen { x, loose })
+    let i = b.seen.len() - 1
+    b.is_process(i, pid)
+    b.show(i)
+    assert b.run() == ""
+    b.pair(i)
+    b.say_serial(i)
+    b.draw(i, BIG)
+    assert b.run() == ""
+    i
+}
+
+test "keys and presses reach an X window that is not in focus, where they were meant at each scale" {
+    for scale in [120i64, 240] {
+        let b = pair_up(scale)
+        let first = b.seen[0].x
+        let was = (b.w.seat.keyboard, b.w.seat.pointer, b.w.focused())
+        assert b.tap(0) == "" && b.t.played == [(first, 2, 38), (first, 3, 38)]
+        b.t.played.clear()
+        assert b.press(0, 20.0, 10.0) == "" && b.t.played == [(first, 4, 1), (first, 5, 1)]
+        assert was == (b.w.seat.keyboard, b.w.seat.pointer, b.w.focused()) && b.t.focus == b.seen[1].x
+        assert b.press(0, -5.0, 10.0).contains("nothing of window") && b.press(0, 20.0, 3000.0).contains("nothing of window")
+        for far in [1.0e9f64, -1.0e9, 2.147483647e9, 1.0e18] { assert b.press(0, far, far).contains("nothing of window") }
+    }
+}
+
+test "an X window that takes no keyboard, a locked session and an old X server refuse" {
+    let b = two_servers(120)
+    let i = b.make(false)
+    b.t.put_words(b.seen[i].x, 35, 35, [1, 0, 0, 0, 0, 0, 0, 0, 0])
+    b.show(i)
+    assert b.run() == ""
+    b.pair(i)
+    b.say_serial(i)
+    assert b.run() == "" && b.tap(0).contains("shows nothing yet")
+    b.draw(i, BIG)
+    assert b.run() == "" && b.tap(0).contains("takes no keyboard") && b.press(0, 5.0, 5.0) == ""
+    let b = pair_up(120)
+    b.w.x.wm = xwm.Wm.new()
+    assert b.tap(0).contains("XTEST") && b.press(0, 5.0, 5.0).contains("XTEST")
+    let b = pair_up(120)
+    let _ = b.w.guard.shut(1)
+    assert b.tap(0).contains("locked") && b.press(0, 5.0, 5.0).contains("locked")
+}
+
+test "what waits for the X server is not typed behind the lock" {
+    for shut in [false, true] {
+        let b = pair_up(120)
+        b.w.lend_x_keys(b.id(0), [(38u8, true), (38, false)], 0)?
+        if shut { b.w.shut() }
+        assert b.run() == "" && b.t.played.is_empty() == shut
+    }
+}
+
+test "a new X window for such input leaves the focus alone, one for the user's does not" {
+    for way in 0..4 {
+        let b = pair_up(120)
+        b.to_front(0)
+        if way != 0 { assert b.tap(0) == "" }
+        // A key at the desk, and a long while.
+        if way == 2 { b.w.key(1, 30, true); b.w.key(2, 30, false); assert b.run() == "" }
+        if way == 3 { b.w.idle.now += xwm.LENT; b.w.x.wm.now = b.w.idle.now }
+        let next = b.more(0, false, 100)
+        assert "${way} ${b.has_focus(next)}" == "${way} ${way != 1}"
+    }
+}
+
+priv fn seen(b: Both, i: u64) -> bool { b.w.stack.any({ r => r.kind is .Loose && r.spot.surface == b.slot(b.seen[i]) }) }
+
+test "a menu for such input is seen with its window only" {
+    let b = pair_up(120)
+    let alone = b.more(1, true, 200)
+    assert b.press(0, 20.0, 10.0) == ""
+    let menu = b.more(0, true, 100)
+    assert seen(b, menu) == b.w.windows[b.window(0)].visible && seen(b, alone)
+    let _ = b.w.act(.FocusWorkspace { dir: .Down })
+    assert b.run() == "" && !b.w.windows[b.window(0)].visible && !seen(b, menu) && seen(b, alone)
+    b.to_front(0)
+    assert seen(b, menu) && seen(b, alone)
+}
+
+test "a program that such input started in an X terminal is known by its parents" {
+    let b = pair_up(120)
+    b.is_process(0, 10)
+    let i = b.more(0, false, 10)
+    assert b.tap(i) == ""
+    for (pid, aside) in [(30i32, true), (40, false), (10, false), (0, false)] {
+        let c = b.w.join(pid)
+        provide { Family } { b.w.note_parent(c) }
+        assert b.w.clients[c].child_of_aside == aside
+    }
+}
+
+test "a wheel has a button for each way, and turns once at least" {
+    assert notches(0.0, 0.0).is_empty() && notches(0.0, 15.0) == [(5, 1)] && notches(0.0, -44.0) == [(4, 3)]
+    assert notches(1.0, -1.0e6) == [(4, 100), (7, 1)] && notches(-30.0, 0.0) == [(6, 2)]
+}

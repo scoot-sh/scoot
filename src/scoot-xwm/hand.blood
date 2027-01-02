@@ -1,0 +1,423 @@
+/// A keyboard and a pointer inside the X server that are nobody's at the desk: input
+/// for one window goes through them, while the user's stay where they are. X lets each
+/// pair have a focus, a place, held keys and open menus of its own. They are made when
+/// first needed, with the server's own extensions: XInput 2 makes and aims them, XTEST
+/// plays on them, and XKB gives them the user's keymap, which XTEST's do not have.
+namespace xwm
+
+const HAND: str = "scoot agent"
+/// What may wait for the hand, and for the server to read.
+const MOST_ERRANDS: u64 = 64
+const MOST_BEHIND: u64 = 1 << 20
+/// For how long a window counts as one that got such input.
+pub const LENT: u64 = 10_000_000_000
+/// X's own pointer for everyone, and XKB's word for the keyboard of the same kind.
+const THEIRS: u32 = 2
+const CORE_KEYBOARD: u32 = 0x100
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Stage {
+    /// There is none.
+    Away
+    /// It is asked for, or its keymap is.
+    Coming
+    Here
+    /// Whether a menu that another program left open still holds it is asked.
+    Tried
+}
+
+/// The pair, and the two that XTEST plays on. All 0: not known yet.
+@derive(Copy, Eq, Hash, Show)
+priv struct Devices { pointer: u32 = 0, keyboard: u32 = 0, played: u32 = 0 }
+
+/// What the pointer does in a window, at a place in it.
+@derive(Copy, Eq, Hash, Show)
+pub struct Press { pub x: i32, pub y: i32, pub button: u8, pub times: u64 = 1 }
+
+@derive(Eq, Hash, Show)
+priv struct Errand {
+    window: u32
+    /// X's numbers of keys, each with whether it goes down.
+    keys: Vec<(u8, bool)> = []
+    group: u32 = 0
+    presses: Vec<Press> = []
+}
+
+@derive(Eq, Hash)
+pub struct Hand {
+    priv xtest: u8 = 0
+    priv xinput: u8 = 0
+    priv xkb: u8 = 0
+    /// The number of XKB's events.
+    priv xkb_event: u8 = 0
+    priv stage: Stage = .Away
+    priv devices: Devices = Devices {}
+    priv errands: Vec<Errand> = []
+    /// The window it was last at.
+    priv last: u32 = 0
+    /// The user's keymap as it was last set, and whether it has changed since it was
+    /// asked for.
+    priv map: Vec<u8> = []
+    priv asked: bool = false
+    priv stale: bool = false
+    /// Windows that got such input, and until when that counts.
+    priv lent: Vec<(u32, u64)> = []
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum HandAsk { Xtest, Xinput, Xkb, Devices, Map, Keys, Pointer }
+
+/// Whether the server has all it takes.
+pub fn Hand.is_able(h: Hand) -> bool { h.xtest != 0 && h.xinput != 0 && h.xkb != 0 }
+
+/// Whether the client of `window` got such input in the last seconds.
+pub fn Wm.was_lent(w: Wm, window: u32) -> bool { w.hand.lent.any({ l => w.now < l.1 && w.same_client(l.0, window) }) }
+
+/// The window it was for.
+pub fn Wm.lent_by(w: Wm, window: u32) -> u32 { if w.hand.lent.find_index({ l => w.now < l.1 && w.same_client(l.0, window) }) is .Some(i) { w.hand.lent[i].0 } else { 0 } }
+
+/// All windows that got such input and no other since, however long ago.
+pub fn Wm.lent_windows(w: Wm) -> Vec<u32> { w.hand.lent.map({ l => l.0 }) }
+
+/// The user is at work in it now.
+pub fn Wm.own_again(mut w: Wm, window: u32) {
+    if w.hand.lent.is_empty() || window == 0 { return }
+    let mask = w.mask
+    w.hand.lent.retain { l => l.0 & ~mask != window & ~mask }
+}
+
+/// Plays keys for a window. False: too much waits for the server already.
+pub fn Wm.lend_keys(mut w: Wm, window: u32, move keys: Vec<(u8, bool)>, group: u32) -> bool {
+    let bytes = keys.len() * 36
+    send(mut w, Errand { window, keys: move keys, group }, bytes)
+}
+
+/// Presses a button at a place in a window; each of `presses` in turn.
+pub fn Wm.lend_presses(mut w: Wm, window: u32, move presses: Vec<Press>) -> bool {
+    let bytes: u64 = 0
+    for p in presses { bytes += 36 + p.times * 72 }
+    send(mut w, Errand { window, presses: move presses }, bytes)
+}
+
+/// Those not done yet are not done any more.
+pub fn Wm.forget_errands(mut w: Wm) { w.hand.errands.clear() }
+
+priv fn send(mut w: Wm, move e: Errand, bytes: u64) -> bool {
+    if !(w.phase is .Ready) || w.hand.errands.len() >= MOST_ERRANDS { return false }
+    let behind = w.out.bytes.len()
+    for x in w.hand.errands { behind += x.keys.len() * 36 + 1024 }
+    if behind + bytes > MOST_BEHIND { return false }
+    let (window, until) = (e.window, w.now + LENT)
+    w.own_again(window)
+    if w.hand.lent.len() >= MOST_ERRANDS { w.hand.lent.drop_front(1) }
+    w.hand.lent.push((window, until))
+    w.hand.errands.push(move e)
+    run(mut w)
+    true
+}
+
+/// Does what can be done now.
+priv fn run(mut w: Wm) {
+    while !w.hand.errands.is_empty() {
+        match w.hand.stage {
+            .Away => return make(mut w)
+            .Coming | .Tried => return
+            .Here => {}
+        }
+        if w.hand.asked { return }
+        let window = w.hand.errands[0].window
+        // One that went meanwhile has no use for it.
+        if index(w, window) is .None { let _ = w.hand.errands.try_remove(0); continue }
+        if w.hand.last != 0 && !w.same_client(w.hand.last, window) { return try_hand(mut w) }
+        w.hand.last = window
+        let .Some(e) = w.hand.errands.try_remove(0) else { return }
+        perform(mut w, e)
+    }
+}
+
+// Making it.
+
+priv fn make(mut w: Wm) {
+    w.hand.stage = .Coming
+    w.hand.devices = Devices {}
+    let name = std.bytes.of_str(HAND)
+    let long = (name.len() + 3) / 4 * 4
+    w.out.begin(w.hand.xinput, 43)
+    w.out.u32(1)
+    w.out.u16(1)
+    w.out.u16(((8 + long) / 4).to_u32())
+    w.out.u16(name.len().to_u32())
+    // It is heard by programs that know of one pointer only, and is on.
+    w.out.u8(1)
+    w.out.u8(1)
+    w.out.bytes.push_bytes(name)
+    w.out.end()
+    w.out.begin(w.hand.xinput, 48)
+    w.out.u32(0)
+    w.out.end()
+    expect(mut w, 0, .Hand(.Devices))
+}
+
+/// Takes the pair away, and with it whatever held it.
+priv fn unmake(mut w: Wm) {
+    w.out.begin(w.hand.xinput, 43)
+    w.out.u32(1)
+    w.out.u16(2)
+    w.out.u16(3)
+    w.out.u16(w.hand.devices.pointer)
+    // What was attached to it stays alone; XTEST's own two go too.
+    w.out.u16(2)
+    w.out.u32(0)
+    w.out.end()
+    w.hand.stage = .Away
+    w.hand.last = 0
+    w.hand.map.clear()
+}
+
+/// The devices of that name among all in an answer.
+priv fn find_devices(b: [u8]) -> Devices {
+    let (d, at): (Devices, u64) = (Devices {}, 32)
+    for _ in 0..u16_at(b, 8) {
+        if at + 12 > b.len() { break }
+        let (id, use_, classes, n) = (u16_at(b, at), u16_at(b, at + 2), u16_at(b, at + 6), u16_at(b, at + 8).to_u64())
+        at += 12
+        if at + n > b.len() { break }
+        let name = std.text.from_utf8_lossy(b[at..at + n])
+        if name == "${HAND} pointer" && use_ == 1 { d.pointer = id }
+        if name == "${HAND} keyboard" && use_ == 2 { d.keyboard = id }
+        if name == "${HAND} XTEST keyboard" && use_ == 4 { d.played = id }
+        at += (n + 3) / 4 * 4
+        for _ in 0..classes {
+            if at + 4 > b.len() { return d }
+            at += std.num.max(u16_at(b, at + 2).to_u64() * 4, 4)
+        }
+    }
+    d
+}
+
+fn hand_answered(mut w: Wm, a: HandAsk, b: [u8]) {
+    match a {
+        .Xtest | .Xinput | .Xkb => {
+            if b.len() >= 32 && b[8] != 0 { match a { .Xtest => w.hand.xtest = b[9], .Xinput => w.hand.xinput = b[9], _ => { w.hand.xkb = b[9]; w.hand.xkb_event = b[10] & 0x7f } } }
+            named(mut w)
+        }
+        .Devices => {
+            let d = if b.len() >= 32 { find_devices(b) } else { Devices {} }
+            if d.pointer == 0 || d.keyboard == 0 || d.played == 0 {
+                // The server makes no more devices. The next wish asks again.
+                w.hand.stage = .Away
+                w.hand.errands.clear()
+                return
+            }
+            w.hand.devices = d
+            ask_map(mut w)
+        }
+        .Map => {
+            w.hand.asked = false
+            if b.len() > 40 && w.hand.devices.keyboard != 0 { set_map(mut w, b) }
+            if w.hand.stage is .Coming { w.hand.stage = .Here }
+            if w.hand.stale { w.hand.stale = false; ask_map(mut w) }
+            run(mut w)
+        }
+        // The pointer's answer comes last.
+        .Keys => if b.len() < 2 || b[1] != 0 { w.hand.last = 1 }
+        .Pointer => {
+            if !(w.hand.stage is .Tried) { return }
+            w.hand.stage = .Here
+            if w.hand.last == 1 || b.len() < 2 || b[1] != 0 { unmake(mut w) } else { w.hand.last = 0 }
+            run(mut w)
+        }
+    }
+}
+
+/// Once, when the server has told which extensions it has.
+priv fn meet_hand(mut w: Wm) {
+    if !w.hand.is_able() { return }
+    w.out.begin(w.hand.xinput, 47)
+    w.out.u32(2 | 2 << 16)
+    w.out.end()
+    expect(mut w, 0, .Nothing)
+    w.out.begin(w.hand.xkb, 0)
+    w.out.u32(1)
+    w.out.end()
+    expect(mut w, 0, .Nothing)
+}
+
+// The keymap.
+
+priv fn ask_map(mut w: Wm) {
+    if w.hand.asked { w.hand.stale = true; return }
+    w.hand.asked = true
+    // Word of its next change, from before it is read on.
+    w.out.begin(w.hand.xkb, 1)
+    for x in [CORE_KEYBOARD, 3, 0, 3, 0, 0] { w.out.u16(x) }
+    w.out.end()
+    w.out.begin(w.hand.xkb, 8)
+    w.out.u16(CORE_KEYBOARD)
+    w.out.u16(0xff)
+    for _ in 0..5 { w.out.u32(0) }
+    w.out.end()
+    expect(mut w, 0, .Hand(.Map))
+}
+
+/// The user's keymap changed.
+priv fn map_changed(mut w: Wm) { if w.hand.stage is .Here | .Tried || w.hand.asked { ask_map(mut w) } }
+
+/// Gives both keyboards what an answer says of the user's. The two requests have nearly
+/// the same form.
+priv fn set_map(mut w: Wm, b: [u8]) {
+    let parts: Vec<u8> = []
+    let at: u64 = 40
+    for _ in 0..b[15] {
+        if at + 8 > b.len() { return }
+        let (entries, keeps) = (b[at + 5].to_u64(), b[at + 6] != 0)
+        parts.push_bytes(b[at..at + 8])
+        at += 8
+        if at + entries * (if keeps { 12 } else { 8 }) > b.len() { return }
+        // Without whether it counts, and without what the rest comes to.
+        for _ in 0..entries { parts.push_bytes([b[at + 2], b[at + 3], b[at + 4], b[at + 5]]); at += 8 }
+        if keeps { parts.push_bytes(b[at..at + entries * 4]); at += entries * 4 }
+    }
+    parts.push_bytes(b[at..])
+    let head: Vec<u8> = []
+    head.push_bytes(b[12..14])
+    // Types may come and go; actions are as they are given.
+    head.push_u16_le(1)
+    head.push_bytes(b[10..12])
+    head.push_bytes(b[14..16])
+    for (from, to) in [(17u64, 18u64), (20, 21), (18, 20), (21, 22), (24, 25), (22, 24), (25, 37), (38, 40)] { head.push_bytes(b[from..to]) }
+    let all: Vec<u8> = []
+    all.push_bytes(head)
+    all.push_bytes(parts)
+    if all == w.hand.map || all.len() + 6 > 4 * 65_535 { return }
+    for to in [w.hand.devices.played, w.hand.devices.keyboard] {
+        w.out.begin(w.hand.xkb, 9)
+        w.out.u16(to)
+        w.out.bytes.push_bytes(all)
+        w.out.end()
+    }
+    w.hand.map = all
+}
+
+// Playing.
+
+/// Requests that name no pointer are about the hand, or the user's again.
+priv fn aim(mut w: Wm, device: u32) {
+    w.out.begin(w.hand.xinput, 44)
+    w.out.u32(0)
+    w.out.u16(device)
+    w.out.u16(0)
+    w.out.end()
+}
+
+priv fn play(mut w: Wm, kind: u8, detail: u8, x: i32, y: i32) {
+    let root = w.root
+    w.out.begin(w.hand.xtest, 2)
+    w.out.u8(kind)
+    w.out.u8(detail)
+    w.out.u16(0)
+    w.out.u32(0)
+    w.out.u32(root)
+    w.out.u32(0)
+    w.out.u32(0)
+    w.out.i16(x)
+    w.out.i16(y)
+    w.out.u32(0)
+    w.out.u32(0)
+    w.out.end()
+}
+
+/// Who opened a menu holds the keyboard and the pointer while it is up, and would get
+/// what is for another: whether that is so shows by trying to hold them too.
+priv fn try_hand(mut w: Wm) {
+    w.hand.stage = .Tried
+    let (root, device) = (w.root, w.hand.devices.pointer)
+    aim(mut w, device)
+    w.out.begin(31, 0)
+    for x in [root, 0, 0x101] { w.out.u32(x) }
+    w.out.end()
+    expect(mut w, 0, .Hand(.Keys))
+    w.out.begin(26, 0)
+    for x in [root, 0x101_0000, 0, 0, 0] { w.out.u32(x) }
+    w.out.end()
+    expect(mut w, 0, .Hand(.Pointer))
+    for code in [32u8, 27] {
+        w.out.begin(code, 0)
+        w.out.u32(0)
+        w.out.end()
+    }
+    aim(mut w, THEIRS)
+}
+
+/// All at once, so that nothing of the user's comes between.
+priv fn perform(mut w: Wm, e: Errand) {
+    let (id, device, played) = (e.window, w.hand.devices.pointer, w.hand.devices.played)
+    if !e.keys.is_empty() {
+        // Nothing is locked on them, and they have the layout in use.
+        for to in [played, w.hand.devices.keyboard] {
+            w.out.begin(w.hand.xkb, 5)
+            w.out.u16(to)
+            w.out.u8(0xff)
+            w.out.u8(0)
+            w.out.u8(1)
+            w.out.u8((e.group & 3).to_u8())
+            for _ in 0..3 { w.out.u16(0) }
+            w.out.end()
+        }
+    }
+    aim(mut w, device)
+    if !e.keys.is_empty() {
+        w.out.focus(id)
+        for (key, down) in e.keys { play(mut w, if down { 2 } else { 3 }, key, 0, 0) }
+        w.out.focus(0)
+    }
+    for p in e.presses { press(mut w, id, p) }
+    aim(mut w, THEIRS)
+    // Toolkits that hear one keyboard leave take that for both: the user's comes again.
+    if !e.keys.is_empty() && id == w.focused { w.out.focus(0); w.out.focus(id) }
+}
+
+/// The server gives a press to whatever lies on top at a place, and there windows lie
+/// over each other that are not seen together. Then the window comes up for a moment.
+/// Bounded: asked before.
+priv fn press(mut w: Wm, id: u32, p: Press) {
+    let Some(i) = index(w, id) else { return }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    let at = w.windows[i].told ?? w.windows[i].at
+    let (x, y) = (at.x + p.x, at.y + p.y)
+    let place = w.stack.find_index({ s => s == id }) ?? 0
+    let under = is_covered(w, id, place, x.to_i64(), y.to_i64())
+    if under {
+        w.out.raise(frame)
+        raise_loose(mut w, id, true)
+    }
+    play(mut w, 6, 0, x, y)
+    for _ in 0..p.times { play(mut w, 4, p.button, 0, 0); play(mut w, 5, p.button, 0, 0) }
+    // Away, before it has rested anywhere long enough for a tooltip.
+    play(mut w, 6, 0, 0, 0)
+    if !under { return }
+    if place + 1 < w.stack.len() && index(w, w.stack[place + 1]) is .Some(k) { let above = w.windows[k].frame(); w.out.sink(frame, above) } else { raise_loose(mut w, id, false) }
+}
+
+/// Whether a menu of the window's program is at a place in it.
+pub fn Wm.has_menu_at(w: Wm, id: u32, x: i32, y: i32) -> bool {
+    let .Some(i) = index(w, id) else { return false }
+    let at = w.windows[i].told ?? w.windows[i].at
+    w.windows.any({ k => k.stand is .Loose && w.same_client(k.id, id) && has(k.at, at.x.to_i64() + x.to_i64(), at.y.to_i64() + y.to_i64()) })
+}
+
+priv fn has(at: Box4, x: i64, y: i64) -> bool { x >= at.x.to_i64() && y >= at.y.to_i64() && x < at.x.to_i64() + at.w.to_i64() && y < at.y.to_i64() + at.h.to_i64() }
+
+/// Whether anything may lie over a window there, menus of its own among it.
+priv fn is_covered(w: Wm, id: u32, place: u64, x: i64, y: i64) -> bool {
+    for k in place + 1..w.stack.len() { if index(w, w.stack[k]) is .Some(i) && has(w.windows[i].told ?? w.windows[i].at, x, y) { return true } }
+    w.windows.any({ k => k.stand is .Loose && has(k.at, x, y) })
+}
+
+/// Brings up the menus of a window's own program, or those of all others.
+priv fn raise_loose(mut w: Wm, id: u32, own: bool) {
+    for i in 0..w.windows.len() {
+        let x = w.windows[i].id
+        if w.windows[i].stand is .Loose && w.same_client(x, id) == own { w.out.raise(x) }
+    }
+}
