@@ -161,15 +161,15 @@ SUGGESTS = {
     "scootbg": None,
     # The bar draws text only with a font; without one it draws a plain
     # bar. DejaVu is what the shipped example config points at.
-    "scootbar": "fonts-dejavu-core",
+    "scootbar": "fonts-dejavu-core, fonts-noto-color-emoji",
     # The panel refuses to open with no font to draw (it probes the
     # well-known paths, DejaVu first); the headless list and query
     # commands need none, so this stays a suggestion, not a dependency.
-    "scootlaunch": "fonts-dejavu-core",
+    "scootlaunch": "fonts-dejavu-core, fonts-noto-color-emoji",
     # The cards draw text only with a font (it probes the well-known
     # paths, DejaVu first); without one the daemon stays headless and
     # the bus still serves, so this stays a suggestion, not a dependency.
-    "scootnotify": "fonts-dejavu-core",
+    "scootnotify": "fonts-dejavu-core, fonts-noto-color-emoji",
     # The backend draws nothing: no font needed.
     "scoot-globalshortcuts-portal": None,
     # The screen draws its text with a font (DejaVu first); with none it

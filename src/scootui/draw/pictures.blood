@@ -1,0 +1,203 @@
+/// Glyphs in color: pictures of a size that the font holds (CBDT, sbix), or shapes laid
+/// over each other (COLR, `painted.blood`). They are read from the file one by one.
+namespace scootui.draw.pictures
+
+/// Where in the file the font's tables are; 0 for one it has not.
+pub struct Pictures {
+    pub paper: scootui.draw.paper.Paper
+    /// What it says of several glyphs in a row, which is asked wherever text is measured and
+    /// so is held in memory, and where in it the tables are that are read.
+    priv rules: Vec<u8> = []
+    priv joins: Vec<Vec<u64>> = []
+    priv sizes: u64 = 0
+    priv bits: u64 = 0
+    priv sbix: u64 = 0
+    pub layers: u64 = 0
+    pub colors: u64 = 0
+    priv glyphs: u64 = 0
+}
+
+/// The tags of the tables that have them.
+pub const TABLES: [u32; 3] = [0x434f4c52, 0x43424454, 0x73626978]
+/// The larger a picture, the longer it is read: real ones have 136 by 128, or 160 by 160.
+priv const MAX_SIDE: u64 = 512
+priv const MAX_BYTES: u64 = 1 << 20
+priv const MAX_SIZES: u64 = 64
+/// Noto's are 54 KB.
+priv const MAX_RULES: u64 = 1 << 18
+
+/// The pictures of the font in `file` by the `entries` of its list of tables; none if it
+/// has no such.
+pub fn open(file: i32, entries: [u8]) -> Option<Pictures> needs { std.os.Libc } {
+    if !scootui.draw.pictures.are_in(entries) { return .None }
+    let p = Pictures { paper: scootui.draw.paper.Paper.new(file) }
+    let count: u64 = 0
+    for i in 0..entries.len() / 16 {
+        let at = std.bytes.load_u32_be(entries, i * 16 + 8).to_u64()
+        match std.bytes.load_u32_be(entries, i * 16) {
+            0x434f4c52 => p.layers = at
+            0x4350414c => p.colors = at
+            0x43424454 => p.bits = at
+            0x43424c43 => p.sizes = at
+            0x73626978 => p.sbix = at
+            0x47535542 => p.rules = p.paper.piece(at, std.num.min(std.bytes.load_u32_be(entries, i * 16 + 12).to_u64(), MAX_RULES))
+            0x6d617870 => count = at
+            _ => {}
+        }
+    }
+    p.glyphs = p.paper.u16(count + 4)
+    p.joins = scootui.draw.joins.tables(p.rules)
+    p.paper.rest()
+    .Some(p)
+}
+
+pub fn are_in(entries: [u8]) -> bool {
+    for i in 0..entries.len() / 16 { if TABLES.any({ c => c == std.bytes.load_u32_be(entries, i * 16) }) { return true } }
+    false
+}
+
+/// Puts one glyph for several where the font has one.
+pub fn Pictures.join(p: Pictures, mut glyphs: Vec<u64>) { scootui.draw.joins.join(p.rules, p.joins, mut glyphs) }
+
+/// A picture as the font has it: where its PNG is, how many of its pixels are an em, and
+/// its left and top from the pen.
+@derive(Copy)
+struct Found { at: u64, len: u64, em: u64, left: i64, top: i64 }
+
+/// The picture of glyph `id` that is best for letters of `em` pixels.
+fn Pictures.find(mut p: Pictures, id: u64, em: f32) -> Option<Found> needs { std.os.Libc } {
+    if p.sizes > 0 && p.bits > 0 && p.in_sizes(id, em) is .Some(f) { return .Some(f) }
+    if p.sbix > 0 { p.in_sbix(id, em) } else { .None }
+}
+
+/// Of two sizes the better one: the smallest that is enough, else the largest.
+priv fn better(new: u64, old: u64, em: f32) -> bool {
+    let enough = old.to_f32() >= em
+    if new.to_f32() >= em { !enough || new < old } else { !enough && new > old }
+}
+
+priv fn Pictures.in_sizes(mut p: Pictures, id: u64, em: f32) -> Option<Found> needs { std.os.Libc } {
+    let best: Option<(u64, u64)> = .None
+    for i in 0..std.num.min(p.paper.u32(p.sizes + 4), MAX_SIZES) {
+        let s = p.sizes + 8 + i * 48
+        let side = p.paper.u8(s + 45)
+        if side == 0 || p.paper.u8(s + 46) != 32 || id < p.paper.u16(s + 40) || id > p.paper.u16(s + 42) { continue }
+        if best is .Some((_, old)) && !better(side, old, em) { continue }
+        best = .Some((s, side))
+    }
+    let .Some((s, side)) = best else { return .None }
+    let all = p.sizes + p.paper.u32(s)
+    for i in 0..std.num.min(p.paper.u32(s + 8), 1024) {
+        let (first, last) = (p.paper.u16(all + i * 8), p.paper.u16(all + i * 8 + 2))
+        if id < first || id > last { continue }
+        let t = all + p.paper.u32(all + i * 8 + 4)
+        let (form, image, data) = (p.paper.u16(t), p.paper.u16(t + 2), p.bits + p.paper.u32(t + 4))
+        let k = id - first
+        // Where it is, and the measures that all of them share.
+        let (from, to, shared): (u64, u64, Option<u64>) = match form {
+            1 => (p.paper.u32(t + 8 + k * 4), p.paper.u32(t + 12 + k * 4), .None)
+            2 => { let size = p.paper.u32(t + 8); (k * size, (k + 1) * size, .Some(t + 12)) }
+            3 => (p.paper.u16(t + 8 + k * 2), p.paper.u16(t + 10 + k * 2), .None)
+            4 => { let .Some(n) = p.among(t + 12, p.paper.u32(t + 8), 4, id) else { continue }; (p.paper.u16(t + 14 + n * 4), p.paper.u16(t + 18 + n * 4), .None) }
+            5 => { let .Some(n) = p.among(t + 24, p.paper.u32(t + 20), 2, id) else { continue }; let size = p.paper.u32(t + 8); (n * size, (n + 1) * size, .Some(t + 12)) }
+            _ => continue
+        }
+        if to <= from { return .None }
+        let d = data + from
+        let (measures, png): (u64, u64) = match image { 17 => (d, d + 5), 18 => (d, d + 8), 19 => (shared ?? 0, d), _ => return .None }
+        if measures == 0 { return .None }
+        let (left, top) = (p.paper.u8(measures + 2).to_u8().to_i8().to_i64(), p.paper.u8(measures + 3).to_u8().to_i8().to_i64())
+        return .Some(Found { at: png + 4, len: p.paper.u32(png), em: side, left, top: 0 - top })
+    }
+    .None
+}
+
+/// Which of `count` sorted records of `size` bytes begins with `id`.
+priv fn Pictures.among(mut p: Pictures, at: u64, count: u64, size: u64, id: u64) -> Option<u64> needs { std.os.Libc } {
+    let (lo, hi) = (0u64, std.num.min(count, 65536))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let has = p.paper.u16(at + mid * size)
+        if has == id { return .Some(mid) }
+        if has < id { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}
+
+priv fn Pictures.in_sbix(mut p: Pictures, id: u64, em: f32) -> Option<Found> needs { std.os.Libc } {
+    if id >= p.glyphs { return .None }
+    let best: Option<(u64, u64)> = .None
+    for i in 0..std.num.min(p.paper.u32(p.sbix + 4), MAX_SIZES) {
+        let s = p.sbix + p.paper.u32(p.sbix + 8 + i * 4)
+        let side = p.paper.u16(s)
+        if side == 0 || p.paper.u32(s + 8 + id * 4) <= p.paper.u32(s + 4 + id * 4) { continue }
+        if best is .Some((_, old)) && !better(side, old, em) { continue }
+        best = .Some((s, side))
+    }
+    let .Some((s, side)) = best else { return .None }
+    let id = id
+    // One may be the same as another; none is the same as one of those.
+    for _ in 0..2 {
+        if id >= p.glyphs { return .None }
+        let (from, to) = (p.paper.u32(s + 4 + id * 4), p.paper.u32(s + 8 + id * 4))
+        if to <= from + 8 { return .None }
+        let d = s + from
+        match p.paper.u32(d + 4) {
+            0x706e6720 => return .Some(Found { at: d + 8, len: to - from - 8, em: side, left: p.paper.i16(d), top: 0 - p.paper.i16(d + 2) - p.height(d + 8) })
+            0x64757065 => id = p.paper.u16(d + 8)
+            _ => return .None
+        }
+    }
+    .None
+}
+
+/// The height that the PNG at `at` says it has.
+priv fn Pictures.height(mut p: Pictures, at: u64) -> i64 needs { std.os.Libc } { std.num.min(p.paper.u32(at + 20), MAX_SIDE).to_i64() }
+
+/// What was drawn: its corner from the pen and its size. Its pixels are four bytes each,
+/// blue, green, red and alpha, the colors multiplied by it.
+pub fn Pictures.draw(mut p: Pictures, id: u64, em: f32, mut out: Vec<u8>) -> Option<scootui.draw.outline.Bounds> needs { std.os.Libc } {
+    let .Some(f) = p.find(id, em) else { return .None }
+    if f.len == 0 || f.len > MAX_BYTES { return .None }
+    let bytes = p.paper.piece(f.at, f.len)
+    let caps = image.Caps { max_pixels: MAX_SIDE * MAX_SIDE }
+    let .Some(head) = image.probe(bytes, caps) else { return .None }
+    if head.format != .Png || head.w == 0 || head.h == 0 || head.w.to_u64() > MAX_SIDE || head.h.to_u64() > MAX_SIDE { return .None }
+    let from = try { image.png_decode(bytes, caps, .Libpng)? } catch { _ => return .None }
+    let scale = em / f.em.to_f32()
+    shrunk(from.pixels, from.w.to_i64(), from.h.to_i64(), scale, f.left, f.top, mut out)
+}
+
+priv const MAX_DRAWN: i64 = 512
+
+/// Appends `from`, `w` by `h` of red, green, blue and alpha, `scale` as large, with its
+/// corner `left` and `top` of its own pixels from the pen. Each pixel is the mean of what
+/// it covers.
+fn shrunk(from: [u8], w: i64, h: i64, scale: f32, left: i64, top: i64, mut out: Vec<u8>) -> Option<scootui.draw.outline.Bounds> {
+    let (x, y) = ((left.to_f32() * scale).round(), (top.to_f32() * scale).round())
+    let (wide, high) = (std.num.max((w.to_f32() * scale).round().to_i64(), 1), std.num.max((h.to_f32() * scale).round().to_i64(), 1))
+    if wide > MAX_DRAWN || high > MAX_DRAWN || from.len() < (w * h * 4).to_u64() { return .None }
+    // All below is in 256ths of its pixels.
+    for row in 0..high {
+        let (y0, y1) = (row * (h << 8) / high, std.num.max((row + 1) * (h << 8) / high, row * (h << 8) / high + 1))
+        for col in 0..wide {
+            let (x0, x1) = (col * (w << 8) / wide, std.num.max((col + 1) * (w << 8) / wide, col * (w << 8) / wide + 1))
+            let (sum, all): ([i64; 4], i64) = ([0; 4], 0)
+            for sy in y0 >> 8..std.num.min((y1 + 255) >> 8, h) {
+                let part = std.num.min(y1, sy + 1 << 8) - std.num.max(y0, sy << 8)
+                for sx in x0 >> 8..std.num.min((x1 + 255) >> 8, w) {
+                    let share = part * (std.num.min(x1, sx + 1 << 8) - std.num.max(x0, sx << 8))
+                    let at = ((sy * w + sx) * 4).to_u64()
+                    let a = from[at + 3].to_i64()
+                    for k in 0..3u64 { sum[k] += from[at + 2 - k].to_i64() * a * share }
+                    sum[3] += a * share
+                    all += share
+                }
+            }
+            all = std.num.max(all, 1)
+            for k in 0..3u64 { out.push(std.num.min((sum[k] + all * 255 / 2) / (all * 255), (sum[3] + all / 2) / all).to_u8()) }
+            out.push(((sum[3] + all / 2) / all).to_u8())
+        }
+    }
+    .Some(scootui.draw.outline.Bounds { left: x.to_i64(), top: y.to_i64(), width: wide, height: high })
+}

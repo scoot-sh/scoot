@@ -162,9 +162,31 @@ sequence is refused, and a lone combining character draws as a box or a
 blank, so give a real symbol.
 
 **Not supported (will look wrong)**: shaping (ligatures, complex scripts
-such as Arabic or Devanagari, combining marks), right-to-left layout, and
-color emoji (an emoji draws only if a font has an outline for it, in one
-color).
+such as Arabic or Devanagari, combining marks) and right-to-left layout.
+
+### Emoji
+
+Emoji draw in color in the bar, the launcher and the notifications, a
+family, a flag or a skin tone as one picture. There is nothing to set: the
+first emoji makes scoot look for an emoji font in the
+[usual font directories](../scootnotify/configure.md#fonts). Most desktops
+have one. If yours has none:
+
+| System | Package |
+|---|---|
+| Debian, Ubuntu | `fonts-noto-color-emoji` |
+| Fedora | `google-noto-color-emoji-fonts` |
+| openSUSE | `google-noto-coloremoji-fonts` |
+| Arch | `noto-fonts-emoji` |
+| NixOS | `fonts.packages = [ pkgs.noto-fonts-color-emoji ];` |
+
+Any font with `CBDT`, `sbix` or `COLR` glyphs works, such as Twemoji or
+OpenMoji; one with only `SVG` glyphs does not. To choose between two, name
+yours in `bar.fallback-fonts` (that is the bar's alone).
+
+> **Symptom:** an emoji is a box, or an outline in one color.
+> No emoji font was found. Install one from the table, then restart the
+> program: `systemctl --user restart scootbar scootnotify`.
 
 DejaVu Sans with `SymbolsNerdFont-Regular.ttf` and
 `NotoSansCJK-VF.otf.ttc` (nixpkgs' `nerd-fonts.symbols-only` and

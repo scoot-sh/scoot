@@ -5,6 +5,7 @@ struct Typed {}
 
 impl Letters for Typed {
     fn step(mut _l: Typed, c: u32, em: f32, style: Style, _heavy: i64) -> f32 { if c == 0x2026 { em } else if style.bold { em * 0.75 } else { em / 2.0 } }
+    fn joined(mut l: Typed, _letter: [u8], em: f32, style: Style, heavy: i64) -> f32 { l.step(0x1f600, em, style, heavy) }
     fn above(_l: Typed, em: f32) -> f32 { em }
     fn below(_l: Typed, em: f32) -> f32 { em / 4.0 }
     fn has(_l: Typed, _c: u32) -> bool { true }
@@ -37,6 +38,9 @@ test "rows break at spaces, in words too long, and where the sender did" {
         ("a 漢字", 15, 9, "a 漢|字|"), ("a 한글", 15, 9, "a 한|글|"), ("a bc", 15, 9, "a|bc|"),
         // Blank lines after the last row are no more text.
         ("one\n \n", 40, 1, "one|"),
+        // A family of four is one letter, and what joins nobody is none.
+        ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}\u{1f468}\u{200d}\u{1f469}b", 10, 9, "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}\u{1f468}\u{200d}\u{1f469}|b|"),
+        ("\u{1f44d}\u{1f3fd}\u{1f44d}\u{1f3fd}", 5, 9, "\u{1f44d}\u{1f3fd}|\u{1f44d}\u{1f3fd}|"), ("a\u{200d}bc", 15, 9, "a\u{200d}bc|"),
         ("abc", 5, 1, "|"), ("abc", 0, 2, "a||"), ("", 40, 2, ""), (" \n ", 40, 2, ""),
     ]
     for (text, room, most, want) in cases {
@@ -44,6 +48,7 @@ test "rows break at spaces, in words too long, and where the sender did" {
         if got != want { std.r#test.fail_msg("${text}: ${got}, not ${want}") }
     }
     assert cut_to(mut Typed {}, "one two", 10.0, 35) == "one two" && cut_to(mut Typed {}, "one two", 10.0, 34) == "one …" && cut_to(mut Typed {}, "one", 10.0, 9) == ""
+    assert cut_to(mut Typed {}, "\u{1f1e9}\u{1f1ea}\u{1f1e9}\u{1f1ea}ab", 10.0, 19) == "\u{1f1e9}\u{1f1ea}…"
 }
 
 test "an age turns into a time after an hour, and that into a date the next day" {

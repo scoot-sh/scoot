@@ -99,6 +99,15 @@ test "a tooltip breaks at spaces, within words that are too long, and ends in do
         let s = scootbar.sheet.Sheet {}
         wrap(b"abc", mut text, 10.0, 2, mut s)
         assert s.rows.len() == 3 && (s.text(0).to_str() ?? "?") == "a"
+        // Nor is one letter of two characters ever on two.
+        let s = scootbar.sheet.Sheet {}
+        wrap(std.bytes.of_str("\u{1f1e9}\u{1f1ea}\u{1f1e9}\u{1f1ea}"), mut text, 10.0, 2, mut s)
+        assert s.rows.len() == 2 && (s.text(1).to_str() ?? "?") == "\u{1f1e9}\u{1f1ea}"
+        for (room, want) in [(30i64, "ab\u{1f44d}\u{1f3fd}…"), (29, "ab…")] {
+            let out: Vec<u8> = []
+            text.cut(std.bytes.of_str("ab\u{1f44d}\u{1f3fd}cd"), 10.0, room, mut out)
+            assert std.text.from_utf8_lossy(out) == want
+        }
         text.close()
         assert cut && broken
     }

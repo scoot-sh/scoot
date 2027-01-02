@@ -13,7 +13,6 @@ export const GAP_IDS = [
   "continuous-corners",
   "concentric-radii",
   "notify-header-card",
-  "color-emoji",
   "wallpaper-parallax",
   "notify-origin",
   "spotlight-launcher",

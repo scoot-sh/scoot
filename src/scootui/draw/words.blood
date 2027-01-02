@@ -20,10 +20,9 @@ priv fn fitting(mut text: scootui.draw.text.Text, words: [u8], run: scootui.draw
     let (at, cut): (u64, u64) = (0, 0)
     let width: f32 = 0.0
     while at < words.len() {
-        let from = at
-        let c = scootkit.text.next_char(words, mut at)
-        if !joins(c) { cut = from }
-        width += text.advance(c, run) + tracking
+        let (from, first) = (at, at)
+        if !joins(scootkit.text.next_char(words, mut first)) { cut = from }
+        width += text.step(words, mut at, run) + tracking
         if width > room { return cut }
     }
     words.len()

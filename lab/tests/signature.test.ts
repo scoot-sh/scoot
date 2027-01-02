@@ -149,9 +149,9 @@ describe("notification tether", () => {
 
 describe("signature tokens", () => {
   it("switch on their gaps", () => {
-    const ids = activeGaps({ parallax: 0.15, "notify-origin": true, "launcher-style": "spotlight", "notify-card": "header", "color-emoji": true })
+    const ids = activeGaps({ parallax: 0.15, "notify-origin": true, "launcher-style": "spotlight", "notify-card": "header" })
     expect(ids.sort()).toEqual(
-      ["color-emoji", "notify-header-card", "notify-origin", "spotlight-launcher", "wallpaper-parallax"].sort(),
+      ["notify-header-card", "notify-origin", "spotlight-launcher", "wallpaper-parallax"].sort(),
     )
     expect(activeGaps({ "launcher-style": "native", "notify-card": "native", parallax: 0 })).toEqual([])
   })

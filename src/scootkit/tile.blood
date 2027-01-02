@@ -138,6 +138,22 @@ pub fn Tile.stamp(mut t: Tile, x: i64, y: i64, coverage: [u8], color: Color) {
     }
 }
 
+/// Lays a row of pixels with colors of their own over those from `x`, `y` on: four bytes
+/// each, blue, green, red and alpha, the colors multiplied by it.
+@overflow(wrap)
+pub fn Tile.stamp_colors(mut t: Tile, x: i64, y: i64, from: [u8]) {
+    let n = from.len().to_i64() / 4
+    if n == 0 || y < 0 || y >= t.height { return }
+    assert x >= t.span.lo && x + n <= t.span.hi
+    let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+    for i in 0..n.to_u64() {
+        let p = std.bytes.load_u32_le(from, i * 4)
+        let a = p >> 24
+        if a == 0 { continue }
+        for k in 0..4u64 { t.pixels[at + i * 4 + k] = std.num.min(from[i * 4 + k].to_u32() + (t.pixels[at + i * 4 + k].to_u32() * (255 - a) + 127) / 255, 255).to_u8() }
+    }
+}
+
 /// The same for all pixels of row `y` from `x.lo` to `x.hi`.
 pub fn Tile.run(mut t: Tile, x: Span, y: i64, coverage: u32, color: Color) {
     let (from, to) = (std.num.max(x.lo, t.span.lo), std.num.min(x.hi, t.span.hi))

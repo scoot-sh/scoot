@@ -186,7 +186,11 @@ priv fn called(app: str) -> str { if app.trim() == "" { "Notification" } else { 
 /// How wide bold letters are, not yet rounded.
 priv fn bold<L: Letters>(mut l: L, text: [u8], em: f32, heavy: i64, track: f32) -> f32 {
     let (pen, at): (f32, u64) = (0.0, 0)
-    while at < text.len() { pen += l.step(scootkit.text.next_char(text, mut at), em, Style { bold: true }, heavy) }
+    while at < text.len() {
+        let from = at
+        let c = scootui.draw.cluster.next(text, mut at)
+        pen += wide(mut l, text[from..at], c, em, Style { bold: true }, heavy)
+    }
     pen.ceil() + track * scootui.draw.text.count(text).to_f32()
 }
 
@@ -198,7 +202,8 @@ priv fn cut_title<L: Letters>(mut l: L, text: str, f: Fit, room: i64) -> str {
     let (pen, at): (f32, u64) = (0.0, 0)
     while at < text.len() {
         let here = at
-        pen += l.step(scootkit.text.next_char(text, mut at), f.em, Style { bold: true }, f.heavy) + f.track
+        let c = scootui.draw.cluster.next(text, mut at)
+        pen += wide(mut l, text[here..at], c, f.em, Style { bold: true }, f.heavy) + f.track
         if pen.round() > left.to_f32() { return "${text[..here]}…" }
     }
     "${text}…"

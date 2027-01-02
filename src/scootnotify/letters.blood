@@ -3,6 +3,7 @@ namespace scootnotify
 
 impl Letters for scootui.draw.text.Text {
     fn step(mut l: scootui.draw.text.Text, c: u32, em: f32, style: Style, heavy: i64) -> f32 { l.advance(c, scootui.draw.text.Run { em, weight: if style.bold { heavy } else { 400 }, italic: style.italic }) }
+    fn joined(mut l: scootui.draw.text.Text, letter: [u8], em: f32, style: Style, heavy: i64) -> f32 { l.span(letter, scootui.draw.text.Run { em, weight: if style.bold { heavy } else { 400 }, italic: style.italic }) }
     fn above(l: scootui.draw.text.Text, em: f32) -> f32 { scootui.draw.text.Text.above(l, em) }
     fn below(l: scootui.draw.text.Text, em: f32) -> f32 { scootui.draw.text.Text.below(l, em) }
     fn has(l: scootui.draw.text.Text, c: u32) -> bool { l.knows(c) }

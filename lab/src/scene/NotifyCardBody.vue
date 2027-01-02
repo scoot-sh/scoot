@@ -14,7 +14,6 @@ defineProps<{
     app: string
     summary: string
     body?: string
-    emoji?: string
     urgency: "low" | "normal" | "critical"
     image?: boolean
     icon?: string
@@ -22,7 +21,6 @@ defineProps<{
     actions?: string[]
   }
   time: string
-  emoji: boolean
   thumb: string
   track: string
   accentColor: string
@@ -90,7 +88,7 @@ const arc = (value: number) => (Math.min(100, Math.max(0, value)) / 100) * RING_
         <div class="text">
           <div class="summary">{{ oneLine(c.summary) }}</div>
           <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
-          <div v-if="c.body" class="body"><span v-html="bodyLines(c.body)" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
+          <div v-if="c.body" class="body"><span v-html="bodyLines(c.body)" /></div>
           <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: accentColor }" /></div>
           <div v-if="c.actions" class="actions">
             <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>

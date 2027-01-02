@@ -12,7 +12,6 @@ for (`PARITY.md`, which also lists what is otherwise on purpose). Neither versio
 | Signing and a package repository. A release builds and tries the packages and keeps them with the run (`DISTRO.md`) | a key; the word that they shall be published |
 | Whole systems with the Rust upgrade, openSUSE and an Ubuntu without a graphics card in them (`DISTRO.md`): written, not run | a run on GitHub |
 | Real hardware: `HARDWARE.md` lists what to try | somebody with the machines |
-| Emoji in color, to do after the PR: a box, or one color where a font has an outline. Rust draws a box too, or nothing where the bar's `fallback-fonts` names Noto Color Emoji (seen live). It takes `CBDT`, `sbix` and `COLR` in `scootui/draw`, and `spare` that no longer passes such fonts over | |
 | `blood lint` in CI: the tree has many old warnings | |
 
 ## Rust's crates and where they went

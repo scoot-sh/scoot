@@ -1,0 +1,460 @@
+/// Glyphs made of shapes in color that lie over each other (COLR): flat ones, and the
+/// trees of shapes, gradients and mixtures of its version 1. How a variable font's axes
+/// move them is not read.
+namespace scootui.draw.painted
+
+/// What one glyph may cost. Of Noto's 4,012 the largest has 6,665 knots, 10 deep.
+const MAX_KNOTS: u64 = 16_384
+const MAX_DEPTH: u64 = 32
+/// Canvases at once; Noto has 3.
+const MAX_CANVASES: u64 = 16
+/// Pixels looked at and outlines read, for all its layers together, and how much more for
+/// each pixel of an em's square. Noto's most is 1.9 million at 20 pixels and 3 at 96.
+const MAX_WORK: i64 = 6_000_000
+const MORE_WORK: i64 = 120
+priv const MAX_EM: f32 = 256.0
+priv const MAX_STOPS: u64 = 256
+/// The color of the text, which is not known here.
+priv const INK: u64 = 0xffff
+
+/// Where a shape is, and how much of each of its pixels it covers.
+priv struct Mask { box: scootui.draw.geom.Rect, cover: Vec<u8> }
+
+/// How colors go from one to the next.
+@derive(Copy)
+priv enum Way { Once, Again, Back }
+
+priv struct Painter {
+    pen: scootui.draw.outline.Pen
+    em: f32
+    /// Font units to pixels.
+    scale: f32
+    /// What the canvases show, from the pen.
+    view: scootui.draw.geom.Rect
+    canvases: Vec<Vec<u8>> = []
+    /// The last is what is painted through.
+    masks: Vec<Mask> = []
+    knots: u64 = 0
+    work: i64 = 0
+    over: bool = false
+    /// The gradient in hand: 256 colors from its first to its last, and where those are.
+    shades: Vec<u32> = []
+    from: f32 = 0.0
+    to: f32 = 0.0
+    way: Way = .Once
+}
+
+/// What came of it. Its pixels are appended, four bytes each: blue, green, red and alpha,
+/// the colors multiplied by it.
+pub fn draw(mut f: scootui.draw.font.File, mut p: scootui.draw.pictures.Pictures, id: u64, em: f32, mut out: Vec<u8>) -> scootui.draw.outline.Shape needs { std.os.Libc } {
+    if p.layers == 0 || p.colors == 0 { return .Blank }
+    let flat = flat_of(mut p, id)
+    let tree: Option<u64> = if flat is .None { tree_of(mut p, id) } else { .None }
+    if flat is .None && tree is .None { return .Blank }
+    if !(em > 0.0 && em <= MAX_EM) { return .Refused }
+    // Pictures are about an em each way; what goes further is cut off.
+    let wide = std.f32.clamp(f.advance(id) / f.units * em, em, em * 3.0)
+    let (left, top) = ((em * -0.5).floor().to_i64(), (em * -1.5).floor().to_i64())
+    let view = scootui.draw.geom.Rect { x: left, y: top, w: (wide + em * 0.5).ceil().to_i64() - left, h: (em * 0.75).ceil().to_i64() - top }
+    let w = Painter { pen: scootui.draw.outline.Pen.new(), em, scale: em / f.units, view }
+    w.blank()
+    if flat is .Some((first, count)) {
+        for i in first..first + count {
+            let at = p.layers + p.paper.u32(p.layers + 8) + i * 4
+            let (shape, index) = (p.paper.u16(at), p.paper.u16(at + 2))
+            let color = w.color(mut p, index, 1.0)
+            if w.enter(mut f, shape, scootui.draw.outline.PLAIN) { w.fill(color); w.leave() }
+            if w.over { return .Refused }
+        }
+    }
+    if tree is .Some(at) { w.paint(mut f, mut p, at, scootui.draw.outline.PLAIN, 0) }
+    if w.over { return .Refused }
+    w.trimmed(mut out)
+}
+
+/// The flat layers of glyph `id`: the first, and how many.
+priv fn flat_of(mut p: scootui.draw.pictures.Pictures, id: u64) -> Option<(u64, u64)> needs { std.os.Libc } {
+    let list = p.layers + p.paper.u32(p.layers + 4)
+    let (lo, hi) = (0u64, p.paper.u16(p.layers + 2))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let has = p.paper.u16(list + mid * 6)
+        if has == id { return .Some((p.paper.u16(list + mid * 6 + 2), p.paper.u16(list + mid * 6 + 4))) }
+        if has < id { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}
+
+/// Where the tree of glyph `id` begins.
+priv fn tree_of(mut p: scootui.draw.pictures.Pictures, id: u64) -> Option<u64> needs { std.os.Libc } {
+    if p.paper.u16(p.layers) == 0 || p.paper.u32(p.layers + 14) == 0 { return .None }
+    let list = p.layers + p.paper.u32(p.layers + 14)
+    let (lo, hi) = (0u64, std.num.min(p.paper.u32(list), 65536))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let has = p.paper.u16(list + 4 + mid * 6)
+        if has == id { return .Some(list + p.paper.u32(list + 6 + mid * 6)) }
+        if has < id { lo = mid + 1 } else { hi = mid }
+    }
+    .None
+}
+
+/// A color of the font's first palette, `alpha` of it, as a pixel.
+priv fn Painter.color(w: Painter, mut p: scootui.draw.pictures.Pictures, index: u64, alpha: f32) -> u32 needs { std.os.Libc } {
+    let _ = w
+    let (b, g, r, a) = if index == INK { (128u64, 128u64, 128u64, 255u64) } else {
+        if index >= p.paper.u16(p.colors + 2) { return 0 }
+        let at = p.colors + p.paper.u32(p.colors + 8) + (p.paper.u16(p.colors + 12) + index) * 4
+        (p.paper.u8(at), p.paper.u8(at + 1), p.paper.u8(at + 2), p.paper.u8(at + 3))
+    }
+    let a = (a.to_f32() * std.f32.clamp(alpha, 0.0, 1.0) + 0.5).to_u32()
+    a << 24 | scootui.draw.layer.of(r.to_u32(), a) << 16 | scootui.draw.layer.of(g.to_u32(), a) << 8 | scootui.draw.layer.of(b.to_u32(), a)
+}
+
+priv fn Painter.spend(mut w: Painter, pixels: i64) -> bool {
+    w.work += pixels
+    if w.work > MAX_WORK + MORE_WORK * (w.em * w.em).to_i64() { w.over = true }
+    !w.over
+}
+
+/// Another canvas, with nothing on it.
+priv fn Painter.blank(mut w: Painter) {
+    if w.canvases.len() >= MAX_CANVASES { w.over = true }
+    if w.spend(w.view.w * w.view.h) { w.canvases.push(Vec.zeroed_u8((w.view.w * w.view.h * 4).to_u64())) } else { w.canvases.push([]) }
+}
+
+/// Paints through the shape of glyph `id` from now on. False when nothing of it is seen.
+priv fn Painter.enter(mut w: Painter, mut f: scootui.draw.font.File, id: u64, turn: scootui.draw.outline.Turn) -> bool needs { std.os.Libc } {
+    let held = f.data.len()
+    f.fetch(id)
+    let b = match w.pen.read_turned(f, id, turn, w.scale) { .Drawn(b) => b, .Blank => return false, .Refused => { w.over = true; return false } }
+    // Reading and turning it costs too, however small it comes out.
+    if !w.spend(b.width * b.height + (f.data.len() - held).to_i64() * 4 + w.pen.size().to_i64() * 32) { return false }
+    let all: Vec<u8> = []
+    w.pen.fill(b, w.scale, w.scale, mut all)
+    let whole = scootui.draw.geom.Rect { x: b.left, y: b.top, w: b.width, h: b.height }
+    let box = whole.meet(w.view)
+    if w.masks.len() > 0 { box = box.meet(w.masks[w.masks.len() - 1].box) }
+    if box.is_empty() { return false }
+    let cover: Vec<u8> = []
+    for y in box.y..box.bottom() {
+        let from = ((y - b.top) * b.width + box.x - b.left).to_u64()
+        cover.push_bytes(all[from..from + box.w.to_u64()])
+    }
+    // A shape within a shape is where both are.
+    if w.masks.len() > 0 {
+        let under = w.masks.len() - 1
+        for y in 0..box.h { for x in 0..box.w {
+            let at = (y * box.w + x).to_u64()
+            let m = w.masks[under].box
+            cover[at] = scootui.draw.layer.of(cover[at].to_u32(), w.masks[under].cover[((box.y + y - m.y) * m.w + box.x + x - m.x).to_u64()].to_u32()).to_u8()
+        } }
+    }
+    w.masks.push(Mask { box, cover })
+    true
+}
+
+/// Paints through that shape no more.
+priv fn Painter.leave(mut w: Painter) { w.masks.truncate(w.masks.len() - 1) }
+
+/// How much is painted at a pixel of `box`.
+priv fn Painter.share(w: Painter, at: u64) -> u32 { if w.masks.len() == 0 { 255 } else { w.masks[w.masks.len() - 1].cover[at].to_u32() } }
+
+priv fn Painter.box(w: Painter) -> scootui.draw.geom.Rect { if w.masks.len() == 0 { w.view } else { w.masks[w.masks.len() - 1].box } }
+
+/// Lays `pixel`, `share` of 255 of it, over the one at `at` of the canvas in hand.
+priv fn Painter.lay(mut w: Painter, at: u64, pixel: u32, share: u32) {
+    let over = scootui.draw.layer.dimmed(pixel, share)
+    if over == 0 { return }
+    let top = w.canvases.len() - 1
+    w.canvases[top].put_u32_le(at, scootui.draw.layer.laid(std.bytes.load_u32_le(w.canvases[top], at), over))
+}
+
+priv fn Painter.fill(mut w: Painter, pixel: u32) {
+    let box = w.box()
+    if !w.spend(box.w * box.h) { return }
+    for y in 0..box.h { for x in 0..box.w {
+        let share = w.share((y * box.w + x).to_u64())
+        if share > 0 { w.lay(w.place(box.x + x, box.y + y), pixel, share) }
+    } }
+}
+
+/// Where a pixel is in a canvas.
+priv fn Painter.place(w: Painter, x: i64, y: i64) -> u64 { (((y - w.view.y) * w.view.w + x - w.view.x) * 4).to_u64() }
+
+/// Paints the knot at `at` and all below it, with `turn` from its units to the glyph's.
+priv fn Painter.paint(mut w: Painter, mut f: scootui.draw.font.File, mut p: scootui.draw.pictures.Pictures, at: u64, turn: scootui.draw.outline.Turn, depth: u64) needs { std.os.Libc } {
+    w.knots += 1
+    if w.knots > MAX_KNOTS || depth > MAX_DEPTH { w.over = true }
+    if w.over { return }
+    let form = p.paper.u8(at)
+    match form {
+        1 => {
+            let list = p.layers + p.paper.u32(p.layers + 18)
+            let (count, first) = (p.paper.u8(at + 1), p.paper.u32(at + 2))
+            for i in first..first + count {
+                if w.over || i >= p.paper.u32(list) { return }
+                let child = list + p.paper.u32(list + 4 + i * 4)
+                w.paint(mut f, mut p, child, turn, depth + 1)
+            }
+        }
+        2 | 3 => {
+            let (index, alpha) = (p.paper.u16(at + 1), p.paper.small(at + 3))
+            w.fill(w.color(mut p, index, alpha))
+        }
+        4 | 5 | 6 | 7 | 8 | 9 => w.gradient(mut p, at, form, turn)
+        10 => {
+            if !w.enter(mut f, p.paper.u16(at + 4), turn) { return }
+            let child = at + p.paper.u24(at + 1)
+            w.paint(mut f, mut p, child, turn, depth + 1)
+            w.leave()
+        }
+        11 => { if tree_of(mut p, p.paper.u16(at + 1)) is .Some(other) { w.paint(mut f, mut p, other, turn, depth + 1) } }
+        32 => w.mixed(mut f, mut p, at, turn, depth)
+        _ => {
+            if form < 12 || form > 31 { return }
+            let (child, own) = (at + p.paper.u24(at + 1), moved(mut p, at, form))
+            w.paint(mut f, mut p, child, turn.after(own), depth + 1)
+        }
+    }
+}
+
+priv fn plain(a: f32, b: f32, c: f32, d: f32) -> scootui.draw.outline.Turn { scootui.draw.outline.Turn { a, b, c, d, e: 0.0, f: 0.0 } }
+
+/// How a knot of one of the forms 12 to 31 moves what is below it; the odd ones are
+/// those that axes would move.
+priv fn moved(mut p: scootui.draw.pictures.Pictures, at: u64, form: u64) -> scootui.draw.outline.Turn needs { std.os.Libc } {
+    let (at, form) = (at + 4, form & 0xfe)
+    let (own, center): (scootui.draw.outline.Turn, Option<u64>) = match form {
+        12 => {
+            let t = at - 4 + p.paper.u24(at)
+            return scootui.draw.outline.Turn { a: p.paper.fixed(t), b: p.paper.fixed(t + 4), c: p.paper.fixed(t + 8), d: p.paper.fixed(t + 12), e: p.paper.fixed(t + 16), f: p.paper.fixed(t + 20) }
+        }
+        14 => return scootui.draw.outline.Turn { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: p.paper.i16(at).to_f32(), f: p.paper.i16(at + 2).to_f32() }
+        16 => (plain(p.paper.small(at), 0.0, 0.0, p.paper.small(at + 2)), .None)
+        18 => (plain(p.paper.small(at), 0.0, 0.0, p.paper.small(at + 2)), .Some(at + 4))
+        20 => (plain(p.paper.small(at), 0.0, 0.0, p.paper.small(at)), .None)
+        22 => (plain(p.paper.small(at), 0.0, 0.0, p.paper.small(at)), .Some(at + 2))
+        24 | 26 => {
+            let angle = p.paper.small(at) * std.f32.PI
+            let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
+            (plain(cos, sin, 0.0 - sin, cos), if form == 26 { .Some(at + 2) } else { .None })
+        }
+        _ => {
+            let (x, y) = (p.paper.small(at) * std.f32.PI, p.paper.small(at + 2) * std.f32.PI)
+            (plain(1.0, std.f32.sin(y) / std.f32.cos(y), 0.0 - std.f32.sin(x) / std.f32.cos(x), 1.0), if form == 30 { .Some(at + 4) } else { .None })
+        }
+    }
+    let .Some(c) = center else { return own }
+    let (x, y) = (p.paper.i16(c).to_f32(), p.paper.i16(c + 2).to_f32())
+    let (to, back) = (scootui.draw.outline.PLAIN, scootui.draw.outline.PLAIN)
+    to.e = x
+    to.f = y
+    back.e = 0.0 - x
+    back.f = 0.0 - y
+    to.after(own.after(back))
+}
+
+/// Reads the colors of a gradient. False when there are none.
+priv fn Painter.line(mut w: Painter, mut p: scootui.draw.pictures.Pictures, at: u64, varies: bool) -> bool needs { std.os.Libc } {
+    w.way = match p.paper.u8(at) { 1 => .Again, 2 => .Back, _ => .Once }
+    let (count, size): (u64, u64) = (std.num.min(p.paper.u16(at + 1), MAX_STOPS), if varies { 10 } else { 6 })
+    let stops: Vec<(f32, u32)> = []
+    for i in 0..count {
+        let s = at + 3 + i * size
+        let (place, index, alpha) = (p.paper.small(s), p.paper.u16(s + 2), p.paper.small(s + 4))
+        stops.push((place, w.color(mut p, index, alpha)))
+    }
+    if count == 0 || !w.spend(256) { return false }
+    stops.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
+    w.from = stops[0].0
+    w.to = stops[count - 1].0
+    w.shades.clear()
+    let k: u64 = 0
+    for i in 0..256u64 {
+        let t = w.from + (w.to - w.from) * i.to_f32() / 255.0
+        while k + 1 < count && stops[k + 1].0 <= t { k += 1 }
+        if k + 1 == count { w.shades.push(stops[k].1); continue }
+        let far = (t - stops[k].0) / (stops[k + 1].0 - stops[k].0)
+        w.shades.push(mix(stops[k].1, stops[k + 1].1, (std.f32.clamp(far, 0.0, 1.0) * 256.0).to_u32()))
+    }
+    true
+}
+
+/// `t` of 256 of the way from `a` to `b`, each channel by itself.
+fn mix(a: u32, b: u32, t: u32) -> u32 {
+    let out: u32 = 0
+    for k: u32 in 0..4 { out |= ((a >> k * 8 & 255) * (256 - t) + (b >> k * 8 & 255) * t + 128) >> 8 << k * 8 }
+    out
+}
+
+/// The color at `t`.
+priv fn Painter.shade(w: Painter, t: f32) -> u32 {
+    let span = w.to - w.from
+    if !(span > 0.0) { return w.shades[if t < w.from { 0 } else { 255 }] }
+    let t = (t - w.from) / span
+    let t = match w.way {
+        .Once => std.f32.clamp(t, 0.0, 1.0)
+        .Again => t - t.floor()
+        .Back => { let u = std.f32.rem_euclid(t, 2.0); if u > 1.0 { 2.0 - u } else { u } }
+    }
+    w.shades[std.num.min((t * 255.0 + 0.5).to_u64(), 255)]
+}
+
+/// The places that say where a gradient's colors are.
+@derive(Copy)
+priv enum Course {
+    /// From a place on, along a way of which this much is the whole.
+    Line(f32, f32, f32, f32)
+    /// From one circle to another.
+    Circles(f32, f32, f32, f32, f32, f32)
+    /// Around a place, from one angle to another.
+    Around(f32, f32, f32, f32)
+}
+
+priv fn Course.at(c: Course, x: f32, y: f32) -> Option<f32> {
+    match c {
+        .Line(x0, y0, dx, dy) => .Some((x - x0) * dx + (y - y0) * dy)
+        .Around(x0, y0, from, to) => {
+            let angle = std.f32.rem_euclid(std.f32.atan2(y - y0, x - x0) * (180.0 / std.f32.PI), 360.0)
+            if from == to { .None } else { .Some((angle - from) / (to - from)) }
+        }
+        .Circles(x0, y0, r0, dx, dy, dr) => {
+            let (px, py) = (x - x0, y - y0)
+            let (a, b, c) = (dx * dx + dy * dy - dr * dr, px * dx + py * dy + r0 * dr, px * px + py * py - r0 * r0)
+            if std.f32.abs(a) < 0.001 {
+                if b == 0.0 { return .None }
+                let t = c / (2.0 * b)
+                return if r0 + t * dr >= 0.0 { .Some(t) } else { .None }
+            }
+            let under = b * b - a * c
+            if !(under >= 0.0) { return .None }
+            let root = under.sqrt()
+            let (s, t) = ((b + root) / a, (b - root) / a)
+            let (far, near) = (std.f32.max(s, t), std.f32.min(s, t))
+            if r0 + far * dr >= 0.0 { .Some(far) } else if r0 + near * dr >= 0.0 { .Some(near) } else { .None }
+        }
+    }
+}
+
+priv fn Painter.gradient(mut w: Painter, mut p: scootui.draw.pictures.Pictures, at: u64, form: u64, turn: scootui.draw.outline.Turn) needs { std.os.Libc } {
+    let colors = at + p.paper.u24(at + 1)
+    if !w.line(mut p, colors, form & 1 == 1) { return }
+    let (x0, y0) = (p.paper.i16(at + 4).to_f32(), p.paper.i16(at + 6).to_f32())
+    let course: Course = match form & 0xfe {
+        4 => {
+            let (x1, y1, x2, y2) = (p.paper.i16(at + 8).to_f32() - x0, p.paper.i16(at + 10).to_f32() - y0, p.paper.i16(at + 12).to_f32() - x0, p.paper.i16(at + 14).to_f32() - y0)
+            // The colors go across the line from the first place to the third.
+            let long = x2 * x2 + y2 * y2
+            let along = if long > 0.0 { (x1 * x2 + y1 * y2) / long } else { 0.0f32 }
+            let (dx, dy) = (x1 - along * x2, y1 - along * y2)
+            let whole = dx * dx + dy * dy
+            if !(whole > 0.0) { return }
+            .Line(x0, y0, dx / whole, dy / whole)
+        }
+        6 => {
+            let (r0, r1) = (p.paper.u16(at + 8).to_f32(), p.paper.u16(at + 14).to_f32())
+            .Circles(x0, y0, r0, p.paper.i16(at + 10).to_f32() - x0, p.paper.i16(at + 12).to_f32() - y0, r1 - r0)
+        }
+        _ => .Around(x0, y0, (p.paper.small(at + 8) + 1.0) * 180.0, (p.paper.small(at + 10) + 1.0) * 180.0)
+    }
+    let whole = turn.a * turn.d - turn.b * turn.c
+    let box = w.box()
+    if !(std.f32.abs(whole) > 0.000_000_1) || !w.spend(box.w * box.h * 4) { return }
+    for y in 0..box.h { for x in 0..box.w {
+        let share = w.share((y * box.w + x).to_u64())
+        if share == 0 { continue }
+        // Back from the pixel's middle to the gradient's own units.
+        let (gx, gy) = (((box.x + x).to_f32() + 0.5) / w.scale - turn.e, 0.0 - ((box.y + y).to_f32() + 0.5) / w.scale - turn.f)
+        if course.at((turn.d * gx - turn.c * gy) / whole, (turn.a * gy - turn.b * gx) / whole) is .Some(t) { w.lay(w.place(box.x + x, box.y + y), w.shade(t), share) }
+    } }
+}
+
+/// Paints two knots each by itself, mixes them, and lays down what comes of it.
+priv fn Painter.mixed(mut w: Painter, mut f: scootui.draw.font.File, mut p: scootui.draw.pictures.Pictures, at: u64, turn: scootui.draw.outline.Turn, depth: u64) needs { std.os.Libc } {
+    let masks = std.mem.take(mut w.masks)
+    for child in [at + p.paper.u24(at + 5), at + p.paper.u24(at + 1)] {
+        w.blank()
+        w.paint(mut f, mut p, child, turn, depth + 1)
+    }
+    w.masks = move masks
+    let (source, under) = (w.canvases.pop() ?? [], w.canvases.pop() ?? [])
+    let box = w.box()
+    if w.over || !w.spend(box.w * box.h * 4) { return }
+    let mode = p.paper.u8(at + 4)
+    for y in 0..box.h { for x in 0..box.w {
+        let share = w.share((y * box.w + x).to_u64())
+        if share == 0 { continue }
+        let at = w.place(box.x + x, box.y + y)
+        w.lay(at, blended(std.bytes.load_u32_le(source, at), std.bytes.load_u32_le(under, at), mode), share)
+    } }
+}
+
+/// Two pixels mixed as COLR's `mode` says; those by hue, strength and light are laid over
+/// each other.
+fn blended(s: u32, d: u32, mode: u64) -> u32 {
+    let (sa, da) = (s >> 24, d >> 24)
+    // How much of each is kept.
+    let shares: Option<(u32, u32)> = match mode {
+        0 => .Some((0, 0))
+        1 => .Some((255, 0))
+        2 => .Some((0, 255))
+        4 => .Some((255 - da, 255))
+        5 => .Some((da, 0))
+        6 => .Some((0, sa))
+        7 => .Some((255 - da, 0))
+        8 => .Some((0, 255 - sa))
+        9 => .Some((da, 255 - sa))
+        10 => .Some((255 - da, sa))
+        11 => .Some((255 - da, 255 - sa))
+        12 => .Some((255, 255))
+        _ => if mode >= 13 && mode <= 23 { .None } else { .Some((255, 255 - sa)) }
+    }
+    let out: u32 = 0
+    for k: u32 in 0..4 {
+        let (a, b) = (s >> k * 8 & 255, d >> k * 8 & 255)
+        let v = if shares is .Some((x, y)) { scootui.draw.layer.of(a, x) + scootui.draw.layer.of(b, y) } else if k == 3 { sa + scootui.draw.layer.of(da, 255 - sa) } else {
+            let (ca, cb) = (if sa == 0 { 0.0f32 } else { a.to_f32() / sa.to_f32() }, if da == 0 { 0.0f32 } else { b.to_f32() / da.to_f32() })
+            scootui.draw.layer.of(a, 255 - da) + scootui.draw.layer.of(b, 255 - sa) + (std.f32.clamp(tone(ca, cb, mode), 0.0, 1.0) * sa.to_f32() * da.to_f32() / 255.0 + 0.5).to_u32()
+        }
+        out |= std.num.min(v, 255) << k * 8
+    }
+    out
+}
+
+/// One channel of `s` over `d` where both are solid.
+priv fn tone(s: f32, d: f32, mode: u64) -> f32 {
+    match mode {
+        13 => s + d - s * d
+        14 => tone(d, s, 19)
+        15 => std.f32.min(s, d)
+        16 => std.f32.max(s, d)
+        17 => if d == 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { d / (1.0 - s) }
+        18 => if d >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - std.f32.min((1.0 - d) / s, 1.0) }
+        19 => if s <= 0.5 { 2.0 * s * d } else { 1.0 - 2.0 * (1.0 - s) * (1.0 - d) }
+        20 => {
+            if s <= 0.5 { return d - (1.0 - 2.0 * s) * d * (1.0 - d) }
+            let g = if d <= 0.25 { ((16.0 * d - 12.0) * d + 4.0) * d } else { d.sqrt() }
+            d + (2.0 * s - 1.0) * (g - d)
+        }
+        21 => std.f32.abs(s - d)
+        22 => s + d - 2.0 * s * d
+        _ => s * d
+    }
+}
+
+/// Appends what there is on the canvas, without the empty rows and columns around it.
+priv fn Painter.trimmed(w: Painter, mut out: Vec<u8>) -> scootui.draw.outline.Shape {
+    let c = w.canvases[0].view_of()
+    let (left, top, right, bottom) = (w.view.w, w.view.h, 0i64, 0i64)
+    for y in 0..w.view.h { for x in 0..w.view.w {
+        if c[((y * w.view.w + x) * 4 + 3).to_u64()] == 0 { continue }
+        left = std.num.min(left, x)
+        right = std.num.max(right, x + 1)
+        top = std.num.min(top, y)
+        bottom = y + 1
+    } }
+    if right <= left { return .Blank }
+    for y in top..bottom { out.push_bytes(c[((y * w.view.w + left) * 4).to_u64()..((y * w.view.w + right) * 4).to_u64()]) }
+    .Drawn(scootui.draw.outline.Bounds { left: w.view.x + left, top: w.view.y + top, width: right - left, height: bottom - top })
+}

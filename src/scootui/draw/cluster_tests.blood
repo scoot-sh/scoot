@@ -1,0 +1,56 @@
+/// Which characters are one letter.
+namespace scootui.draw.cluster
+
+/// The letters of `words`, with a bar between each two.
+priv fn split(words: str) -> str {
+    let (out, at) = ("", 0u64)
+    while at < words.len() {
+        let here = at
+        let _ = next(std.bytes.of_str(words), mut at)
+        if here > 0 { out.push("|") }
+        out.push(words[here..at])
+    }
+    out
+}
+
+test "an emoji of several characters is one letter" {
+    for one in [
+        "\u{1f600}", "\u{2764}\u{fe0f}", "\u{2764}\u{fe0e}", "\u{1f44d}\u{1f3fd}", "1\u{fe0f}\u{20e3}", "#\u{20e3}", "\u{1f1e9}\u{1f1ea}", "\u{1f1e6}\u{1f1ff}",
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}", "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}", "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+        "\u{1f9d1}\u{1f3fb}\u{200d}\u{2764}\u{fe0f}\u{200d}\u{1f48b}\u{200d}\u{1f9d1}\u{1f3ff}", "a", "ä", "漢",
+    ] { assert split(one) == one }
+}
+
+test "other letters stand by themselves" {
+    for (words, want) in [
+        ("ab1", "a|b|1"), ("\u{1f600}\u{1f600}", "\u{1f600}|\u{1f600}"), ("a\u{1f600}b", "a|\u{1f600}|b"),
+        // Three halves are a flag and a half; a skin needs somebody.
+        ("\u{1f1e9}\u{1f1ea}\u{1f1eb}", "\u{1f1e9}\u{1f1ea}|\u{1f1eb}"), ("\u{1f1e9}x", "\u{1f1e9}|x"), ("a\u{1f3fd}", "a|\u{1f3fd}"), ("ä\u{1f3fd}", "ä|\u{1f3fd}"),
+        // What joins is left alone where nothing follows, and between letters.
+        ("\u{1f468}\u{200d}", "\u{1f468}|\u{200d}"), ("\u{1f468}\u{200d}a", "\u{1f468}|\u{200d}|a"), ("ا\u{200d}ب", "ا|\u{200d}|ب"), ("12\u{20e3}", "1|2\u{20e3}"), ("a\u{20e3}", "a|\u{20e3}"), ("ä\u{20e3}", "ä|\u{20e3}"),
+    ] { assert split(words) == want }
+    // Nobody is one letter for ever, and a letter cut in two is no reason to stop.
+    let long = "\u{1f468}"
+    for _ in 0..100 { long.push("\u{200d}\u{1f468}") }
+    let (at, n): (u64, u64) = (0, 0)
+    while at < long.len() { let _ = next(std.bytes.of_str(long), mut at); n += 1 }
+    assert n > 10 && n < 30
+    let r = std.rand.seeded(4)
+    let noise: [[u8]; 7] = [b"\xf0\x9f\x98\x80", b"\xe2\x80\x8d", b"\xef\xb8\x8f", b"\xf0\x9f", b"\xff", b"1", b"\xf0\x9f\x87\xa9"]
+    for _ in 0..3000 {
+        let words: Vec<u8> = []
+        for _ in 0..r.next() % 8 { words.push_bytes(noise[r.next() % 7]) }
+        let at: u64 = 0
+        while at < words.len() { let before = at; let _ = next(words, mut at); assert at > before && at <= words.len() }
+    }
+}
+
+test "what is a picture, and what only may be one" {
+    for c in [0x231au32, 0x2b55, 0x1f004, 0x1f3fb, 0x1f600, 0x1faf8] { assert is_picture(c) && may_be_picture(c) }
+    for c in [0xa9u32, 0x2194, 0x2764, 0x3299, 0x1f6f3] { assert !is_picture(c) && may_be_picture(c) }
+    for c in [0x61u32, 0x31, 0xa8, 0x2319, 0x4e00, 0x1f6f1, 0x1faf9, 0x10ffff] { assert !is_picture(c) && !may_be_picture(c) }
+    for i in 1..PICTURES.len() { assert PICTURES[i].0 > PICTURES[i - 1].1 }
+    for i in 1..EITHER.len() { assert EITHER[i].0 > EITHER[i - 1].1 }
+    for c in [0x200cu32, 0x200d, 0xfe0f, 0xe0067] { assert is_unseen(c) }
+    assert !is_unseen(' ') && !is_unseen(0x20e3)
+}

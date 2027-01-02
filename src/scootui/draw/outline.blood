@@ -33,19 +33,19 @@ priv struct Curve {
 
 /// `x' = a x + c y + e`, `y' = b x + d y + f`.
 @derive(Copy)
-priv struct Turn {
-    a: f32
-    b: f32
-    c: f32
-    d: f32
-    e: f32
-    f: f32
+pub struct Turn {
+    pub a: f32
+    pub b: f32
+    pub c: f32
+    pub d: f32
+    pub e: f32
+    pub f: f32
 }
 
-const PLAIN: Turn = Turn { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+pub const PLAIN: Turn = Turn { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
 
 /// `inner` first, then `t`.
-priv fn Turn.after(t: Turn, inner: Turn) -> Turn {
+pub fn Turn.after(t: Turn, inner: Turn) -> Turn {
     Turn {
         a: t.a * inner.a + t.c * inner.b,
         b: t.b * inner.a + t.d * inner.b,
@@ -107,6 +107,29 @@ pub fn Pen.read(mut p: Pen, f: scootui.draw.font.File, id: u64, coords: [i64], a
         if d.len == 0 || !c.draw(id, f.data[d.at..d.at + d.len], coords, mut p) { return if p.is_full() { .Refused } else { .Blank } }
     } else if scootui.draw.budget.allows(f, id) { p.glyph(f, id, coords, PLAIN, 0) } else { return .Refused }
     p.bounds(across, down)
+}
+
+/// How many curves were read.
+pub fn Pen.size(p: Pen) -> u64 { p.curves.len() }
+
+/// The same with what was read put through `turn`.
+pub fn Pen.read_turned(mut p: Pen, f: scootui.draw.font.File, id: u64, turn: Turn, scale: f32) -> Shape {
+    let read = p.read(f, id, [], scale, scale)
+    if read == .Blank || read == .Refused && p.curves.len() == 0 { return read }
+    if p.is_full() { return .Refused }
+    let curves = std.mem.take(mut p.curves)
+    p.empty()
+    for c in curves {
+        let (a, b) = (turn.of(c.ax, c.ay), turn.of(c.bx, c.by))
+        for (x, y) in [a, b] { p.reach(x, y) }
+        let bend: Bend = match c.bend {
+            .Straight => .Straight
+            .One(x, y) => { let (x, y) = turn.of(x, y); p.reach(x, y); .One(x, y) }
+            .Two(x, y, u, v) => { let (x, y) = turn.of(x, y); let (u, v) = turn.of(u, v); p.reach(x, y); p.reach(u, v); .Two(x, y, u, v) }
+        }
+        p.curves.push(Curve { ax: a.0, ay: a.1, bend, bx: b.0, by: b.1 })
+    }
+    p.bounds(scale, scale)
 }
 
 /// Reads a frame, the sign for a letter that is not drawn, as wide as `advance`
@@ -562,7 +585,7 @@ priv fn Pen.reach(mut p: Pen, x: f32, y: f32) {
     p.hy = std.f32.max(p.hy, y)
 }
 
-priv fn Turn.of(t: Turn, x: f32, y: f32) -> (f32, f32) { (t.a * x + t.c * y + t.e, t.b * x + t.d * y + t.f) }
+pub fn Turn.of(t: Turn, x: f32, y: f32) -> (f32, f32) { (t.a * x + t.c * y + t.e, t.b * x + t.d * y + t.f) }
 
 priv fn Pen.start(mut p: Pen, mut t: Trail, x: f32, y: f32) {
     let at = t.turn.of(x, y)

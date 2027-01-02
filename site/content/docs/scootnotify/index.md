@@ -137,7 +137,7 @@ Notifications Specification:
 Cards draw at the output's real device pixels, fractional scales
 included, and redraw when the scale changes. Arabic, Hebrew and
 Devanagari text draws wrong (no shaping yet); Latin, Cyrillic, CJK and
-monochrome emoji draw correctly. The daemon plays no sound: use a rule's
+[emoji in color](../scootbar/configure.md#emoji) draw correctly. The daemon plays no sound: use a rule's
 [`exec`](./configure.md#rules) for one.
 
 ## Nix

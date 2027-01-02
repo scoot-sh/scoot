@@ -2693,8 +2693,12 @@ priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 
 
 <<<< scootui/draw/strip.blood  # Text.lay
             for y in std.num.max(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
+                let row = g.at.to_i64() + y * g.bounds.width
+                tile.stamp(
 ====
             for y in std.num.min(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
+                let row = g.at.to_i64() + y * g.bounds.width
+                tile.stamp(
 >>>>
 
 <<<< scootui/draw/control.blood  # Paint.button_width

@@ -147,7 +147,7 @@ priv fn list(tags: [u32]) -> Vec<u8> {
 test "fonts of pictures, and those without letters, are passed over" {
     assert is_of_use(list([CMAP, 0x676c7966])) && is_of_use(list([0x43464620, CMAP])) && is_of_use(list([0x43464632, CMAP]))
     assert !is_of_use(list([CMAP])) && !is_of_use(list([0x676c7966])) && !is_of_use(list([CMAP, 0x43424454])) && !is_of_use([])
-    assert has_pictures(list([CMAP, 0x676c7966, 0x434f4c52])) && has_pictures(list([0x43424454])) && !has_pictures(list([CMAP, 0x676c7966])) && !has_pictures([])
+    assert scootui.draw.pictures.are_in(list([CMAP, 0x676c7966, 0x434f4c52])) && scootui.draw.pictures.are_in(list([0x43424454])) && !scootui.draw.pictures.are_in(list([CMAP, 0x676c7966])) && !scootui.draw.pictures.are_in([])
     // Named by hand it is no reason to have no bar.
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("color") { d =>
@@ -163,8 +163,81 @@ test "fonts of pictures, and those without letters, are passed over" {
             let _ = t.advance(LETTER, RUN)
             assert !search(mut t, ["${d}/Both.ttf"], "")
             t.behind("${d}/Pictures.ttf")?
-            assert t.files.len() == 1 && t.faces.len() == 1
+            let plain = mono([400])?
+            assert t.files.len() == 2 && t.advance('a', RUN) == plain.advance('a', RUN)
             assert try { t.behind("/etc/passwd")?; false } catch { scootui.draw.font.Unusable { .. } => true }
+        }?
+    }
+}
+
+test "an emoji is drawn by the machine's own font of them" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        std.r#test.with_temp_dir("emoji") { d =>
+            let folder = "${d}/.local/share/fonts"
+            std.sys.Fs.make_dir_all(folder)?
+            // One is called so and has other pictures, one is broken, and one has another name.
+            std.sys.Fs.write("${folder}/A-Emoji.ttf", scootui.draw.text.font([0x1f468, 0x200d]))?
+            std.sys.Fs.write("${folder}/B-Emoji.ttf", scootui.draw.text.font([SMILE])[..300].to_vec())?
+            std.sys.Fs.write("${folder}/Pictures.ttf", scootui.draw.text.font([SMILE]))?
+            let smile = std.bytes.of_str("\u{1f600}")
+            let t = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+            let outline = t.measure(smile, RUN)
+            assert t.wants_pictures && outline != 12
+            let before = (t.files.len(), t.faces.len())
+            assert illustrate_from(mut t, ["${folder}/Pictures.ttf", "${folder}/B-Emoji.ttf", "${folder}/A-Emoji.ttf", "/nowhere.ttf"])
+            assert t.measure(smile, RUN) == 12 && t.spares == 1 && (t.files.len(), t.faces.len()) == (before.0 + 1, before.1 + 1)
+            assert t.files[before.0].path == "${folder}/Pictures.ttf" && t.found.len() == 1
+            // Let go between two cards it is opened again, with no search.
+            t.shed()
+            assert t.spares == 0 && t.measure(smile, RUN) == outline && t.wants_pictures
+            provide { std.sys.Env.Test } { assert mend(mut t) && !mend(mut t) }
+            assert t.measure(smile, RUN) == 12 && t.searches == 0
+            t.close()
+        }?
+    }
+}
+
+test "a machine without such a font is asked once, and has its letters all the same" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("none") { d =>
+            let folder = "${d}/.local/share/fonts"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write("${folder}/A-Emoji.ttf", scootui.draw.text.font([0x1f468, 0x200d]))?
+            let t = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+            let smile = std.bytes.of_str("\u{1f600}")
+            let wide = t.measure(smile, RUN)
+            let got = illustrate_from(mut t, ["${folder}/A-Emoji.ttf"])
+            assert "${got} ${t.no_pictures} ${t.files.len()} ${t.spares} ${t.found.len()}" == "false true 1 0 0"
+            t.wants_pictures = false
+            assert t.measure(smile, RUN) == wide
+            let _ = t.measure(std.bytes.of_str("\u{1f601}"), RUN)
+            assert !t.wants_pictures
+            // A minute later it is another matter.
+            t.since = 5
+            renew(mut t, 5 + MINUTE)
+            assert !t.no_pictures
+        }?
+    }
+}
+
+test "one search finds the letters and the emoji" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("both") { d =>
+            let folder = "${d}/.local/share/fonts"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write("${folder}/Emoji.ttf", scootui.draw.text.font([SMILE]))?
+            std.sys.Fs.write("${folder}/Spare.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let t = mono([400])?
+            let words = std.bytes.of_str("${WORD}\u{1f600}")
+            let _ = t.measure(words, RUN)
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                assert mend(mut t)
+                let _ = t.measure(words, RUN)
+                let _ = mend(mut t)
+            }
+            assert t.span(std.bytes.of_str("\u{1f600}"), RUN) == 12.0 && t.wanting.len() == 0 && t.stand_in(LETTER, 0).id != 0
         }?
     }
 }

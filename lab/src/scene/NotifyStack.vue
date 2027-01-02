@@ -44,7 +44,6 @@ interface Card {
   workspace?: number
   summary: string
   body?: string
-  emoji?: string
   /** Minutes since arrival: the relative label. */
   ago: number
   urgency: "low" | "normal" | "critical"
@@ -129,7 +128,6 @@ const col = computed(() => {
 const R = computed(() => (n.value.shape === "pill" ? 36 : n.value.radius))
 const inner = (r: number) => `${Math.min(r, R.value)}px`
 const light = computed(() => luminance(n.value.colors.surface) > 0.2)
-const emoji = computed(() => t.value.fx("color-emoji") && !!t.value.lab["color-emoji"])
 
 function accent(c: Card) {
   const nn = n.value
@@ -344,7 +342,7 @@ defineExpose({ OUTPUTS })
   <div class="stack" :style="stackStyle" data-surface="notifications">
     <article v-for="(c, i) in broken" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
       <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
-      <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
+      <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
       <div v-if="tether?.card === c.id" class="tether" aria-hidden="true">
         <i v-if="tether?.moreLeft" class="hint" />
         <i v-for="(w, k) in tether?.cells ?? []" :key="k" :class="{ on: k === tether?.lit }" :style="{ width: `${w}px` }" />
@@ -354,7 +352,7 @@ defineExpose({ OUTPUTS })
     <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false" @focusin="state.notifyFan = true" @focusout="onDeckBlur">
       <article v-for="(c, i) in decked" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
         <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
-        <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
+        <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
         <div v-if="tether?.card === c.id" class="tether" aria-hidden="true">
           <i v-if="tether?.moreLeft" class="hint" />
           <i v-for="(w, k) in tether?.cells ?? []" :key="k" :class="{ on: k === tether?.lit }" :style="{ width: `${w}px` }" />

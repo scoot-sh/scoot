@@ -94,11 +94,10 @@ priv fn line_end(mut t: scootbar.letters.Letters, em: f32, text: [u8], from: u64
     let wide: f32 = 0.0
     while at < to {
         let here = at
-        let c = scootkit.text.next_char(text, mut at)
-        if c >= 0x20 && (c < 0x7f || c >= 0xa0) { wide += t.advance(c, em) }
+        wide += t.step(text, mut at, em)
         if wide.ceil().to_i64() > room { return if space > from { space } else if fits > from { fits } else { std.num.min(at, to) } }
         fits = at
-        if c == 0x20 { space = here }
+        if text[here] == 0x20 { space = here }
     }
     to
 }

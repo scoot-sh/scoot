@@ -44,6 +44,8 @@ struct Letter {
 struct Glyph {
     bounds: scootui.draw.outline.Bounds
     at: u64
+    /// It has colors of its own: four bytes each pixel, not one.
+    colored: bool = false
 }
 
 /// The same as it is kept, small, for there are hundreds. `next` is the place of the
@@ -54,6 +56,7 @@ priv struct Kept {
     face: u16
     next: u16
     leans: bool
+    colored: bool = false
     em: f32
     left: i32
     top: i32
@@ -71,6 +74,21 @@ priv struct Known {
     face: u16
     from: u16
 }
+
+/// The same for a letter of several characters, known by a sum of its bytes; `id` 0 for
+/// one that is drawn piece by piece.
+@derive(Copy)
+priv struct Spelled {
+    sum: u64
+    advance: f32
+    id: u16
+    face: u16
+    from: u16
+}
+
+/// How a character that may be an emoji is to be drawn.
+@derive(Copy, Eq)
+priv enum Guise { Usual, Plain, Picture }
 
 pub struct Text {
     files: Vec<scootui.draw.font.File>
@@ -96,6 +114,10 @@ pub struct Text {
     told: bool = false
     /// The italic was looked for.
     slanted: bool = false
+    spelled: Vec<Spelled> = []
+    /// An emoji is to be drawn and no font of pictures is open; the machine has none.
+    wants_pictures: bool = false
+    no_pictures: bool = false
 }
 
 const REGULAR: i64 = 400
@@ -105,6 +127,7 @@ const WANTED: [i64; 4] = [400, 450, 500, 600]
 const MAX_GLYPHS: u64 = 512
 const MAX_COVERAGE: u64 = 4_194_304
 const KNOWN: u64 = 256
+const SPELLED: u64 = 64
 const MAX_WANTING: u64 = 64
 
 const WGHT: u64 = 0x77676874
@@ -210,6 +233,7 @@ fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
 
 fn Text.ready(mut t: Text) {
     t.known.clear()
+    t.spelled.clear()
     for _ in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, advance: 0.0, id: 0, face: 0, from: 0 }) }
     for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
 }
@@ -225,6 +249,8 @@ pub fn Text.varies(t: Text) -> bool { t.is_open() && t.files[0].axis(WGHT) is .S
 struct Source {
     path: str
     start: u64 = 0
+    /// It is for emoji.
+    colored: bool = false
 }
 
 /// The family's upright weights and where they are, the regular one first.
@@ -400,17 +426,92 @@ priv fn Text.factor(t: Text, face: u64, em: f32) -> f32 {
 
 /// The glyph for `c` in `face`, or in the first face when that has none, with
 /// its advance in font units.
-priv fn Text.find(mut t: Text, c: u32, face: u64) -> (Letter, f32) {
+priv fn Text.find(mut t: Text, c: u32, face: u64) -> (Letter, f32) { t.find_as(c, face, .Usual) }
+
+priv fn Text.find_as(mut t: Text, c: u32, face: u64, guise: Guise) -> (Letter, f32) {
     let slot = (c.to_u64() ^ face * 61) % KNOWN
     let known = t.known[slot]
-    if known.c == c && known.face.to_u64() == face { return (Letter { face: known.from.to_u64(), id: known.id.to_u64() }, known.advance) }
-    let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
+    // No character has these bits.
+    let key = match guise { .Usual => c, .Plain => c | 0x4000_0000, .Picture => c | 0x8000_0000 }
+    if known.c == key && known.face.to_u64() == face { return (Letter { face: known.from.to_u64(), id: known.id.to_u64() }, known.advance) }
+    let picture = guise == .Picture || guise == .Usual && scootui.draw.cluster.is_picture(c)
+    let letter = if picture { t.picture(c) } else { Letter { face: 0, id: 0 } }
+    if letter.id == 0 { letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) } }
     if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
     if letter.id == 0 { letter = t.stand_in(c, face) }
     if letter.id == 0 && t.wanting.len() < MAX_WANTING && scootui.spare.is_sought(c) && !t.wanting.contains(c) && !t.lost.contains(c) { t.wanting.push(c) }
     let advance = t.units(letter)
-    t.known[slot] = Known { c, advance, id: letter.id.to_u16(), face: face.to_u16(), from: letter.face.to_u16() }
+    t.known[slot] = Known { c: key, advance, id: letter.id.to_u16(), face: face.to_u16(), from: letter.face.to_u16() }
     (letter, advance)
+}
+
+/// The glyph in color for `c`; 0 without one, and then a font of them is asked for.
+priv fn Text.picture(mut t: Text, c: u32) -> Letter {
+    let any = false
+    for i in 0..t.faces.len() {
+        if !t.is_colored(i) { continue }
+        any = true
+        let id = t.files[t.faces[i].file].glyph(c)
+        if id != 0 { return Letter { face: i, id } }
+    }
+    if !any && !t.no_pictures { t.wants_pictures = true }
+    Letter { face: 0, id: 0 }
+}
+
+fn Text.is_colored(t: Text, face: u64) -> bool { t.files[t.faces[face].file].pictures is .Some(_) }
+
+/// The glyph for `word`, one letter of several characters of which `c` is the first, its
+/// advance, and how many bytes it stands for: fewer than all where no font has one for the
+/// whole, and the rest comes after it.
+priv fn Text.spell(mut t: Text, word: [u8], c: u32, face: u64) -> (Letter, f32, u64) {
+    let sum: u64 = 0xcbf2_9ce4_8422_2325
+    for b in word { sum = std.u64.wrapping_mul(sum ^ b.to_u64(), 0x100_0000_01b3) }
+    sum = std.u64.wrapping_mul(sum ^ face, 0x100_0000_01b3)
+    if t.spelled.len() == 0 { for _ in 0..SPELLED { t.spelled.push(Spelled { sum: 0, advance: 0.0, id: 0, face: 0, from: 0 }) } }
+    let slot = sum >> 32 & SPELLED - 1
+    let s = t.spelled[slot]
+    if s.sum != sum {
+        let letter = t.joined(word)
+        s = Spelled { sum, advance: if letter.id == 0 { 0.0 } else { t.units(letter) }, id: letter.id.to_u16(), face: letter.face.to_u16(), from: 0 }
+        t.spelled[slot] = s
+    }
+    if s.id != 0 { return (Letter { face: s.face.to_u64(), id: s.id.to_u64() }, s.advance, word.len()) }
+    let (at, after) = (0u64, 0u64)
+    let _ = scootkit.text.next_char(word, mut at)
+    after = at
+    let guise = Guise.Usual
+    if after < word.len() {
+        let d = scootkit.text.next_char(word, mut after)
+        if d == scootui.draw.cluster.AS_TEXT { guise = .Plain; at = after }
+        if d == scootui.draw.cluster.AS_PICTURE { if c >= 0x80 { guise = .Picture }; at = after }
+    }
+    let (letter, advance) = t.find_as(c, face, guise)
+    (letter, advance, at)
+}
+
+/// The one glyph in color that stands for all of `word`; 0 without one.
+priv fn Text.joined(mut t: Text, word: [u8]) -> Letter {
+    let none = Letter { face: 0, id: 0 }
+    let (all, at): (Vec<u32>, u64) = ([], 0)
+    while at < word.len() { all.push(scootkit.text.next_char(word, mut at)) }
+    if all.len() < 2 || all[1] == scootui.draw.cluster.AS_TEXT { return none }
+    // A digit is a picture in its keycap alone.
+    if all[0] < 0x80 && all.len() == 2 && all[1] == scootui.draw.cluster.AS_PICTURE { return none }
+    let first = t.picture(all[0])
+    for i in 0..t.faces.len() {
+        if !t.is_colored(i) { continue }
+        let file = t.faces[i].file
+        // Most fonts tell of them without the sign that a character is a picture, some with it.
+        for signs in [false, true] {
+            let glyphs: Vec<u64> = []
+            for c in all { if signs || c != scootui.draw.cluster.AS_PICTURE { glyphs.push(t.files[file].glyph(c)) } }
+            if glyphs.contains(0) { continue }
+            if t.files[file].pictures is .Some(p) { p.join(mut glyphs) }
+            if glyphs.len() == 1 { return Letter { face: i, id: glyphs[0] } }
+        }
+    }
+    let _ = first
+    none
 }
 
 priv fn Text.units(mut t: Text, l: Letter) -> f32 {
@@ -460,9 +561,17 @@ fn Text.set(mut t: Text, run: Run) -> Set {
 /// characters are passed over: `.None` only at the end.
 fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Letter, f32, f32)> {
     while at < words.len() {
-        let c = scootkit.text.next_char(words, mut at)
+        let from = at
+        let c = scootui.draw.cluster.next(words, mut at)
         if is_control(c) { continue }
-        let (letter, advance) = t.find(c, set.face)
+        let (letter, advance): (Letter, f32) = if at - from == 1 || scootui.draw.cluster.is_one(words[from..at]) {
+            if scootui.draw.cluster.is_unseen(c) { continue }
+            t.find(c, set.face)
+        } else {
+            let (letter, advance, taken) = t.spell(words[from..at], c, set.face)
+            at = from + taken
+            (letter, advance)
+        }
         let own = t.factor(letter.face, set.em) * advance
         letter.leans = set.leans
         return match set.digit {
@@ -483,6 +592,23 @@ pub fn Text.advance(mut t: Text, c: u32, run: Run) -> f32 {
     t.factor(letter.face, set.em) * advance
 }
 
+/// Steps past the letter at `at` of `words`, and returns the room it takes.
+pub fn Text.step(mut t: Text, words: [u8], mut at: u64, run: Run) -> f32 {
+    let from = at
+    let _ = scootui.draw.cluster.next(words, mut at)
+    t.span(words[from..at], run)
+}
+
+/// The width of `words`, not rounded.
+pub fn Text.span(mut t: Text, words: [u8], run: Run) -> f32 {
+    if !t.is_open() { return 0.0 }
+    let (set, width, at) = (t.set(run), 0.0f32, 0u64)
+    loop {
+        let .Some((_, _, room)) = t.next(set, words, mut at) else { return width }
+        width += room
+    }
+}
+
 /// The width of `words`, rounded up.
 pub fn Text.measure(mut t: Text, words: [u8], run: Run) -> i64 {
     let set = t.set(run)
@@ -499,10 +625,10 @@ pub fn Text.tracked(mut t: Text, words: [u8], run: Run, tracking: f32) -> i64 {
     std.f32.max(t.measure(words, run).to_f32() + tracking * count(words).to_f32(), 0.0).round().to_i64()
 }
 
-/// How many characters are drawn for `words`.
+/// How many letters are drawn for `words`.
 pub fn count(words: [u8]) -> i64 {
     let (n, at): (i64, u64) = (0, 0)
-    while at < words.len() { if !is_control(scootkit.text.next_char(words, mut at)) { n += 1 } }
+    while at < words.len() { let c = scootui.draw.cluster.next(words, mut at); if !is_control(c) && !scootui.draw.cluster.is_unseen(c) { n += 1 } }
     n
 }
 
@@ -531,11 +657,10 @@ pub fn Text.cut(mut t: Text, words: [u8], run: Run, room: i64, mut out: Vec<u8>)
     let at: u64 = 0
     while at < words.len() {
         let from = at
-        let c = scootkit.text.next_char(words, mut at)
-        if is_control(c) { continue }
-        pen += t.advance(c, run)
+        if is_control(scootui.draw.cluster.next(words, mut at)) { continue }
+        pen += t.span(words[from..at], run)
         if pen.round() > left.to_f32() || out.len() - start + (at - from) + 3 > MAX_CUT { break }
-        scootkit.text.push_char(mut out, c)
+        out.push_bytes(words[from..at])
     }
     scootkit.text.push_char(mut out, ELLIPSIS)
 }
@@ -553,7 +678,8 @@ pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run
         if origin - run.em.to_i64() >= clip.right() { return }
         if t.glyph(letter, run.em) is .Some(g) {
             let b = g.bounds
-            on.stamp(t.coverage.view_of()[g.at..g.at + (b.width * b.height).to_u64()], b.width, origin + b.left, baseline + b.top, ink, clip)
+            let size = (b.width * b.height).to_u64()
+            if g.colored { on.stamp_colors(t.coverage.view_of()[g.at..g.at + size * 4], b.width, origin + b.left, baseline + b.top, ink.alpha, clip) } else { on.stamp(t.coverage.view_of()[g.at..g.at + size], b.width, origin + b.left, baseline + b.top, ink, clip) }
         }
         pen += room + tracking
     }
@@ -568,7 +694,7 @@ fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> needs { std
 
 priv fn Kept.seen(k: Kept) -> Option<Glyph> {
     if k.width == 0 { return .None }
-    .Some(Glyph { bounds: scootui.draw.outline.Bounds { left: k.left.to_i64(), top: k.top.to_i64(), width: k.width.to_i64(), height: k.height.to_i64() }, at: k.at.to_u64() })
+    .Some(Glyph { bounds: scootui.draw.outline.Bounds { left: k.left.to_i64(), top: k.top.to_i64(), width: k.width.to_i64(), height: k.height.to_i64() }, at: k.at.to_u64(), colored: k.colored })
 }
 
 /// The chain that a glyph is in.
@@ -594,24 +720,30 @@ fn Text.forget(mut t: Text) {
 priv fn Text.cut_out(mut t: Text, letter: Letter, em: f32) -> Kept needs { std.os.Libc } {
     let factor = t.factor(letter.face, em)
     let file = t.faces[letter.face].file
-    t.files[file].fetch(letter.id)
-    let read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
+    let (read, colors) = (scootui.draw.outline.Shape.Blank, Vec.with_capacity<u8>(0))
+    if t.is_colored(letter.face) { read = t.files[file].color_in(letter.id, em, mut colors) }
+    let colored = read is .Drawn(_)
+    if read == .Blank {
+        t.files[file].fetch(letter.id)
+        read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
+    }
     if read == .Refused {
         read = t.pen.frame(t.files[file].units, t.files[file].advance(letter.id), factor, factor)
         t.boxed = true
     }
     let bounds = if read is .Drawn(b) { b } else { scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 } }
-    if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + (bounds.width * bounds.height).to_u64() > MAX_COVERAGE {
+    let size = (bounds.width * bounds.height).to_u64() * (if colored { 4 } else { 1 })
+    if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + size > MAX_COVERAGE {
         t.glyphs.clear()
         t.chains = [0; 128]
         t.coverage.clear()
     }
     let at = t.coverage.len()
-    if bounds.width > 0 { if letter.leans { bounds = t.pen.fill_leaning(bounds, factor, factor, mut t.coverage) } else { t.pen.fill(bounds, factor, factor, mut t.coverage) } }
+    if colored { t.coverage.push_bytes(colors) } else if bounds.width > 0 { if letter.leans { bounds = t.pen.fill_leaning(bounds, factor, factor, mut t.coverage) } else { t.pen.fill(bounds, factor, factor, mut t.coverage) } }
     let first = chain(letter, em)
     // One that a damaged font has far away is not seen wherever it is.
     let far: i64 = 1 << 30
-    let k = Kept { id: letter.id.to_u16(), face: letter.face.to_u16(), next: t.chains[first], leans: letter.leans, em, left: std.num.clamp(bounds.left, 0 - far, far).to_i32(), top: std.num.clamp(bounds.top, 0 - far, far).to_i32(), width: bounds.width.to_i32(), height: bounds.height.to_i32(), at: at.to_u32() }
+    let k = Kept { id: letter.id.to_u16(), face: letter.face.to_u16(), next: t.chains[first], leans: letter.leans, colored, em, left: std.num.clamp(bounds.left, 0 - far, far).to_i32(), top: std.num.clamp(bounds.top, 0 - far, far).to_i32(), width: bounds.width.to_i32(), height: bounds.height.to_i32(), at: at.to_u32() }
     t.glyphs.push(k)
     t.chains[first] = t.glyphs.len().to_u16()
     k
