@@ -1,0 +1,27 @@
+/// Folders, links, locks and mapped files. Reading and writing a file is the same everywhere
+/// and stays with Blood's std. Where there are two of a kind, one is for those who have
+/// `std.os.Libc` and the other for those who have `std.sys.Fs`.
+namespace system
+
+/// A file made if it is not there, and locked until it is closed; `EAGAIN` if another has it.
+pub fn lock_file(path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } { std.os.lock_file(path)? }
+
+pub fn flock(fd: std.os.Fd, how: std.os.FlockMode) needs { std.os.Libc } fails { std.os.Errno } { std.os.flock(fd, how)? }
+
+pub fn lock(fd: std.os.Fd, how: std.os.FlockMode) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.lock(fd, how)? }
+
+pub fn list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.os.Libc } fails { std.os.Errno } { std.os.list_dir(path)? }
+
+/// Also those whose names are not UTF-8.
+pub fn list_dir_lossless(path: str) -> std.os.DirListing needs { std.os.Libc } fails { std.os.Errno } { std.os.list_dir_lossless(path)? }
+
+pub fn list(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.list(path)? }
+
+/// Makes `at` lead to `to`.
+pub fn symlink(to: str, at: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.symlink(to, at)? }
+
+pub fn mmap_ro_bytes(path: [u8]) -> std.ReadMap needs { std.os.Libc } fails { std.os.Errno } { std.os.mmap_ro_bytes(path)? }
+
+pub fn mmap_ro_fd(fd: std.os.BorrowedFd, bytes: u64) -> std.ReadMap needs { std.os.Libc } fails { std.os.Errno } { std.os.mmap_ro_fd(fd, bytes)? }
+
+pub fn mmap_ro_fd_at(fd: std.os.BorrowedFd, from: u64, bytes: u64) -> std.ReadMap needs { std.os.Libc } fails { std.os.Errno } { std.os.mmap_ro_fd_at(fd, from, bytes)? }

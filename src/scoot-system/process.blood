@@ -1,0 +1,16 @@
+/// What this program is, and what it was started with.
+namespace system
+
+/// What a program starts to start itself again.
+pub const SELF: str = "/proc/self/exe"
+
+/// The words after the program's name.
+pub fn args() -> Vec<str> needs { std.sys.Env } { std.os.args() }
+
+/// The same, as they came, also where they are not UTF-8.
+pub fn args_bytes() -> Vec<std.bytes.Bytes> needs { std.sys.Env } { std.os.args_bytes() }
+
+/// What this program would hand on, each `NAME=value`.
+pub fn environ_bytes() -> Vec<std.bytes.Bytes> needs { std.sys.Env } { std.os.environ_bytes() }
+
+pub fn current_euid() -> Option<u32> { std.os.current_euid() }

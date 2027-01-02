@@ -7,7 +7,7 @@ priv const PATIENCE: u64 = 5_000
 pub fn start() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel, secret.line.Pages, scootui.keyboard.Xkb } {
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, secret.line.Pages, scootui.keyboard.Xkb } {
-        if scootkit.reach.helped(std.os.args()) is .Some(code) { return code }
+        if scootkit.reach.helped(system.args()) is .Some(code) { return code }
         try {
             let asked = command(given()?)?
             // The cage's own process hands on what says that the screen is alive.
@@ -37,7 +37,7 @@ pub fn start() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys
 
 /// The command line. A word that is no UTF-8 is not shown either.
 priv fn given() -> Vec<str> needs { std.sys.Env } fails { Useless } {
-    [a.view_of().to_str() ?? fail Useless { why: "an argument is not valid UTF-8 (not shown)" } for a in std.os.args_bytes()]
+    [a.view_of().to_str() ?? fail Useless { why: "an argument is not valid UTF-8 (not shown)" } for a in system.args_bytes()]
 }
 
 priv fn tell(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootgreet: ${text}") }
@@ -51,7 +51,7 @@ priv fn log_in(asked: Asked) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys
     let s = try { find_session(id, data_dirs(std.os.env("XDG_DATA_DIRS") ?? ""))? } catch { Useless { why } => fail Useless { why: "session `${id}`: ${why}" } }
     let path = std.os.env("GREETD_SOCK") ?? ""
     if path == "" { fail Useless { why: "GREETD_SOCK is not set; run this as greetd's greeter (its default_session command)" } }
-    let greetd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { code } => fail Useless { why: "connecting to ${path}: ${worded(std.os.Errno { code })}" } }
+    let greetd = try { std.os.into_raw(system.unix_connect(path)?) } catch { std.os.Errno { code } => fail Useless { why: "connecting to ${path}: ${worded(std.os.Errno { code })}" } }
 
     let talk = Talk.new(asked.user.clone(), asked.most)
     talk.cmd = s.cmd
@@ -176,7 +176,7 @@ priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys } {
 /// Has greetd drop what a broken connection left; why it did not, or "". An error
 /// for an answer still means that there is nothing left.
 fn cancel_over(path: str) -> str needs { scootkit.sys.Sys, std.os.Libc } {
-    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { code } => return "greetd socket: ${worded(std.os.Errno { code })}" }
+    let fd = try { std.os.into_raw(system.unix_connect(path)?) } catch { std.os.Errno { code } => return "greetd socket: ${worded(std.os.Errno { code })}" }
     defer std.os.close_quiet(std.os.from_raw(fd))
     let out: Vec<u8> = []
     let _ = write(Talk.new("", 1), .Cancel, mut out)

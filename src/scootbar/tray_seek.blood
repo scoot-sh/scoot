@@ -24,7 +24,7 @@ pub struct Seek {
 
 /// Starts to look for `want` in the folder it names; `now` in milliseconds.
 pub fn Seek.start(num: u64, look: u64, want: scootbar.tray.Want, now: u64) -> Seek needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
-    let argv: Vec<str> = ["/proc/self/exe", SEEK, std.text.from_utf8_lossy(want.name), std.text.from_utf8_lossy(want.dir)]
+    let argv: Vec<str> = [system.SELF, SEEK, std.text.from_utf8_lossy(want.name), std.text.from_utf8_lossy(want.dir)]
     Seek { num, look, want: want.clone(), child: scootkit.proc.start(argv, [], true)?, until: now + PATIENCE }
 }
 

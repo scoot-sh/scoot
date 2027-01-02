@@ -1,0 +1,32 @@
+/// `system.unix_accept` is tried from here: its own package may make no C calls.
+namespace scootkit.sys
+
+test "whoever comes is let in, one by one, and the door stays open" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("door") { dir =>
+            let door = std.os.into_raw(system.unix_listen("${dir}/s", 4)?)
+            for word in ["one", "two"] {
+                let guest = std.os.into_raw(system.unix_connect("${dir}/s")?)
+                let here = system.unix_accept(door)?
+                assert std.os.Libc.write(guest, std.bytes.of_str(word))? == 3
+                let got = Vec.zeroed_u8(3)
+                assert std.os.Libc.read(here, mut got)? == 3 && std.text.from_utf8_lossy(got) == word
+                for fd in [guest, here] { std.os.close_quiet(std.os.from_raw(fd)) }
+            }
+            std.os.close_quiet(std.os.from_raw(door))
+        }?
+    }
+}
+
+test "nobody at the door is an error that says so, and closes nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("door") { dir =>
+            let door = std.os.into_raw(system.unix_listen("${dir}/s", 4)?)
+            std.os.fcntl_nonblocking(door, true)?
+            let code = try { system.unix_accept(door)? } catch { std.os.Errno { code } => -code }
+            assert code == -std.os.EAGAIN
+            let guest = std.os.into_raw(system.unix_connect("${dir}/s")?)
+            for fd in [system.unix_accept(door)?, guest, door] { std.os.close_quiet(std.os.from_raw(fd)) }
+        }?
+    }
+}

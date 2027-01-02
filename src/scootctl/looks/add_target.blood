@@ -54,7 +54,7 @@ pub fn read_pack(from: str, home: str, looks: Vec<scoot_look.Look>) -> Vec<Offer
     if is_there(std.path.join(from, "target.toml")) {
         out.push(read_offered(from, scoot_look.leaf_of(whole_path(from)?).to_owned(), home, looks, mut room)?)
     } else {
-        let all = try { std.sys.Fs.list(from)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${from}: ${kind.message()}") }
+        let all = try { system.list(from)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${from}: ${kind.message()}") }
         all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
         for e in all {
             let path = std.path.join(from, e.name)
@@ -94,7 +94,7 @@ priv fn read_offered(folder: str, name: str, home: str, looks: Vec<scoot_look.Lo
     spend(mut room, manifest.len(), name)?
     if def.template.contains("/") { fail no("target `${name}`: template `${def.template}` must be a plain file name in the target directory") }
     if is_folder(home) { check_place(def, home)? }
-    for e in try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") } {
+    for e in try { system.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") } {
         if e.name != "target.toml" && e.name != def.template { fail no("target `${name}`: unexpected file `${e.name}` (a target is target.toml plus its template)") }
     }
     let template = read_template(folder, def)?

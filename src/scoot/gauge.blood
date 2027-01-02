@@ -55,7 +55,7 @@ pub fn Gauge.look(mut g: Gauge, now: u64) needs { std.sys.Fs } {
     let from = std.perf.now_ns()
     // Since Linux 6.2 the folder's size is their number.
     let size = try { std.sys.Fs.stat("/proc/self/fd")?.len } catch { std.sys.IoError { .. } => 0 }
-    let used: Option<u64> = if size > 0 { .Some(size) } else { try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None } }
+    let used: Option<u64> = if size > 0 { .Some(size) } else { try { .Some(system.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None } }
     let took = std.perf.now_ns().saturating_sub(from)
     g.counted(used, now + took, took)
 }

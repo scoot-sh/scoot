@@ -153,7 +153,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     }
     let env = Words {}
     // Of two of a name most programs see the first.
-    if ties != .Alone { for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) && !without.any({ x => same_name(e, std.bytes.of_str("${x}=")) }) { env.add(e) } } }
+    if ties != .Alone { for e in system.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) && !without.any({ x => same_name(e, std.bytes.of_str("${x}=")) }) { env.add(e) } } }
     for e in extra { env.add(std.bytes.of_str(e)) }
     env.seal()
     let args = words(argv)

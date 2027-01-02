@@ -39,7 +39,7 @@ pub fn Found.fault(f: Found, what: scoot.renderer.Use) -> (scoot.renderer.Reason
     }
 }
 
-pub fn ask() -> Found needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { ask_of(["/proc/self/exe", WORD], LIMIT_MS) }
+pub fn ask() -> Found needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { ask_of([system.SELF, WORD], LIMIT_MS) }
 
 /// When it cannot be asked, that says nothing about them.
 fn ask_of(command: [str], limit_ms: i32) -> Found needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {

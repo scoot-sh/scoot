@@ -18,15 +18,21 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
                scootlock-check -> scootpam -> scoot-secret, scootkit      (sees the password, so: no fonts, no pictures)
     shared     scootui    -> scoot-svg, scoot-look, scoot-secret, scootkit    surfaces, keyboard, drawing with fonts
                scoot-secret -> scootkit                                   what stands beside a password
-               scootkit   -> scoot-common                                 Wayland's client side, the loop, processes, shapes
+               scootkit   -> scoot-common, scoot-system                   Wayland's client side, the loop, processes, shapes
                scoot-zone -> scootkit                                     the time zone, read by a process of its own
-               scoot-ipc, scoot-look, scoot-core, scoot-cursor -> scoot-common
-    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg
+               scoot-ipc, scoot-look -> scoot-common, scoot-system
+               scoot-core, scoot-cursor -> scoot-common
+    alone      scoot-common, scoot-system, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg
     tools      scoot-protocols (writes scoot/protocol from XML), scoot-prove (for tests)
 
 - **`scoot-common` is pure functions**, so whoever uses it grants no C calls. What two packages need goes there, or
   into `scootkit` if it touches the machine. Two copies have drifted apart before: the lock once printed a character
   that turns text around, which `scootkit` spelled out.
+- **What differs from one system to the next is asked of `scoot-system`**: sockets by name, locks, folder lists, links,
+  mapped files, the command line, and how a program starts itself again. Its functions have the names of Blood's std. To
+  bring a program to another system, change them there, and not in those who call; `scripts/check-repo-rules` refuses the
+  std's own elsewhere. What is the same everywhere (`open`, `read`, `poll`, `env`) stays with the std. C functions of our own
+  stand behind a service (`scootkit.sys.Sys`, `scoot.sys.Sys`, `dbus.sys.Sys`), for which a `main` can provide another.
 - **A package lists the C functions it declares itself**, and no others; those of what it is built on come with
   `allow_ffi: true`. One that declares none but hands out `Libc` says `ffi: Ffi {}`. `blood check` lets a missing
   name pass; a release build refuses it.

@@ -40,6 +40,10 @@
 - src/scoot-core stays platform-independent: no package but scoot-common, no
   C functions, and no std.os, std.ffi or std.sys outside its tests and
   replay.blood, the program that plays recorded events to it.
+- What differs from one system to the next goes through src/scoot-system: no
+  socket by name, lock, folder list, link, mapped file, command line or
+  /proc/self/exe is taken from Blood's std elsewhere in src/. Tests, their
+  pretend_*.blood, and the tools that run only while we build are exempt.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
@@ -180,6 +184,15 @@ CORE_PACKAGES_ALLOWED = frozenset(("scoot_common",))
 CORE_DEPS = re.compile(r"^\s*deps:\s*\[(.*?)\]", re.MULTILINE | re.DOTALL)
 DEP_NAME = re.compile(r'\bname:\s*"([^"]+)"')
 CORE_FORBIDDEN = re.compile(r"\bstd\.(?:os|ffi|sys)\b")
+
+# What src/scoot-system stands for, so that a port changes that package alone.
+SYSTEM = "src/scoot-system/"
+SYSTEM_EXEMPT = ("src/scoot-core/replay.blood", "src/scoot-prove/", "src/scoot-protocols/", SYSTEM)
+SYSTEM_ONLY = re.compile(
+    r"\bstd\.os\.(?:unix_\w+|lock_file|flock|list_dir\w*|args\w*|environ\w*|current_euid|mmap_\w+)\("
+    r"|\bstd\.sys\.Fs\.(?:list|lock|symlink)\w*\("
+    r'|"/proc/self/exe"'
+)
 
 # A job's line in ci.yml, two spaces deep.
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
@@ -622,6 +635,18 @@ def check_core_platform(root, paths):
                 )
 
 
+def check_system_calls(root, paths):
+    for path in paths:
+        if not path.startswith("src/") or not path.endswith(".blood") or path.startswith(SYSTEM_EXEMPT):
+            continue
+        if path.endswith("_tests.blood") or path.rsplit("/", 1)[-1].startswith("pretend_"):
+            continue
+        for n, line in enumerate((read_text(root, path) or "").splitlines(), 1):
+            found = SYSTEM_ONLY.search(line.split("//", 1)[0])
+            if found:
+                yield f"{path}:{n}: `{found[0].rstrip('(')}` is not the same on every system; take it from `system` ({SYSTEM})"
+
+
 def check_ci_conditions(root):
     text = read_text(root, ".github/workflows/ci.yml") or ""
     for job in workflow_jobs(text):
@@ -773,6 +798,7 @@ def problems(root):
     yield from check_retired_bake(root, paths)
     yield from check_bare_issue_keys(root, paths)
     yield from check_core_platform(root, paths)
+    yield from check_system_calls(root, paths)
     yield from check_ci_conditions(root)
     yield from check_linked_docs(root, paths)
     yield from check_cited_names(root, paths)

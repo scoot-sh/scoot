@@ -89,7 +89,7 @@ priv fn staged(stage: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoE
 /// Takes away what others left that were killed: the folders whose name begins so. One
 /// that still runs has its folder locked, and a process of the number that the name ends with.
 priv fn sweep_ended(home: str, begins: str) needs { std.sys.Fs, std.sys.Process } {
-    let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { .. } => return }
+    let all = try { system.list(home)? } catch { std.sys.IoError { .. } => return }
     for e in all {
         if !e.name.starts_with(begins) { continue }
         let parts = e.name.split("-")
@@ -105,7 +105,7 @@ priv fn sweep_ended(home: str, begins: str) needs { std.sys.Fs, std.sys.Process 
 /// Whether the lock is ours now; it ends with the process.
 priv fn locked(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
     try {
-        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+        system.lock(fd, .ExclusiveNonBlocking)?
         true
     } catch { std.sys.IoError { .. } => false }
 }

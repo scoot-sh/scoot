@@ -34,7 +34,7 @@ pub fn Client.connect(path: [u8], deadline: Option<u64>) -> Client needs { std.o
     // The room a socket's address has, but for the NUL at its end.
     if path.len() > std.os.UNIX_PATH_MAX { fail Lost { why: "path must be shorter than SUN_LEN" } }
     let name = try { std.text.from_utf8_slice(path)? } catch { std.Malformed { .. } => fail Lost { why: "the socket's path is not UTF-8" } }
-    let fd = try { std.os.unix_connect(name)? } catch { std.os.Errno { code } => fail Lost { why: os_error(code) } }
+    let fd = try { system.unix_connect(name)? } catch { std.os.Errno { code } => fail Lost { why: os_error(code) } }
     if !(std.os.target() is .Linux) { std.os.set_nonblocking(fd) ?? () }
     Client { fd, lines: common.lines.Lines.new(MAX_LINE), deadline }
 }

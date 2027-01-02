@@ -152,7 +152,7 @@ priv fn Keeper.next(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std
     try {
         file = std.os.into_raw(scootkit.sys.memfd(u.text.len())?)
         let _ = scootkit.sys.pwrite(file, u.text, 0)?
-        k.child = scootkit.proc.work(["/proc/self/exe", KEEP, u.file.clone()], file)?
+        k.child = scootkit.proc.work([system.SELF, KEEP, u.file.clone()], file)?
     } catch { std.os.Errno { code } => words.push("cannot save the wallpaper to ${u.file}: ${trouble(code)}") }
     if file >= 0 { std.os.close_quiet(std.os.from_raw(file)) }
 }

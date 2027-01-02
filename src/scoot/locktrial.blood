@@ -204,6 +204,6 @@ priv fn Server.judge(mut s: Server, move fit: Fit) needs { std.sys.Fs, std.sys.C
 
 priv fn Server.notify(mut s: Server, title: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if !s.notifies { return }
-    let failed = s.start(["/proc/self/exe", scoot.herald.WORD, title.clone(), text.clone()])
+    let failed = s.start([system.SELF, scoot.herald.WORD, title.clone(), text.clone()])
     if !failed.is_empty() { scoot.log.warn("${failed}") }
 }

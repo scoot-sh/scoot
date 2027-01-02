@@ -67,7 +67,7 @@ priv fn Reader.start(mut r: Reader) needs { std.sys.Env, std.os.Libc, scootkit.s
     let (theirs, ours) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
     defer std.os.close_quiet(std.os.from_raw(theirs))
     errdefer std.os.close_quiet(std.os.from_raw(ours))
-    r.child = scootkit.proc.serve(["/proc/self/exe", READER, "${scootkit.sys.Sys.getpid()}"], theirs)?
+    r.child = scootkit.proc.serve([system.SELF, READER, "${scootkit.sys.Sys.getpid()}"], theirs)?
     r.socket = ours
 }
 

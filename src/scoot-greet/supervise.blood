@@ -55,7 +55,7 @@ priv fn Watched.tell(w: Watched, text: str) needs { std.os.Libc, dbus.sys.Sys } 
 
 /// To the file that says why there were text logins.
 priv fn Watched.note(w: Watched, why: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let c = scootkit.proc.start(["/proc/self/exe", DIARY, w.log.clone(), "scootgreet session: ${why}"], [], false) catch { std.os.Errno { .. } => return }
+    let c = scootkit.proc.start([system.SELF, DIARY, w.log.clone(), "scootgreet session: ${why}"], [], false) catch { std.os.Errno { .. } => return }
     if c.ended >= 0 && wait(c.ended, SOON) { let _ = c.over(false) }
 }
 
@@ -97,7 +97,7 @@ fn startup_of(text: [u8]) -> std.Result<u64, str> {
 priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     defer dbus.sys.close(stream)
     let greeter = if w.greeter != "" { w.greeter.clone() } else {
-        std.sys.Fs.read_link("/proc/self/exe") catch { std.sys.IoError { .. } => return "the login screen did not start: this program's own file is not known" }
+        std.sys.Fs.read_link(system.SELF) catch { std.sys.IoError { .. } => return "the login screen did not start: this program's own file is not known" }
     }
     // Only for a clear reason: the exec that follows finds out for itself.
     for program in [w.cage.clone(), greeter.clone()] {
@@ -112,7 +112,7 @@ priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std
         std.os.fcntl_nonblocking(ours, true)?
         let extra: Vec<str> = ["${ALIVE}=${scootkit.proc.HELD}"]
         if stream >= 0 { extra.push("JOURNAL_STREAM=${stream_of(stream)}") }
-        scootkit.proc.host(["/proc/self/exe", HULL, "${scootkit.sys.Sys.getpid()}", w.cage.clone(), greeter.clone(), w.config.clone()], extra, ["JOURNAL_STREAM"], theirs, stream)?
+        scootkit.proc.host([system.SELF, HULL, "${scootkit.sys.Sys.getpid()}", w.cage.clone(), greeter.clone(), w.config.clone()], extra, ["JOURNAL_STREAM"], theirs, stream)?
     } catch {
         std.os.Errno { code } => {
             dbus.sys.close(std.bytes.load_u32_le(ends, 0).to_i32())

@@ -8,7 +8,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
     if std.os.target() is .Linux { provide { scootkit.sys.Sys } { scootkit.base.keep_own() } }
     let given: Vec<str> = []
-    for a in std.os.args_bytes() {
+    for a in system.args_bytes() {
         // Read wrongly, the name of a file would be that of another.
         given.push(std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => {
             std.sys.Stdio.eprintln("scoot: an argument is not UTF-8")
@@ -141,7 +141,7 @@ fn chosen(request: renderer.Request, source: str, reason: renderer.Reason, gpu: 
 fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.sys.Sys, sys.Sys, std.os.Libc, std.sys.Env } fails { server.Refused } {
     let name = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
     let path = if name.starts_with("/") { name.clone() } else { "${dir}/${name}" }
-    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
+    let fd = try { std.os.into_raw(system.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
     try {
         let n = nested.start(fd, o.width.to_i64(), o.height.to_i64())?
         n.meet(gpu)?
@@ -215,7 +215,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     s.nested = move host
     s.worn = worn
-    s.flusher = "/proc/self/exe"
+    s.flusher = system.SELF
     if o.xwayland { settings.switch_on(.Xwayland) }
     s.settle_state(own_state, dir, front.word)
     s.tty = move screen

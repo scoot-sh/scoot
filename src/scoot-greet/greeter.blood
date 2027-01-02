@@ -419,7 +419,7 @@ priv fn Greeter.sign(mut g: Greeter) needs { std.sys.Clock, std.os.Libc } {
 
 fn Greeter.connect(mut g: Greeter, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
     g.hang_up()
-    g.greetd = try { std.os.into_raw(std.os.unix_connect(g.path)?) } catch {
+    g.greetd = try { std.os.into_raw(system.unix_connect(g.path)?) } catch {
         std.os.Errno { code } => {
             warn("connecting to ${g.path}: ${worded(std.os.Errno { code })}")
             return g.flow.lost(now)

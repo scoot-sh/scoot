@@ -17,7 +17,7 @@ pub fn Lines.new() -> Lines { Lines {} }
 /// Connects to the socket at `path`; false if no one is there.
 pub fn Lines.dial(mut l: Lines, path: str) -> bool needs { std.os.Libc } {
     l.close()
-    l.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(path)?) } catch { std.os.Errno { .. } => -1 }
+    l.fd = try { std.os.into_raw(system.unix_connect_nonblocking(path)?) } catch { std.os.Errno { .. } => -1 }
     l.fd >= 0
 }
 
@@ -66,7 +66,7 @@ pub fn Lines.next(mut l: Lines) -> Option<[u8]> from { l } {
 
 test "lines come whole, however they were cut" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let (a, b) = std.os.unix_pair()?
+        let (a, b) = system.unix_pair()?
         defer std.os.close_quiet(move a)
         let l = Lines { fd: std.os.into_raw(move b) }
         std.os.fcntl_nonblocking(l.fd, true)?
@@ -90,7 +90,7 @@ test "lines come whole, however they were cut" {
 
 test "what the other side does not take yet waits, and who is gone is noticed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let (a, b) = std.os.unix_pair()?
+        let (a, b) = system.unix_pair()?
         let (theirs, l) = (std.os.into_raw(move a), Lines { fd: std.os.into_raw(move b) })
         std.os.fcntl_nonblocking(l.fd, true)?
         l.say("x")

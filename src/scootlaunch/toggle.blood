@@ -71,7 +71,7 @@ pub fn closed(mut door: scootkit.door.Door) -> bool needs { std.os.Libc, scootki
     }
     let fd = std.os.from_raw(raw)
     defer std.os.close_quiet(move fd)
-    let ours = try { let who = std.os.unix_peer(fd)?.uid(); std.os.current_euid() is .Some(me) && me == who } catch { std.os.Errno { .. } => false }
+    let ours = try { let who = system.unix_peer(fd)?.uid(); system.current_euid() is .Some(me) && me == who } catch { std.os.Errno { .. } => false }
     if !ours { return false }
     // It is said right after the call, or not at all.
     let ready = std.os.poll_batch(raw, 1)

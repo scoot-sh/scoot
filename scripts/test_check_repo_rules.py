@@ -713,7 +713,7 @@ class CorePlatformIndependence(Case):
         self.repo.write("src/scoot-core/replay_tests.blood", "let a = std.sys.Fs.read_text(p)?\n")
         self.repo.write("src/scoot-core/replay.blood", "let a = std.os.args()\n")
         self.repo.write("src/scoot-core/layout.blood", "// std.os would be I/O.\nlet a = std.num.max(1, 2)\n")
-        self.repo.write("src/scoot/main.blood", "let a = std.os.args()\n")
+        self.repo.write("src/scoot/main.blood", "let a = system.args()\n")
         self.assert_passes()
 
 
@@ -977,6 +977,23 @@ class CitedNamesExist(Case):
     def test_a_path_relative_to_the_citing_doc_passes(self):
         self.repo.write(".claude/skills/backlog/queries.md", "list_issues\n")
         self.repo.write(".claude/skills/backlog/SKILL.md", "See `./queries.md` and `../backlog/queries.md`.\n")
+        self.assert_passes()
+
+
+class SystemCalls(Case):
+    """What differs between systems is asked of src/scoot-system alone."""
+
+    def test_each_kind_elsewhere_fails(self):
+        for use in ("std.os.unix_connect(p)?", "std.os.lock_file(p)?", "std.os.list_dir(p)?", "std.os.args()", "std.sys.Fs.symlink(a, b)?", 'start(["/proc/self/exe"])'):
+            with self.subTest(use=use):
+                self.repo.write("src/scootbar/a.blood", f"/// A.\nfn a() {{\n    {use}\n}}\n")
+                self.assert_fails("src/scootbar/a.blood:3")
+
+    def test_the_same_in_that_package_a_test_or_a_comment_passes(self):
+        use = "std.os.unix_connect(p)?\n"
+        for path in ("src/scoot-system/sockets.blood", "src/scootbar/a_tests.blood", "src/scootbar/pretend_host.blood"):
+            self.repo.write(path, use)
+        self.repo.write("src/scootbar/a.blood", "// std.os.args() would not do.\nlet a = std.os.env(\"HOME\")\n")
         self.assert_passes()
 
 

@@ -23,7 +23,7 @@ pub fn new() -> Teller { Teller {} }
 
 pub struct Teller {
     /// Who looks. A test may have nobody here, and is then told at once.
-    pub asks: Vec<str> = ["/proc/self/exe", WORD]
+    pub asks: Vec<str> = [system.SELF, WORD]
     priv child: scootkit.proc.Child = scootkit.proc.Child {}
     priv said: Vec<u8> = []
     priv whole: bool = false

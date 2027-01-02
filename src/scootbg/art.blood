@@ -61,7 +61,7 @@ pub fn Art.start(made: u64, p: Picture, size: Size, other: str) -> Art needs { s
             url = from.url.clone()
             if from.sha is .Some(s) { sha = s.clone() }
         }
-        let argv: Vec<str> = ["/proc/self/exe", DRAW, p.path.clone(), p.style.mode.name(), p.style.fill.text(), p.style.filter.name(), if p.still { "still" } else { "moving" }, "${size.w}x${size.h}", other.clone(), url, sha]
+        let argv: Vec<str> = [system.SELF, DRAW, p.path.clone(), p.style.mode.name(), p.style.fill.text(), p.style.filter.name(), if p.still { "still" } else { "moving" }, "${size.w}x${size.h}", other.clone(), url, sha]
         a.child = scootkit.proc.work(argv, a.file)?
     } catch { std.os.Errno { code } => a.stage = .Failed { why: "cannot start drawing: ${trouble(code)}" } }
     a

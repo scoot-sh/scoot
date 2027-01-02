@@ -108,10 +108,10 @@ pub struct Daemon {
     /// Files that cannot keep it waiting are looked at in the turn. Tests want the others.
     pub near: bool = true
     /// Who looks whether the others are there, and how long that may take.
-    pub looker: Vec<str> = ["/proc/self/exe", LOOK]
+    pub looker: Vec<str> = [system.SELF, LOOK]
     pub look_ms: u64 = LOOK_MS
     /// Who says what is in a slideshow's folder.
-    pub lister: Vec<str> = ["/proc/self/exe", LIST]
+    pub lister: Vec<str> = [system.SELF, LIST]
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
