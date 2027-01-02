@@ -18,7 +18,7 @@ priv fn seen(folder: str) -> str needs { std.sys.Fs } {
     let folders: Vec<str> = [folder.clone()]
     while folders.len() > 0 {
         let at = folders.pop() ?? ""
-        let all = common.web.list(at) ?? []
+        let all = std.sys.Fs.list(at) ?? []
         all.sort_by({ a, b => std.text.cmp(a.name, b.name) })
         for e in all {
             let path = std.path.join(at, e.name)

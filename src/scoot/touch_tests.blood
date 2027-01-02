@@ -119,7 +119,7 @@ extern service Back {
     fn opens(fp: u64, path: u64, flags: i32, data: u64) -> i32
     @indirect
     fn closes(fp: u64, fd: i32, data: u64)
-    fn eventfd(from: u32, flags: i32) -> i32 = "scoot_eventfd"
+    fn eventfd(from: u32, flags: i32) -> i32 = "eventfd"
 }
 
 bundle Shelf = { std.Unsafe, Back }

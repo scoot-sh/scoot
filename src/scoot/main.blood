@@ -141,7 +141,7 @@ fn chosen(request: renderer.Request, source: str, reason: renderer.Reason, gpu: 
 fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.sys.Sys, sys.Sys, std.os.Libc, std.sys.Env } fails { server.Refused } {
     let name = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
     let path = if name.starts_with("/") { name.clone() } else { "${dir}/${name}" }
-    let fd = try { std.os.into_raw(scootkit.sys.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
+    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
     try {
         let n = nested.start(fd, o.width.to_i64(), o.height.to_i64())?
         n.meet(gpu)?

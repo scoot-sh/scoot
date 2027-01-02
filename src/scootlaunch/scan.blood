@@ -83,7 +83,7 @@ pub fn Finds.step(mut f: Finds) needs { std.os.Libc, std.sys.Fs } {
     let at = f.next
     f.next += 1
     if at > 0 && !f.far && f.mounts.may_hang(path) { return }
-    let inside = scootkit.sys.list_dir(path) catch { std.os.Errno { .. } => return }
+    let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
     for i in inside {
         // Whoever makes a cache says so (bford.info/cachedir), cargo for one.
         if i.name == "CACHEDIR.TAG" { return }

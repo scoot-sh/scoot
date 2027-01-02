@@ -1,26 +1,22 @@
 namespace scootlaunch
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc } {
-    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } { start_up() }
-}
-
-/// The program itself.
-pub fn start_up() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
     scootkit.base.keep_std()
     let words: Vec<str> = []
-    for a in scootkit.sys.args_bytes() {
+    for a in std.os.args_bytes() {
         let word = std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => { warn("an argument is not UTF-8"); return 2 } }
         words.push(word)
     }
-    if scootkit.reach.helped(words) is .Some(code) { return code }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(words) } is .Some(code) { return code }
     if words.len() == 2 && words[0] == scan.WORD {
         // It may be held up by a disk, and whoever reads what the panel says waits for the last who can.
         for fd in [1i32, 2] { std.os.close_quiet(std.os.from_raw(fd)) }
-        let _ = scootkit.sys.Sys.close_range(3, 0xffff_ffff, 0) ?? 0
+        let _ = provide { scootkit.sys.Sys } { scootkit.sys.Sys.close_range(3, 0xffff_ffff, 0) ?? 0 }
         scootkit.base.fill_std()
-        return scan.serve(words[1], 0)
+        return provide { scootkit.sys.Sys } { scan.serve(words[1], 0) }
     }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
@@ -37,6 +33,7 @@ pub fn start_up() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sy
                 _ => panel.open(a)
             }
         }
+    }
 }
 
 priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }

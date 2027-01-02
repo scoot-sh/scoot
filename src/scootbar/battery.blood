@@ -129,7 +129,7 @@ priv fn has(datagram: [u8], want: [u8]) -> bool {
 
 priv fn read_level(root: str, first: bool) -> Option<Level> needs { std.os.Libc } {
     let names: Vec<str> = []
-    let entries = scootkit.sys.list_dir(root) catch { std.os.Errno { .. } => return .None }
+    let entries = std.os.list_dir(root) catch { std.os.Errno { .. } => return .None }
     for e in entries { names.push(e.name.clone()) }
     names.sort()
     let sum: u32 = 0

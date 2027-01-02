@@ -18,28 +18,12 @@ pub fn map_picture(path: [u8]) -> std.ReadMap needs { std.os.Libc } fails { Undr
         std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } }
     }
     if type_of(st) != REGULAR { fail Undrawn { why: .NotAFile } }
-    if std.os.target() is .Wasm { return in_memory(path) catch { std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } } } }
     try { std.os.mmap_ro_bytes(path)? } catch {
         std.os.Errno { code } if code == 2 || code == 20 => fail Undrawn { why: .NotFound }
         // It may be a picture, but this program is held to less than the file.
         std.os.Errno { code } if code == 12 => fail Undrawn { why: .NoRoom { bytes: std.sys.stat_size(st).to_u64(), what: " to read it" } }
         std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } }
     }
-}
-
-/// Where Blood's std maps no files, as in a page.
-priv fn in_memory(path: [u8]) -> std.ReadMap needs { std.os.Libc } fails { std.os.Errno } {
-    let all = std.bytes.Bytes.new()
-    std.os.read_file(std.text.from_utf8_lossy(path), mut all)?
-    std.ReadMap.from_bytes(move all)
-}
-
-/// `bytes` of an open file from `at` on, mapped where that can be.
-pub fn map_open(file: std.os.BorrowedFd, at: u64, bytes: u64) -> std.ReadMap needs { std.os.Libc } fails { std.os.Errno } {
-    if !(std.os.target() is .Wasm) { return std.os.mmap_ro_fd_at(file, at, bytes)? }
-    let all = std.Vec.zeroed_u8(bytes)
-    let _ = std.os.Libc.pread(file.raw_fd(), mut all, at.to_i64())?
-    std.ReadMap.from_vec(all)
 }
 
 pub fn unmap(move m: std.ReadMap) { m.close() catch { _ => () } }

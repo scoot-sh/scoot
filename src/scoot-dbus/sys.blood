@@ -9,11 +9,11 @@ pub extern service Sys {
     /// Called with a length of 0, for the address it returns.
     fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
     fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
-    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "scoot_timerfd_create"
-    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "scoot_timerfd_settime"
-    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "scoot_inotify_init1"
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
+    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
     /// `path` ends in a NUL.
-    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "scoot_inotify_add_watch"
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
 }
 
 pub const IN: i16 = 1

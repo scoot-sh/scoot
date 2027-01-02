@@ -183,7 +183,7 @@ pub fn Minimap.close(mut m: Minimap) needs { std.os.Libc } {
 priv fn Minimap.connect(mut m: Minimap) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let ask = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n"
     m.why = ""
-    m.fd = try { std.os.into_raw(scootkit.sys.unix_connect_nonblocking(m.path)?) } catch { std.os.Errno { code } => { m.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
+    m.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(m.path)?) } catch { std.os.Errno { code } => { m.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
     if m.fd < 0 { return false }
     if (scootkit.sys.Sys.send(m.fd, ask, scootkit.sys.MSG_NOSIGNAL) ?? 0) == ask.len().to_i64() { return true }
     m.why = "it did not take the request"

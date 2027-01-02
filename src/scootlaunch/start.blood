@@ -192,7 +192,7 @@ priv struct Busy {}
 
 priv fn wait_for(path: str) -> std.os.Fd needs { std.sys.Clock, std.os.Libc } fails { Busy } {
     for _ in 0..HISTORY_MS / 5 {
-        let code: i32 = try { return scootkit.sys.lock_file(path)? } catch { std.os.Errno { code } => code }
+        let code: i32 = try { return std.os.lock_file(path)? } catch { std.os.Errno { code } => code }
         if code != std.os.EAGAIN { fail Busy {} }
         std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
     }

@@ -96,7 +96,7 @@ pub fn Agent.close(mut a: Agent) needs { std.os.Libc } {
 priv fn Agent.connect(mut a: Agent) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let ask = b"{\"type\":\"subscribe\",\"events\":[\"agent\"]}\n"
     a.why = ""
-    a.fd = try { std.os.into_raw(scootkit.sys.unix_connect_nonblocking(a.path)?) } catch { std.os.Errno { code } => { a.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
+    a.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(a.path)?) } catch { std.os.Errno { code } => { a.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
     if a.fd < 0 { return false }
     if (scootkit.sys.Sys.send(a.fd, ask, scootkit.sys.MSG_NOSIGNAL) ?? 0) == ask.len().to_i64() { return true }
     a.why = "it did not take the request"

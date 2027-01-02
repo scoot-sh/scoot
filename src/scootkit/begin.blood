@@ -48,7 +48,7 @@ priv const STEPS: u64 = 40
 priv const WORDS: u64 = HEAD + STEPS * 2
 
 /// The child's part. Returns only when it cannot become the program.
-@c_fn("scoot_begin_w", signal_safe: true)
+@c_fn("scoot_begin", signal_safe: true)
 pub fn begin(plan: u64) -> i32 needs { Begin } {
     let p: [u64; 88] = [0; 88]
     let _ = Begin.load(mut p, plan, std.ffi.CSize.from_u64(WORDS * 8))

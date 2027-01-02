@@ -2,5 +2,5 @@
 /// Nothing here is linked, so a machine without them runs everything else.
 Package {
     name: "scoot_gl"
-    ffi: Ffi { symbols: ["scoot_*", "dlopen", "dlsym", "memmove", "memcpy", "strnlen", "@indirect"] }
+    ffi: Ffi { symbols: ["dlopen", "dlsym", "memmove", "memcpy", "strnlen", "@indirect"] }
 }

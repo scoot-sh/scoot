@@ -19,7 +19,7 @@ pub fn dial() -> i32 needs { std.sys.Env, std.os.Libc } fails { Lost } {
         let .Some(runtime) = std.sys.Env.var("XDG_RUNTIME_DIR") else { fail Lost { why: "XDG_RUNTIME_DIR is not set" } }
         "${runtime}/${display}"
     }
-    try { std.os.into_raw(scootkit.sys.unix_connect(path)?) } catch {
+    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
         std.os.Errno { .. } => fail Lost { why: "no Wayland compositor at ${path}" }
     }
 }
@@ -260,7 +260,7 @@ test "a request is packed with its size, padded" {
 
 test "an event split across reads is taken whole" {
     provide { std.os.Libc, scootkit.sys.Sys } {
-        let (a, b) = scootkit.sys.unix_pair()?
+        let (a, b) = std.os.unix_pair()?
         defer std.os.close_quiet(move a)
         defer std.os.close_quiet(move b)
         let tx = Wire.new(a.borrow().raw_fd())

@@ -70,7 +70,7 @@ priv fn deliver(profile: str, s: Section, may_start: bool) needs { std.sys.Stdio
         }
         if !nobody(refused) { fail refuse("${at.socket}: ${trouble(refused)}") }
         if started { if child.over(false) is .Some(status) { if status != 0 { fail refuse("the daemon it started exited (${scootkit.proc.how(status)}) before answering; why is above") } } } else {
-            let free = try { std.os.into_raw(scootkit.sys.lock_file(lock)?) } catch {
+            let free = try { std.os.into_raw(std.os.lock_file(lock)?) } catch {
                 std.os.Errno { code } if code == std.os.EAGAIN => -1
                 std.os.Errno { code } => fail refuse("cannot lock ${lock}: ${trouble(code)}")
             }

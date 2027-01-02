@@ -11,7 +11,7 @@ pub struct Name {
 
 priv fn answers(path: str) -> bool needs { std.os.Libc } {
     try {
-        std.os.close_quiet(scootkit.sys.unix_connect_nonblocking(path)?)
+        std.os.close_quiet(std.os.unix_connect_nonblocking(path)?)
         true
     } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
 }
@@ -28,13 +28,13 @@ pub fn take(dir: str, host: str) -> Name needs { std.sys.Fs, std.os.Libc } fails
         if answers(path) { let_go(lock); continue }
         // Whoever left it there is gone.
         std.os.unlink_quiet(path)
-        let listener = scootkit.sys.unix_listen(path, 64) catch { std.os.Errno { code } => { let_go(lock); fail std.os.Errno { code } } }
+        let listener = std.os.unix_listen(path, 64) catch { std.os.Errno { code } => { let_go(lock); fail std.os.Errno { code } } }
         return Name { word, path, listener: std.os.into_raw(listener), lock }
     }
     fail scoot.server.Refused { why: "wayland-1 to wayland-32 are all taken" }
 }
 
-priv fn locked(path: str) -> Result<i32, i32> needs { std.os.Libc } { try { .Ok(std.os.into_raw(scootkit.sys.lock_file(path)?)) } catch { std.os.Errno { code } => .Err(code) } }
+priv fn locked(path: str) -> Result<i32, i32> needs { std.os.Libc } { try { .Ok(std.os.into_raw(std.os.lock_file(path)?)) } catch { std.os.Errno { code } => .Err(code) } }
 
 /// Holds the lock file at `path`, which `lock` opens and locks; -1 if somebody
 /// else does.

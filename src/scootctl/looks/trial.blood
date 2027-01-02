@@ -131,7 +131,7 @@ pub fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env } fails { scootc
 /// Removes what one that was killed left behind.
 priv fn sweep_scratch(root: str) needs { std.sys.Fs } {
     if !is_folder("/proc/self") { return }
-    let all = try { common.web.list(root)? } catch { std.sys.IoError { .. } => return }
+    let all = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => return }
     for e in all {
         if !(e.kind is .Dir) || !e.name.starts_with("scoot-look-") { continue }
         let .Some(dot) = scoot_look.find(e.name, ".") else { continue }

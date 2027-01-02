@@ -31,7 +31,7 @@ pub fn Bundle.of(root: str) -> Bundle needs { std.sys.Fs } fails { scootctl.Fail
 /// `part` is where in the look's folder this is: "", "apps/" or "fonts/".
 priv fn Bundle.take(mut b: Bundle, root: str, part: str) needs { std.sys.Fs } fails { scootctl.Failed } {
     let folder = if part == "" { root.clone() } else { "${root}/${part}" }
-    let all = try { common.web.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
     all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
     for e in all {
         let rel = "${part}${e.name}"

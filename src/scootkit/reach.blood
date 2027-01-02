@@ -78,8 +78,6 @@ pub fn Reach.answers(mut r: Reach, path: str) -> bool needs { std.sys.Clock, std
 
 /// The same for each of `paths`, in the same time.
 pub fn Reach.all(mut r: Reach, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    // What a page has for files is memory.
-    if std.os.target() is .Wasm { return paths.map({ _ => true }) }
     let out: Vec<bool> = []
     // Which of them are asked about, and the mount of each.
     let far: Vec<(u64, str)> = []
@@ -197,7 +195,7 @@ priv fn watch(args: [str], out: i32) -> u8 needs { std.sys.Clock, std.sys.Env, s
 /// Has the whole of a file, or the names in a folder, come from its disk.
 priv fn read_through(path: str) needs { std.os.Libc } {
     let kind = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind } catch { std.os.Errno { .. } => return }
-    if kind == .Dir { let _ = scootkit.sys.list_dir(path) ?? []; return }
+    if kind == .Dir { let _ = std.os.list_dir(path) ?? []; return }
     if kind != .File { return }
     let fd = try { std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => return }
     let part = std.Vec.zeroed_u8(65536)

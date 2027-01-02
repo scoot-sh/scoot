@@ -49,7 +49,7 @@ pub struct Bar {
     hidden: bool = false
     /// Whether it is to be hidden, by the last request.
     hide: bool = false
-    pub stop: bool = false
+    stop: bool = false
     /// What is still to be said of the user's file, once there is a bar to say it.
     owed: Option<scootbar.config.Wrong> = .None
     disks: scootkit.disks.Disks
@@ -59,8 +59,8 @@ pub struct Bar {
 
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
 
-/// A bar with all that it needs, and why it would be blank if it would.
-pub fn made(move options: Options) -> (Bar, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
+/// Runs until it is told to stop, or the compositor goes.
+pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
     let disks = scootkit.disks.Disks.lasting(FAR_MS)
     let (fresh, text, blind) = beginning(options, false, mut disks)?
@@ -75,12 +75,6 @@ pub fn made(move options: Options) -> (Bar, str) needs { std.sys.Clock, std.sys.
     let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server, owed: fresh.wrong, disks }
     b.open_modules()
     b.still.ask(std.sys.Clock.now())
-    (move b, blind)
-}
-
-/// Runs until it is told to stop, or the compositor goes.
-pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
-    let (b, blind) = made(move options)?
     let ended: Option<str> = try {
         if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
         b.turn()?
@@ -102,19 +96,11 @@ priv const ZONE_MS: u64 = 100
 
 /// The loop: asleep in `poll` but for the compositor, the modules and clients.
 priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
-    b.greet()
-    while !b.stop { b.once()? }
-}
-
-pub fn Bar.greet(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     b.link.greet()
     // Else the first picture has the time of UTC.
     b.modules.await_zone(ZONE_MS, b.config)
     b.modules.tick(b.config)
-}
-
-/// One turn of the loop, and the sleep in it.
-pub fn Bar.once(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    while !b.stop {
         b.spread()
         let boxes = b.painter.text.trouble()
         if boxes != "" { std.os.write_stderr(std.bytes.of_str("scootbar: ${boxes}\n")) }
@@ -137,6 +123,7 @@ pub fn Bar.once(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.
             b.measure_work()
         }
         b.server.reap()
+    }
 }
 
 /// Sleeps until somebody has something to say, and acts on all that there is.

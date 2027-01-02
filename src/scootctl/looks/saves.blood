@@ -3,8 +3,8 @@
 namespace looks
 
 pub extern service Notes {
-    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "scoot_inotify_init1"
-    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "scoot_inotify_add_watch"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
 }
 
 /// A file written to its end, one moved in, and the folder itself moved or gone.

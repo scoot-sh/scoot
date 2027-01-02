@@ -216,7 +216,7 @@ priv fn leaves(t: Sheet, a: Asked) -> Vec<File> needs { std.sys.Host } fails { S
 /// Every look of a folder of looks. One that cannot be read at all is left
 /// out; one that can and is wrong refuses the folder.
 priv fn catalog(folder: str, origin: Origin) -> Map<str, Source> needs { std.sys.Host } fails { Stop } {
-    let entries = try { common.web.list(folder)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "error: cannot list ${folder}: ${told(kind)}" } }
+    let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "error: cannot list ${folder}: ${told(kind)}" } }
     entries.sort_by({ x, y => std.text.cmp(x.name, y.name) })
     let out: Map<str, Source> = Map.new()
     for e in entries {

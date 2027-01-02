@@ -110,7 +110,7 @@ pub fn Volume.source_fd(v: Volume) -> i32 { if v.fd >= 0 { v.fd } else { v.notif
 pub fn Volume.events(v: Volume) -> i16 { if v.fd >= 0 && v.sent < v.talk.out.len() { 5 } else { 1 } }
 
 fn Volume.connect(mut v: Volume) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    let fd = std.os.into_raw(scootkit.sys.unix_connect_nonblocking(v.path) catch {
+    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch {
         std.os.Errno { code } => {
             v.pause_after(code)
             return false

@@ -260,7 +260,7 @@ fn too_large(room: str) -> bool needs { std.sys.Fs } {
     let (total, entries): (u64, u64) = (0, 0)
     while folders.len() > 0 {
         let folder = folders.pop() ?? ""
-        for e in common.web.list(folder) ?? [] {
+        for e in std.sys.Fs.list(folder) ?? [] {
             entries += 1
             let path = std.path.join(folder, e.name)
             if e.kind is .Dir { folders.push(path) } else { total += try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0 } }

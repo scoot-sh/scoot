@@ -130,7 +130,7 @@ pub fn shown_folders(state: Option<str>) -> Vec<str> needs { std.sys.Fs, std.sys
     let states: Vec<str> = []
     if state is .Some(s) { states.push(s.clone()) }
     if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(runtime) {
-        let all = try { common.web.list(runtime)? } catch { std.sys.IoError { .. } => [] }
+        let all = try { std.sys.Fs.list(runtime)? } catch { std.sys.IoError { .. } => [] }
         for e in all { if e.name.starts_with(scoot_look.PRIVATE) { states.push(std.path.join(runtime, e.name)) } }
     }
     let out: Vec<str> = []
@@ -149,7 +149,7 @@ priv fn is_render(name: str) -> bool {
 /// Removes all but the newest few that no one shows, and what a power cut left.
 pub fn prune(store: str, keep: Vec<str>, now: i64, mut notes: Vec<str>) needs { std.sys.Fs } {
     let old: Vec<(str, i64)> = []
-    let all = try { common.web.list(store)? } catch { std.sys.IoError { .. } => return }
+    let all = try { std.sys.Fs.list(store)? } catch { std.sys.IoError { .. } => return }
     for e in all {
         let path = std.path.join(store, e.name)
         if !is_own_folder(path) { continue }

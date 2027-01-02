@@ -223,7 +223,7 @@ priv fn entries_in(dir: str) -> Vec<Entry> needs { std.os.Libc, std.sys.Fs } {
 /// Whether it is of this kind and nobody else can write to it.
 priv fn is_ours(st: std.sys.CStat, kind: u32) -> bool {
     let mode = std.sys.stat_mode(st).to_u32()
-    mode & 0xf000 == kind && mode & 0x12 == 0 && scootkit.sys.euid() == .Some(std.sys.stat_uid(st))
+    mode & 0xf000 == kind && mode & 0x12 == 0 && std.os.current_euid() == .Some(std.sys.stat_uid(st))
 }
 
 /// Opens a file of ours, and says how large it is. No link is followed and

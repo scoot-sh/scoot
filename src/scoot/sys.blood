@@ -22,13 +22,13 @@ pub extern service Sys {
     fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [u8], @ptr mut size: [u8]) -> i32 fails { std.os.Errno } = "getsockopt"
     fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"
     fn sigprocmask(how: i32, @ptr mask: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigprocmask"
-    fn signalfd(fd: i32, @ptr mask: [u8], flags: i32) -> i32 fails { std.os.Errno } = "scoot_signalfd"
+    fn signalfd(fd: i32, @ptr mask: [u8], flags: i32) -> i32 fails { std.os.Errno } = "signalfd"
     fn poll(@ptr mut all: [u8], n: u64, ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
-    fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "scoot_eventfd"
-    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "scoot_epoll_create1"
-    fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "scoot_epoll_ctl"
-    fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "scoot_epoll_wait"
+    fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
+    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
+    fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
+    fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
     fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u8], size: u32) -> i32 fails { std.os.Errno } = "setsockopt"
     fn clone(work: u64, stack: u64, flags: i32, given: u64) -> i32 fails { std.os.Errno } = "clone"
 }
@@ -218,7 +218,7 @@ pub extern service Rescue {
 }
 
 /// Bounded: `size` is 64 KB or more.
-@c_fn("scoot_sigbus_w", signal_safe: true)
+@c_fn("scoot_sigbus", signal_safe: true)
 pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
     // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
     // our own mistake and would come back.
@@ -268,8 +268,7 @@ priv fn Map.made(fd: i32, size: u64, place: u64, writes: bool) -> Map needs { Sy
     let want = ARENA + place * PLACE
     // Shared, and only if nothing is there.
     let at = Sys.mmap(want, std.ffi.CSize.from_u64(size), if writes { 3 } else { 1 }, 0x100001, fd, 0).raw()
-    // In a page nobody chooses where it lies, and nobody cuts it short.
-    if at == want || std.os.target() is .Wasm && at != 0 && at != 0xffffffff { return Map { fd, size, writes, at } }
+    if at == want { return Map { fd, size, writes, at } }
     if at != 0xffffffffffffffff { let _ = Sys.munmap(at, std.ffi.CSize.from_u64(size)) }
     Map { fd }
 }

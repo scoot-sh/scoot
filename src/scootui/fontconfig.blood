@@ -97,7 +97,7 @@ fn Scan.file(mut s: Scan, path: str, depth: u64, mut reach: scootkit.reach.Reach
 priv fn Scan.include(mut s: Scan, path: str, depth: u64, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if depth > MAX_DEPTH || !reach.answers(path) { return }
     if kind(path) != .Some(.Dir) { return s.file(path, depth, mut reach) }
-    let inside = scootkit.sys.list_dir(path) catch { std.os.Errno { .. } => return }
+    let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
     inside.truncate(MAX_LISTED)
     let files: Vec<str> = []
     for e in inside { if e.name.ends_with(".conf") && std.text.is_ascii_digit(std.bytes.of_str(e.name)[0]) { files.push("${path}/${e.name}") } }

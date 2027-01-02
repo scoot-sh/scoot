@@ -209,7 +209,7 @@ pub fn every() -> Vec<str> needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env,
 }
 
 fn gather(folder: str, depth: u64, mut left: u64, mut out: Vec<str>) needs { std.os.Libc } {
-    let inside = scootkit.sys.list_dir(folder) catch { std.os.Errno { .. } => return }
+    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return }
     for e in inside {
         if left == 0 { return }
         left -= 1
@@ -270,7 +270,7 @@ priv struct Search {
 priv fn Search.done(s: Search) -> bool { s.found.regular != "" && (s.found.bold != "" || !s.bold) }
 
 priv fn Search.look(mut s: Search, folder: str, depth: u64) needs { std.os.Libc } {
-    let inside = scootkit.sys.list_dir(folder) catch { std.os.Errno { .. } => return }
+    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return }
     // Of several in one folder the first by name.
     let (regular, bold) = ("", "")
     let deeper: Vec<str> = []

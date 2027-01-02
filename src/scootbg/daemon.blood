@@ -182,12 +182,11 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     b.words = words
     b.folders.push(Folder.open(.Lock, "${base}.lockscreen", mut b.words))
     b.folders.push(Folder.open(.Frost, "${base}.backdrop", mut b.words))
-    // A page has no signals.
-    let signals: Option<std.sys.SignalWatcher> = try { .Some(std.sys.Signals.open(scootkit.ends.asked())?) } catch { _ => if std.os.target() is .Wasm { .None } else {
+    let signals = try { std.sys.Signals.open(scootkit.ends.asked())? } catch { _ => {
         b.server.release()
         fail refuse("cannot listen for signals")
     } }
-    let signal = if signals is .Some(all) && std.sys.Signals.poll_fd(all) is .Some(fd) { fd.raw_fd() } else { -1 }
+    let signal = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
     if start.section is .Some(section) {
         b.await_zone(section)
         b.start_with(kept, section)
@@ -216,7 +215,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     for f in mut b.folders { f.close() }
     b.part(ended)
     b.say()
-    if move signals is .Some(all) { all.close() catch { _ => () } }
+    signals.close() catch { _ => () }
     b.server.release()
     if ended is .Some(why) { fail refuse(why) }
 }
