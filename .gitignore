@@ -28,3 +28,6 @@ __pycache__/
 
 # Blood's store, which `blood check` makes beside the workspace.
 .blood/
+
+# What bloodtest knows of this checkout.
+/bloodtest.graph

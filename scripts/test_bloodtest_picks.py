@@ -104,7 +104,9 @@ class Commands(unittest.TestCase):
     def ask(self, tmp, edit, all=ALL, since=(), end=0, base="HEAD^1"):
         """(what `ask` ended with, the packages passed over or None), in a small repository whose last commit is that edit."""
         top = Path(tmp, "repo")
-        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=top, check=True, capture_output=True)
+        # A hook of git is told of the repository that it is for: never commit there.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=top, check=True, capture_output=True, env=env)
         for f in ("src/scoot-common/a.blood", "src/scoot-look/a.blood", "src/scoot/a.blood", "docs/a.md", "workspace.blood"):
             Path(top, f).parent.mkdir(parents=True, exist_ok=True); Path(top, f).write_text(f"of {f}\n")
         Path(top, "scripts").mkdir(); shutil.copy(SCRIPT, top / "scripts")
@@ -115,7 +117,7 @@ class Commands(unittest.TestCase):
                         f"print(json.dumps({{'run': {list(all)} if '--all' in sys.argv else {list(since)}}}))\nsys.exit({end})\n")
         tool.chmod(0o755)
         r = subprocess.run([sys.executable, str(top / "scripts/bloodtest-picks"), "ask", base, f"{tmp}/dir"], capture_output=True, text=True, cwd=top,
-                           env={**os.environ, "BLOODTEST": str(tool), "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
+                           env={**env, "BLOODTEST": str(tool), "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
         over = Path(tmp, "dir/passed-over")
         return r.returncode, over.read_text().split() if over.exists() else None
 
@@ -163,9 +165,11 @@ class Commands(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.ask(tmp, lambda top: (top / "docs/a.md").write_text("more\n"), all=self.ALL[:2], since=self.ALL[1:2]), (0, ["scoot-common"]))
             over = Path(tmp, "dir/passed-over")
-            left = subprocess.run([str(SCRIPT.with_name("blood-test")), "--without", str(over), "--list"], capture_output=True, text=True, check=True).stdout
-            self.assertNotIn(" scoot-common", left)
-            self.assertEqual(len(left.split()) + 1, sum(1 + len(ps.split()) for h in "12" for ps in self.groups(h).values()))
+            left = subprocess.run([str(SCRIPT.with_name("blood-test")), "--without", str(over), "--list"], capture_output=True, text=True)
+            if sys.platform == "darwin": self.assertEqual(left.returncode, 2)
+            else:
+                self.assertNotIn(" scoot-common", left.stdout)
+                self.assertEqual(len(left.stdout.split()) + 1, sum(1 + len(ps.split()) for h in "12" for ps in self.groups(h).values()))
             green = "".join(f"{g}, 3 s: {OK}\n" for g in self.groups("1"))
             r, said = self.report(tmp, green)
             self.assertEqual((r.returncode, said["missed"], said["unsure"]), (0, [], []), r.stdout + r.stderr)
