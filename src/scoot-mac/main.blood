@@ -43,7 +43,6 @@ pub fn main() -> u8 needs { std.sys.Host } {
         return 1
     }
     provide { Mac } { run(move wishes) }
-    0
 }
 
 priv fn wishes_of(args: Vec<str>) -> Wishes fails { scoot_tiler.Unknown } {
@@ -66,12 +65,13 @@ priv fn wishes_of(args: Vec<str>) -> Wishes fails { scoot_tiler.Unknown } {
     w
 }
 
-priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
+/// What the program ends with.
+priv fn run(move wishes: Wishes) -> u8 needs { std.sys.Host, Mac } {
     let none = Display { id: 0, x: 0, y: 0, w: 0, h: 0, ux: 0, uy: 0, uw: 0, uh: 0 }
     let nothing = Event { window: 0, number: 0, kind: 0, x: 0, y: 0, w: 0, h: 0, flag: 0 }
     if Mac.start() == 0 {
         std.sys.Stdio.eprintln("scoot-mac: there is one that runs already")
-        return
+        return 1
     }
     let d = Desk {
         tiler: scoot_tiler.Tiler.new(scoot_core.Config {}), wishes: move wishes, start: std.time.Timer.start(), displays: Vec.filled(16, none),
@@ -89,7 +89,7 @@ priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
         // Programs tell of themselves in a moment; one that never falls silent is not waited for.
         while now(d) < RESCUE_NS && Mac.next(mut d.event, 1000) != 0 { if !hear(mut d) { break } }
         leave(mut d)
-        return
+        return 0
     }
     if d.wishes.keys { keys() }
     loop {
@@ -107,6 +107,7 @@ priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
         draw(mut d)
     }
     leave(mut d)
+    0
 }
 
 priv fn allow(app: str) needs { std.sys.Host, Mac } {

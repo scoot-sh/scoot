@@ -206,6 +206,8 @@ pub fn Tiler.outline(t: Tiler) -> Option<scoot_core.Rect> {
 /// Every window back into full view, as when scoot ends: a parked one could not be found by its user.
 pub fn Tiler.farewell(mut t: Tiler, mut out: Vec<Order>) {
     out.clear()
+    for order in t.last { out.push(order) }
+    t.last.clear()
     for i in 0..t.held.len() {
         if back_in_view(mut t, i) is .Some(order) { out.push(order) }
     }

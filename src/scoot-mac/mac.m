@@ -180,15 +180,15 @@ static void look(SmacApp *app) {
     }
     CFTypeRef list = NULL;
     if (AXUIElementCopyAttributeValue(app.element, kAXWindowsAttribute, &list) != kAXErrorSuccess || !list) return;
+    CFTypeRef keyboard = NULL;
+    AXUIElementCopyAttributeValue(app.element, kAXFocusedWindowAttribute, &keyboard);
+    BOOL front = is_true(app.element, kAXFrontmostAttribute);
     for (SmacWindow *w in [app.windows copy]) {
         enum plain is = plainness(w.element);
         if (is == GONE) forget(app, w);
         else if (is == NOT_PLAIN) set_aside(w);
-        else if (is == PLAIN && w.aside && tell_frame(SMAC_OPENED, w, 0)) w.aside = NO;
+        else if (is == PLAIN && w.aside && tell_frame(SMAC_OPENED, w, front && keyboard && CFEqual(keyboard, w.element))) w.aside = NO;
     }
-    CFTypeRef keyboard = NULL;
-    AXUIElementCopyAttributeValue(app.element, kAXFocusedWindowAttribute, &keyboard);
-    BOOL front = is_true(app.element, kAXFrontmostAttribute);
     for (id each in (__bridge NSArray *)list) {
         AXUIElementRef element = (__bridge AXUIElementRef)each;
         AXUIElementSetMessagingTimeout(element, PATIENCE);
@@ -574,7 +574,7 @@ int32_t smac_bundle(uint64_t window, uint8_t *out, size_t room) {
 
 int32_t smac_start(void) {
     /* Two at once would fight over the windows. */
-    int only = open([NSTemporaryDirectory() stringByAppendingPathComponent:@"scoot-mac.lock"].fileSystemRepresentation, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    int only = open([NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"sh.scoot.mac.lock"].fileSystemRepresentation, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (only >= 0 && flock(only, LOCK_EX | LOCK_NB) != 0) return 0;
     news = [NSMutableArray new];
     apps = [NSMutableDictionary new];

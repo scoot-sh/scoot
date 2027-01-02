@@ -276,3 +276,30 @@ test "a hidden window that is set aside is put where it can be found" {
     assert f.x >= 0 && f.y >= 38 && f.right() <= 1728 && f.bottom() <= 1117
     assert m.tiler.world.windows().len() == 2
 }
+
+test "windows that are set aside as it ends are put where they can be found too" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.FocusWorkspace(.Down))
+    assert m.rest()
+    for n in 1..4 { m.tell(.SetAside(scoot_core.WindowId { n })) }
+    m.tiler.farewell(mut m.orders)
+    m.carry_out()
+    for p in m.panes { assert p.frame.x >= 0 && p.frame.right() <= 1728 && p.frame.bottom() <= 1117 }
+}
+
+test "a window that closes late does not take the user back from where they went" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.MoveWindowToWorkspace(.Down))
+    let _ = m.tiler.act(.FocusWorkspace(.Up))
+    assert m.rest()
+    m.click(1)
+    assert m.rest()
+    let _ = m.tiler.act(.FocusWorkspace(.Down))
+    m.tiler.orders(m.now, mut m.orders)
+    m.carry_out()
+    m.close(2)
+    assert m.rest()
+    assert m.keyboard == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 3 })
+}

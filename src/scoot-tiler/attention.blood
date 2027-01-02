@@ -82,6 +82,8 @@ priv fn due(mut a: Attention, wanted: Option<scoot_core.WindowId>, now: u64) -> 
     if a.away || wanted == a.held { return .None }
     a.held = wanted
     a.stray = .None
+    // From here on the user is where they asked to be, whatever closes.
+    a.lost = .None
     let .Some(id) = wanted else {
         a.waiting = .None
         return .Some(.FocusNone)

@@ -154,6 +154,8 @@ def main():
         time.sleep(2)
         ms, seen = settle(hands, scoot)
         say(ms is not None and len(seen.panes) == 4, "and is once it is back")
+        focused = [w[:4] for w in scoot.windows() if w[4]]
+        say(len(focused) == 1 and all(abs(a - b) <= 2 for a, b in zip(focused[0], seen.panes[seen.order[0]])), f"with the keyboard where it is: {seen.order[0]}")
 
         def used():
             took, kib = subprocess.run(["ps", "-o", "time=,rss=", "-p", str(scoot.p.pid)], capture_output=True, text=True, check=True).stdout.split()
