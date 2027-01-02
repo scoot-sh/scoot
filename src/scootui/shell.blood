@@ -154,6 +154,9 @@ priv struct Globals {
     seat_global: u32 = 0
     activation: u32 = 0
     windows: u32 = 0
+    /// Its number, and the version offered, for an app that asks later.
+    windows_global: u32 = 0
+    windows_offered: u32 = 0
     idler: u32 = 0
 }
 
@@ -376,7 +379,11 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
             sh.have.power_manager = bind(mut sh, e, .Quiet, 1)
             for i in 0..sh.outputs.len() { watch_power(mut sh, i) }
         }
-        "zwlr_foreign_toplevel_manager_v1\0" => if sh.wants.windows && have.windows == 0 { sh.have.windows = bind(mut sh, e, .Windows, 3) }
+        "zwlr_foreign_toplevel_manager_v1\0" => if have.windows_global == 0 {
+            sh.have.windows_global = sh.wire.word(e, 0)
+            sh.have.windows_offered = offered
+            if sh.wants.windows { let _ = sh.follow_windows() }
+        }
         "ext_foreign_toplevel_image_capture_source_manager_v1\0" => if sh.wants.portraits && sh.gallery.sources == 0 { sh.gallery.sources = bind(mut sh, e, .Quiet, 1) }
         "ext_image_copy_capture_manager_v1\0" => if sh.wants.portraits && sh.gallery.camera == 0 { sh.gallery.camera = bind(mut sh, e, .Quiet, 1) }
         "ext_foreign_toplevel_list_v1\0" => if sh.wants.portraits && sh.gallery.global == 0 { sh.gallery.global = sh.wire.word(e, 0) }
@@ -423,6 +430,7 @@ priv fn global_gone(mut sh: Shell, name: u32) needs { scootkit.sys.Sys, scootui.
     end_object(mut sh, power, 1)
     if version >= 3 { end_object(mut sh, id, 0) } else { sh.objects[id.to_u64()] = .Dead }
     let _ = sh.outputs.try_remove(i)
+    for w in mut sh.windows { w.swap(id, 0) }
     sh.news.push(.OutputGone(id))
 }
 

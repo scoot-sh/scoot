@@ -62,6 +62,8 @@ pub struct Config {
     pub deck: bool = false
     pub border: u64 = 1
     pub radius: Option<u64> = .None
+    /// Cards that are not critical wait until no fullscreen window is in front.
+    pub holds: bool = false
     /// Cards wait when the user has been away this many seconds.
     pub idle: u64 = 60
     pub icon_unread: str = ""
@@ -157,6 +159,7 @@ priv fn Config.set(mut c: Config, key: str, v: toml.Value) fails { Refused } {
     else if key == "border_px" { c.border = whole(key, v)?.to_u64() }
     else if key == "radius" { c.radius = .Some(whole(key, v)?.to_u64()) }
     else if key == "pause_when_idle_secs" { c.idle = whole(key, v)?.to_u64() }
+    else if key == "hold_while_fullscreen" { c.holds = flag(key, v)? }
     else if key == "bar_icon_unread" { c.icon_unread = text(key, v)? }
     else if key == "bar_icon_dnd" { c.icon_dnd = text(key, v)? }
     else if key == "look" { c.look = flag(key, v)? }

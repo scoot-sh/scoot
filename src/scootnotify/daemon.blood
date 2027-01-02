@@ -260,6 +260,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
     h.screen[0].hear(ns, mut wishes)?
     for w in wishes { h.grant(w, t) }
     if wishes.len() > 0 { h.s.tick(mut h.link.conn, t) }
+    if h.s.desk.cover(h.screen[0].covered()) { h.s.moved = true }
     let taken: Vec<u32> = []
     h.screen[0].presented(mut taken)
     for id in taken { h.s.desk.presented(id, t) }
@@ -393,10 +394,10 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Clock, std.sys.Fs, std.sy
 }
 
 /// Does what a click asked for.
-priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
+fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     match w {
         .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
-        .ClearAll => h.s.desk.dismiss_all()
+        .ClearAll => h.s.desk.dismiss_up()
         .Click => {}
         .Past(p) => h.serve_plea(p, t)
         .Act { id, key, token } => {
