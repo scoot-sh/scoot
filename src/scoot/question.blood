@@ -178,13 +178,14 @@ fn Server.ask_to_quit(mut s: Server) needs { std.sys.Clock, std.os.Libc, scootki
 
 /// A key while the question is there; true when it was for that. Enter alone says yes. The
 /// keys that asked ask no louder, and any other says no: who goes on typing had not meant
-/// to ask. One that is bound does its own thing as well. What a hand asked only a hand
-/// answers: an agent that types a line into some window had no say in it.
+/// to ask. One that is bound does its own thing as well. What a person asked no agent
+/// answers that types a line into some window. A virtual keyboard that may run bindings
+/// is a person's, who may come back with another one.
 fn Server.answered(mut s: Server, by: scoot.grip.Source, symbol: u32, mods: u32) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     // A password may come next, before the turn is over.
     s.mind_question()
     if !s.world.asks_quit { return false }
-    if by != .Hand && by != s.asker { return false }
+    if by is .Socket && !s.agent_asked { return false }
     let press = scoot.switcher.press(symbol, false)
     if press is .Modifier { return false }
     let bound = s.binds.find(mods, .Key { symbol })

@@ -114,14 +114,14 @@ press is .Commit {
 >>>>
 
 <<<< scoot/question.blood  # an agent's typing answers what the user's keys asked
-    if by != .Hand && by != s.asker { return false }
+    if by is .Socket && !s.agent_asked { return false }
 ====
 >>>>
 
 <<<< scoot/question.blood  # an agent cannot answer what it asked itself
-    if by != .Hand && by != s.asker { return false }
+    if by is .Socket && !s.agent_asked { return false }
 ====
-    if by != .Hand { return false }
+    if by is .Socket { return false }
 >>>>
 
 <<<< scoot/input.blood  # a pen presses what is under the question
@@ -131,7 +131,19 @@ if clicks && s.world.asks_quit { s.world.ask_to_quit(false) } else {
 >>>>
 
 <<<< scoot/hands.blood  # what is under the question scrolls
-{ wheel.turns[i] = scoot.wheel.Turn { stop: wheel.turns[i].stop } }
+        let bound = asked || bind is .Some(_)
 ====
-{ }
+        let bound = bind is .Some(_)
+>>>>
+
+<<<< scoot/hands.blood  # a scroll that began before the question goes on under it
+} else if asked { left.turns[1 - axis] = scoot.wheel.Turn { stop: t.stop } }
+====
+}
+>>>>
+
+<<<< scoot/question.blood  # a remote person's new keyboard cannot answer
+    if by is .Socket && !s.agent_asked { return false }
+====
+    if by != .Hand && !s.agent_asked { return false }
 >>>>

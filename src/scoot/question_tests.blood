@@ -292,3 +292,40 @@ test "what a hand asked an agent does not answer" {
         r.close()
     } }
 }
+
+test "a person from afar answers with another keyboard than asked" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.remote.binds = true
+        for key in [scoot.keys.SUPER, SHIFT, E] { let _ = r.house.server.strike(.Device(1), key, key) }
+        r.house.server.unhand(.Device(1))
+        assert r.house.server.world.asks_quit
+        let _ = r.heard()
+        assert r.house.server.strike(.Device(2), RETURN, RETURN)
+        assert r.house.server.quit && r.heard() == 0
+        r.close()
+    } }
+}
+
+test "fingers that scroll when the question comes are still lifted, and those that come later never heard of" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        let moved = scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER), turns: [scoot.wheel.Turn { by: .Some(2560) }, scoot.wheel.Turn {}] }
+        let over = scoot.wheel.Wheel { source: moved.source, turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] }
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.asks()
+        // Told of the movement before it, and of the end.
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.house.server.feel(.Wheel { wheel: over })
+        assert r.counts(13, [4, 7]) == [1, 1]
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.tap(ESCAPE)
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.house.server.feel(.Wheel { wheel: over })
+        assert r.counts(13, [4, 7]) == [0, 0]
+        r.house.server.feel(.Wheel { wheel: moved })
+        assert r.counts(13, [4, 7]) == [1, 0]
+        r.close()
+    } }
+}
