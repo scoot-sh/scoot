@@ -120,6 +120,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
             past = scootlaunch.start.past(places.state)
             nothing = "No executables"
         }
+        .Some(.Emoji) => { hint = "Type to find an emoji" }
         _ => {
             let ix = scootlaunch.files.index(places)
             for n in ix.notes { scootlaunch.start.warn(n) }
@@ -156,8 +157,10 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()), session: move session }
     if kind is .None {
         app.panel.ui.answers()
+        app.panel.ui.takes_emoji(move past, now, false)
         if app.disks.path_of(scootlaunch.start.OPENER) is .Some(_) { app.search = scootlaunch.scan.below(app.home()) }
     }
+    if kind is .Some(.Emoji) { app.panel.ui.takes_emoji(scootlaunch.start.past(places.state), now, true) }
     app.offer()
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
@@ -378,6 +381,12 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
             if scootlaunch.session.number(a.panel.ui.entries[e].id) is .Some(r) { a.press(e, r, mut turn); return }
             a.disarm(mut turn)
             if a.panel.ui.is_answer(e) { a.hold(a.panel.ui.entries[e].name.clone(), mut turn); return }
+            let emoji = scootlaunch.emoji.of(a.panel.ui.entries[e].id)
+            if emoji != "" {
+                a.hold(emoji, mut turn)
+                if a.end != .Not { let _ = scootlaunch.start.remember(a.state, a.panel.ui.entries[e].id, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000) }
+                return
+            }
             if (a.kind is .Some(.Windows) || a.panel.ui.entries[e].typed) && a.panel.ui.entries[e].id.starts_with("win:") {
                 a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id))
                 return
@@ -408,7 +417,7 @@ priv fn App.seek(mut a: App) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys 
     if !a.search.works() || a.sought.view_of().eq(a.panel.ui.line.view()) { return }
     a.sought.clear()
     a.sought.push_bytes(a.panel.ui.line.view())
-    if a.sought.len() == 0 { return }
+    if a.sought.len() == 0 || a.panel.ui.seeks_emoji() { return }
     a.search.begin()
     a.panel.ui.takes_files()
     a.search.ask(a.sought.view_range(0, if a.sought.len() < scootlaunch.scan.SHORTEST { 0 } else { a.sought.len() }))

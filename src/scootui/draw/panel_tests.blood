@@ -56,3 +56,19 @@ test "a letter of several characters is marked as one" {
         }?
     }
 }
+
+/// `letter` as a sign of 20 pixels.
+priv fn signed(mut t: scootui.draw.text.Text, letter: str) -> Vec<u8> needs { std.os.Libc } {
+    let on = scootui.draw.layer.blank(40, 30)
+    sign(mut on, mut t, scootui.draw.geom.Rect { x: 10, y: 5, w: 20, h: 20 }, std.bytes.of_str(letter), c(250, 250, 250), 400)
+    on.pixels
+}
+
+test "a sign that is wider than its place is drawn smaller, not cut" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+        let (two, other) = (signed(mut t, "WW"), signed(mut t, "WM"))
+        assert two != other && two != signed(mut t, "W")
+        for y in 0..30u64 { for x in 0..40u64 { if x < 10 || x >= 30 { assert two[(y * 40 + x) * 4 + 3] == 0 } } }
+    }
+}

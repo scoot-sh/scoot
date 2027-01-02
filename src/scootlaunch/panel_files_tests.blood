@@ -2,7 +2,7 @@
 namespace scootlaunch.panel
 
 /// What was asked last, as `number text`; "" when nothing was.
-priv fn asked(socket: i32) -> str needs { std.os.Libc } {
+fn asked(socket: i32) -> str needs { std.os.Libc } {
     let m = Vec.zeroed_u8(2048)
     let last = ""
     loop {
@@ -12,7 +12,7 @@ priv fn asked(socket: i32) -> str needs { std.os.Libc } {
     }
 }
 
-priv fn say(socket: i32, number: u32, paths: [str]) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+fn say(socket: i32, number: u32, paths: [str]) needs { scootkit.sys.Sys } fails { std.os.Errno } {
     let m: Vec<u8> = []
     m.push_u32_le(number)
     for p in paths { m.push_str("f${p}\0") }

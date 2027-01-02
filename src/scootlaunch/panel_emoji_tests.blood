@@ -1,0 +1,42 @@
+/// The emoji in the panel, from the colon to the clipboard.
+namespace scootlaunch.panel
+
+test "a colon finds emoji and no files, and Return copies one and remembers it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("emoji") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                // What holds the clipboard is a program of our own here.
+                std.sys.Fs.write("${dir}/holds", b"#!/bin/sh\necho \"$@\" > \"$0.did\"\necho copied\n")?
+                let _ = scootkit.sys.Sys.chmod(std.bytes.of_str("${dir}/holds\0"), 0o755)?
+                let ends = scootkit.sys.pair()?
+                let (ours, theirs) = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "", rows: 5, count: 3 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.app.search = scootlaunch.scan.over(dir, ours)
+                r.app.state = "${dir}/state"
+                r.app.panel.ui.takes_emoji(scootlaunch.start.past(r.app.state), 0, false)
+                r.write("ta")
+                assert r.rest()? && asked(theirs) == "2 ta"
+                let _ = r.app.panel.ui.key('u', true, b"")
+                r.write(":tada")
+                assert r.rest()? && asked(theirs) == "" && r.listed() == "Party popper;" && r.compare()? == ""
+                // An answer that comes late is for a text that is no more.
+                say(theirs, 2, ["${dir}/tada"])?
+                assert r.rest()? && r.listed() == "Party popper;"
+                r.write("zz")
+                assert r.rest()? && r.listed() == "" && r.compare()? == ""
+                for _ in 0..2 { r.app.act(r.app.panel.ui.key(scootkit.keysyms.BACKSPACE, false, b""), mut r.sh, r.id, mut r.turn) }
+                // It cannot be copied: it is not remembered.
+                r.app.copier = "${dir}/none"
+                r.enter()
+                assert r.app.end == .Not && r.app.panel.error.starts_with("cannot copy: ") && !std.os.exists("${dir}/state/scootlaunch/history")?
+                r.app.copier = "${dir}/holds"
+                r.enter()
+                assert r.app.end == .Gone(0)
+                assert std.sys.Fs.read("${dir}/holds.did")? == std.bytes.of_str("--copy \u{1f389}\n")
+                assert scootlaunch.start.past(r.app.state).weight("emoji:\u{1f389}", 0) > 0
+                std.os.close_quiet(std.os.from_raw(theirs))
+                r.close()
+            }
+        }?
+    }
+}

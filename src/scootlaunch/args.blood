@@ -5,7 +5,7 @@ namespace scootlaunch.args
 @derive(Copy, Eq)
 pub enum Flag {
     // One of these at most; none is the panel.
-    List, Query, RunId, Check, Dmenu, Run, Windows, Switcher, Looks, LooksMsg, Copy
+    List, Query, RunId, Check, Dmenu, Run, Windows, Switcher, Looks, LooksMsg, Copy, Emoji
     Action, All, Json, Lenient, Font, Config
     Prompt, PromptOnly, Password, NoRunIfEmpty, OnlyMatch, Index, Placeholder
     Layer, Background, Text, Border, Selection, SelectionText, Match, PromptColor
@@ -28,7 +28,7 @@ priv enum Takes {
 
 priv struct Known { name: str, flag: Flag, takes: Takes }
 
-priv const KNOWN: [Known; 35] = [
+priv const KNOWN: [Known; 36] = [
     Known { name: "--list", flag: .List, takes: .Nothing }, Known { name: "--query", flag: .Query, takes: .Next }
     Known { name: "--all", flag: .All, takes: .Nothing }, Known { name: "--lenient", flag: .Lenient, takes: .Nothing }
     Known { name: "--json", flag: .Json, takes: .Nothing }, Known { name: "--check", flag: .Check, takes: .Nothing }
@@ -45,11 +45,11 @@ priv const KNOWN: [Known; 35] = [
     Known { name: "--text-color", flag: .Text, takes: .Solid }, Known { name: "--border-color", flag: .Border, takes: .Solid }
     Known { name: "--selection-color", flag: .Selection, takes: .Solid }, Known { name: "--selection-text-color", flag: .SelectionText, takes: .Solid }
     Known { name: "--match-color", flag: .Match, takes: .Solid }, Known { name: "--prompt-color", flag: .PromptColor, takes: .Solid }
-    Known { name: "--copy", flag: .Copy, takes: .Words }
+    Known { name: "--copy", flag: .Copy, takes: .Words }, Known { name: "--emoji", flag: .Emoji, takes: .Nothing }
     Known { name: "--help", flag: .Help, takes: .Words }, Known { name: "--version", flag: .Version, takes: .Words }
 ]
 
-priv const COMMANDS: [Flag; 11] = [.List, .Query, .RunId, .Check, .Dmenu, .Run, .Windows, .Switcher, .Looks, .LooksMsg, .Copy]
+priv const COMMANDS: [Flag; 12] = [.List, .Query, .RunId, .Check, .Dmenu, .Run, .Windows, .Switcher, .Looks, .LooksMsg, .Copy, .Emoji]
 
 /// What was asked for.
 pub enum Ask { Help, Version, Do(Args) }
@@ -121,7 +121,7 @@ priv fn hex(text: str) -> bool {
 priv fn Args.fit(a: Args) fails { Wrong } {
     let commands: u64 = 0
     for c in COMMANDS { if a.has(c) { commands += 1 } }
-    let both = "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows, --switcher, --looks, --looks-msg or --copy, or --prompt with --prompt-only"
+    let both = "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows, --emoji, --switcher, --looks, --looks-msg or --copy, or --prompt with --prompt-only"
     if commands > 1 { fail usage(both) }
     let c = a.command()
     if a.has(.Action) && c != .Some(.RunId) { fail lone("--action") }

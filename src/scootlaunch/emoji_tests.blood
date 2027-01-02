@@ -1,0 +1,86 @@
+namespace scootlaunch.emoji
+
+priv fn finder(only: bool) -> scootlaunch.ui.Ui {
+    let all: Vec<scootlaunch.entry.Entry> = [scootlaunch.entry.Entry { id: "heart.desktop", name: "Heart rate" }]
+    let u = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 8, .Entries, secret.line.Line.plain(scootlaunch.ui.MAX_TYPED))
+    u.takes_emoji(scootlaunch.history.History.new(), 0, only)
+    u
+}
+
+/// The first `n` emoji that `text` finds.
+priv fn found(mut u: scootlaunch.ui.Ui, text: str, n: u64) -> str {
+    let _ = u.key('u', true, b"")
+    for c in std.bytes.of_str(text) { let _ = u.key(c.to_u32(), false, [c]) }
+    let out = ""
+    for i in 0..std.num.min(n, u.list.count) { out.push(of(u.entries[u.at(i).0].id)) }
+    out
+}
+
+test "the one that is meant comes first, and a tone only when it is asked for" {
+    let cases: [(str, str, u64); 16] = [
+        ("fire", "\u{1f525}", 1), ("fire ", "\u{1f525}", 1), ("TADA", "\u{1f389}", 1), ("red heart", "\u{2764}\u{fe0f}", 1), ("heart  red", "\u{2764}\u{fe0f}", 1), ("x", "\u{2716}\u{fe0f}\u{274c}", 2), ("flag us", "\u{1f1fa}\u{1f1f8}", 1),
+        ("detective", "\u{1f575}\u{fe0f}", 1),
+        ("waving", "\u{1f44b}\u{1f3f4}\u{1f3f3}\u{fe0f}\u{1f44b}\u{1f3fb}\u{1f44b}\u{1f3fc}\u{1f44b}\u{1f3fd}\u{1f44b}\u{1f3fe}\u{1f44b}\u{1f3ff}", 9),
+        ("waving dark", "\u{1f44b}\u{1f3ff}\u{1f44b}\u{1f3fe}", 9), ("waving medium-dark", "\u{1f44b}\u{1f3fe}", 9),
+        // The tone is where the picture's sign was, before what follows.
+        ("detective light woman", "\u{1f575}\u{1f3fb}\u{200d}\u{2640}\u{fe0f}", 1),
+        ("", "\u{1f600}\u{1f603}", 2), ("  ", "\u{1f600}\u{1f603}", 2), ("qqq", "", 9), ("fire qqq", "", 9),
+    ]
+    for only in [true, false] {
+        let u = finder(only)
+        for (text, want, n) in cases { assert "${text}: ${found(mut u, if only { text } else { ":${text}" }, n)}" == "${text}: ${want}" }
+    }
+}
+
+test "without a colon no emoji is found, and with one nothing else" {
+    let u = finder(false)
+    let names: [(str, u64); 6] = [("heart", 1), (":heart rate", 0), ("heart", 1), ("waving", 0), (" :heart", 0), ("", 1)]
+    for (text, count) in names {
+        let none = found(mut u, text, 0)
+        assert "${text}${none} ${u.list.count}" == "${text} ${count}"
+    }
+    assert found(mut u, ":  ", 1) != "" && u.list.count == 1914
+    assert found(mut u, ":heart", 1) != ""
+    for i in 0..u.list.count { assert u.at(i).0 > 0 }
+    // Words that find an emoji are no command.
+    assert u.key(scootkit.keysyms.RETURN, true, b"\r") == .Nothing && u.key(scootkit.keysyms.RETURN, false, b"\r") == .Take
+}
+
+test "those chosen before come first, with their tone too" {
+    let past = scootlaunch.history.History.new()
+    for _ in 0..3 { assert past.started("${MARK}\u{1f44b}\u{1f3fe}", 10) }
+    assert past.started("${MARK}\u{1f680}", 10) && past.started("heart.desktop", 10)
+    let all: Vec<scootlaunch.entry.Entry> = []
+    let u = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 8, .Entries, secret.line.Line.plain(scootlaunch.ui.MAX_TYPED))
+    u.takes_emoji(move past, 20, true)
+    assert found(mut u, "", 3) == "\u{1f44b}\u{1f3fe}\u{1f680}\u{1f600}"
+    assert found(mut u, "waving hand", 2) == "\u{1f44b}\u{1f44b}\u{1f3fe}"
+    assert found(mut u, "waving", 2) == "\u{1f44b}\u{1f3fe}\u{1f44b}"
+    // Only a little: what fits better stays before it.
+    assert found(mut u, "rocket", 1) == "\u{1f680}" && found(mut u, "wave", 1) == "\u{1f30a}"
+}
+
+priv fn low(text: str) -> Vec<u32> { let out: Vec<u32> = []; scootlaunch.rank.fold(std.bytes.of_str(text), mut out); out }
+
+test "what a word counts" {
+    let cases: [(str, str, str, i32); 16] = [
+        ("fire", "hot lit", "fire", 600), ("fire", "hot lit", "fire  ", 600), ("fire engine", "truck", "fire", 500), ("fire engine", "truck", "fir", 300), ("fire engine", "truck", "ire", 100),
+        ("fire engine", "truck", "truck", 400), ("fire engine", "truck", "tru", 200), ("fire engine", "truck", "uck", 50), ("fire engine", "truck", "fire truck", 450), ("fire engine", "truck", "fire ice", -1),
+        ("hand, medium-dark", "", "dark", 100), ("hand, medium-dark", "", "hand", 500), ("barbar bar", "", "bar", 500), ("a", "", "ab", -1), ("", "", "a", -1), ("a", "b", "  ", 0),
+    ]
+    for (name, words, typed, want) in cases { assert "${name}|${typed} ${score(low(name), low(words), low(typed))}" == "${name}|${typed} ${want}" }
+}
+
+test "every line of the list is an emoji, its name and its words, and none is there twice" {
+    let all = entries()
+    let seen: Map<str, bool> = Map.new()
+    let toned: u64 = 0
+    for e in all {
+        let b = of(e.id)
+        assert e.id.starts_with(MARK) && b == e.sign && b != "" && !b.contains("~") && !b.contains("^") && e.name != "" && !seen.contains_str(b)
+        seen.insert(b, true)
+        if e.toned { toned += 1 } else { assert toned == 0 && !e.name.contains("skin tone") }
+    }
+    // Unicode 17: a new list changes both.
+    assert all.len() - toned == 1914 && toned == 330 * 5
+}

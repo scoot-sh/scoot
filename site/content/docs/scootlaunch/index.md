@@ -51,6 +51,8 @@ hides an id across them), and caches the index under
   panel](./panel.md). Picking launches the entry and exits 0.
 - Answers sums, percentages and unit conversions typed into the panel;
   Enter copies the answer. See [Sums and units](./panel.md#sums-and-units).
+- Finds emoji by name after a colon (`:party`); Enter copies the chosen one.
+  See [Emoji](./panel.md#emoji).
 - Finds open windows, and lock, log out, suspend, restart and shut down,
   beside the apps. See [Windows and session
   commands](./panel.md#windows-and-session-commands).

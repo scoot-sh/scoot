@@ -1,0 +1,123 @@
+# Emoji in the launcher: what is found, in which order, and what Return does.
+
+<<<< scootlaunch/emoji.blood
+        if best == 0 { return -1 }
+====
+        if best == 0 { at = end; continue }
+>>>>
+
+<<<< scootlaunch/emoji.blood
+    while typed[end - 1] == ' ' { end -= 1 }
+====
+>>>>
+
+<<<< scootlaunch/emoji.blood
+    if name == typed[..end] { WHOLE } else { all / count }
+====
+    if name == typed[..end] { WHOLE } else { all }
+>>>>
+
+<<<< scootlaunch/emoji.blood
+        if i > 0 && !splits(text[i - 1]) {
+====
+        if false {
+>>>>
+
+<<<< scootlaunch/emoji.blood
+c == ' ' || c == ',' ||
+====
+c == ' ' || c == ',' || c == '-' ||
+>>>>
+
+<<<< scootlaunch/emoji.blood
+    if word.len() > text.len() { return 0 }
+====
+>>>>
+
+<<<< scootlaunch/emoji.blood
+form.replace("~", "").replace("^", "\u{fe0f}")
+====
+form.replace("~", "").replace("^", "")
+>>>>
+
+<<<< scootlaunch/rank.blood
+        if row.off || row.emoji != emoji { continue }
+====
+        if row.off { continue }
+>>>>
+
+<<<< scootlaunch/rank.blood
+            if best >= 0 && row.toned && row.loved == 0 { best -= LATER }
+====
+>>>>
+
+<<<< scootlaunch/rank.blood
+            if best >= 0 && row.toned && row.loved == 0 { best -= LATER }
+====
+            if best >= 0 && row.toned { best -= LATER }
+>>>>
+
+<<<< scootlaunch/rank.blood
+            if best >= 0 { best += std.num.min(row.loved / 32, 60).to_i32() }
+====
+>>>>
+
+<<<< scootlaunch/rank.blood
+if t.rows[i].emoji && (!t.rows[i].toned || t.rows[i].loved > 0) { f.found.push(i) }
+====
+if t.rows[i].emoji && !t.rows[i].toned { f.found.push(i) }
+>>>>
+
+<<<< scootlaunch/rank.blood
+t.rows[b].loved.cmp(t.rows[a].loved).then(a.cmp(b))
+====
+a.cmp(b)
+>>>>
+
+<<<< scootlaunch/ui.blood
+    while from < typed.len() && typed[from] == ' ' { from += 1 }
+    from
+====
+    from
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.has_emoji { return }
+====
+>>>>
+
+<<<< scootlaunch/ui.blood
+if u.line.is_empty() || u.seeks_emoji() {
+====
+if u.line.is_empty() {
+>>>>
+
+<<<< scootlaunch/panel.blood
+    if a.sought.len() == 0 || a.panel.ui.seeks_emoji() { return }
+====
+    if a.sought.len() == 0 { return }
+>>>>
+
+<<<< scootlaunch/panel.blood
+                if a.end != .Not { let _ = scootlaunch.start.remember
+====
+                if true { let _ = scootlaunch.start.remember
+>>>>
+
+<<<< scootlaunch/draw.blood
+else if p.ui.seeks_emoji() { "No emoji" } else
+====
+else
+>>>>
+
+<<<< scootlaunch/draw.blood
+(chosen || !emoji)
+====
+true
+>>>>
+
+<<<< scootui/draw/panel.blood
+    if wide > at.w.to_f32() { run.em =
+====
+    if false { run.em =
+>>>>

@@ -154,3 +154,36 @@ test "a row that the mark is just leaving looks other than one whose letters wer
         p.text.close()
     }
 }
+
+test "only the chosen emoji says what Return does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let p = panel(.Rich, ["Firefox"], .Entries)?
+        p.ui.takes_emoji(scootlaunch.history.History.new(), 0, true)
+        for chosen in 0..2u64 {
+            p.plan(0)
+            for row in 0..2u64 {
+                // The rows are after the shadow, the top, the field and the gap.
+                let at = p.place(row + 4)
+                p.paint(row + 4, at)
+                let (w, kinds) = (at.w.to_u64(), 0u64)
+                // The right third but for the end of the mark and the edge.
+                for y in at.h.to_u64() / 4..at.h.to_u64() * 3 / 4 { for x in w * 2 / 3..w * 9 / 10 { if p.band.pixels[(y * w + x) * 4..][..4] != p.band.pixels[(y * w + w * 2 / 3) * 4..][..4] { kinds += 1 } } }
+                assert "${chosen} ${row} ${kinds > 0}" == "${chosen} ${row} ${row == chosen}"
+            }
+            let _ = p.ui.key(scootkit.keysyms.DOWN, false, b"")
+        }
+    }
+}
+
+test "a panel with no row says what it has none of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let p = panel(.Rich, ["Firefox"], .Entries)?
+        p.nothing = "No applications"
+        p.ui.takes_emoji(scootlaunch.history.History.new(), 0, false)
+        for c in b":qqq" { let _ = p.ui.key(c.to_u32(), false, [c]) }
+        assert p.note() == "No emoji"
+        let _ = p.ui.key(scootkit.keysyms.HOME, false, b"")
+        let _ = p.ui.key(scootkit.keysyms.DELETE, false, b"")
+        assert p.note() == "No applications"
+    }
+}

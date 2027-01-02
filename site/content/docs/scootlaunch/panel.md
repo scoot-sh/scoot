@@ -65,8 +65,8 @@ theme, falls back to the tile.
 | typing | filters the list |
 | Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab | move the selection |
 | Page Up / Page Down, Ctrl+Home / Ctrl+End | by page, to the ends |
-| Enter | launch the selection, focus it when it is a [window](#windows-and-session-commands), open it when it is a [file](#files), or copy it when it is an [answer](#sums-and-units) |
-| Ctrl+Enter | run the typed text as a command (windows mode: nothing) |
+| Enter | launch the selection, focus it when it is a [window](#windows-and-session-commands), open it when it is a [file](#files), or copy it when it is an [answer](#sums-and-units) or an [emoji](#emoji) |
+| Ctrl+Enter | run the typed text as a command (windows mode and emoji: nothing) |
 | Escape, or a click outside the panel (below a short one included) | dismiss (exit 1); with a [motion](#motion) set, Escape fades out first |
 
 Left/Right, Home/End, BackSpace, Delete, Ctrl+W, Ctrl+U and Ctrl+A
@@ -162,6 +162,30 @@ appears in `--run`, `--windows`, `--dmenu` or `--query`.
 > Your user may not do that now, or no password prompt (a polkit agent) is
 > running. `loginctl poweroff` in a terminal shows the reason. After the
 > panel has closed for a password, a refusal goes to stderr only.
+
+## Emoji
+
+Type `:` and a word, such as `:party`, and the panel lists emoji alone.
+Enter, or a click, copies the chosen one and closes the panel, ready to
+paste.
+
+- Words find an emoji by its name or by what else people call it: `:lol`,
+  `:red heart`, `:flag us`. Names and words are English.
+- With only `:` typed, those you chose before come first, the most used on
+  top, then all others in the order of a phone's keyboard.
+- Skin tones come after the rest. Add the tone to have them first:
+  `:wave dark`, `:thumbs up medium`. One that you chose before is listed
+  with the others.
+- `scootlaunch --emoji` opens the same list with no colon to type. To have
+  it on a key, add a bind to scoot's `config.toml`:
+
+```toml title="config.toml"
+[binds]
+"super+semicolon" = "spawn scootlaunch --emoji"
+```
+
+They are drawn in color when an [emoji font](../scootbar/configure.md#emoji)
+is installed.
 
 ## Files
 

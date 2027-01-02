@@ -1,6 +1,6 @@
 ---
 title: scootlaunch CLI reference
-description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --looks, --looks-msg, --copy, --all, --lenient, --json, --check, and the agent JSON schema."
+description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --emoji, --switcher, --looks, --looks-msg, --copy, --all, --lenient, --json, --check, and the agent JSON schema."
 url: /scootlaunch/cli/
 sidebar_label: "CLI reference"
 order: 4
@@ -29,6 +29,7 @@ scootlaunch --run-id ID [--action A]       # launch one entry headlessly, one JS
 scootlaunch --dmenu [flags]                # lines on stdin, the pick on stdout
 scootlaunch --run                          # the panel over executables on $PATH
 scootlaunch --windows                      # the panel over open windows; Enter activates
+scootlaunch --emoji                        # the panel over the emoji; Enter copies
 scootlaunch --switcher                     # scoot's Alt+Tab switcher UI (scoot starts it)
 scootlaunch --looks                        # the look and wallpaper picker
 scootlaunch --looks-msg REQUEST            # one request to the open picker, JSON reply
@@ -41,7 +42,7 @@ scootlaunch --version                      # print the version
 also shapes the panel's index and `--run-id`). `--action` needs
 `--run-id`. `--font` is a panel option; `--config` belongs to the
 panel and `--check`. `--list`, `--query`, `--run-id`, `--check`,
-`--dmenu`, `--run`, `--windows`, `--switcher`, `--looks`,
+`--dmenu`, `--run`, `--windows`, `--emoji`, `--switcher`, `--looks`,
 `--looks-msg` and `--copy` cannot combine. `--looks` takes `--font` and `--config`;
 `--looks-msg` takes neither. `--check` refuses a bad config
 file with exit 1, except a bad value in `[effects]`: that prints on
@@ -57,7 +58,7 @@ dismiss (exit 1): a launch prints nothing.
 prints `copied` once the text is there, then stays to answer pastes and
 exits 0 when something else is copied or the compositor goes. It exits 1
 and says why when it cannot copy. The panel runs it for an
-[answer](./panel.md#sums-and-units).
+[answer](./panel.md#sums-and-units) and an [emoji](./panel.md#emoji).
 
 ## Dmenu mode
 
