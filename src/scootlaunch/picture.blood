@@ -38,7 +38,7 @@ pub fn Pictures.put(mut p: Pictures, mut on: scootui.draw.layer.Layer, mut text:
         if picture.len() > 0 { on.picture(picture, at.w, at.x, at.y); return }
     }
     let (fill, ink) = if own is .Some(c) { (c, if scootkit.hue.contrast(look.foreground, c) >= scootkit.hue.contrast(look.surface, c) { look.foreground } else { look.surface }) } else { other }
-    initial(name, mut p.letter)
+    if name.len() == 1 && !std.text.is_ascii_alnum(name[0]) { p.letter.clear(); p.letter.push_bytes(name) } else { initial(name, mut p.letter) }
     scootui.draw.panel.tile(mut on, mut text, at, p.letter, fill, ink, look.weight)
 }
 

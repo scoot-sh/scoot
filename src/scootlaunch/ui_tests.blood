@@ -77,3 +77,26 @@ test "with no list what is typed is the answer" {
         assert u.key(scootkit.keysyms.RETURN, false, b"\r") == (if only { Did.Nothing } else { Did.TakeTyped })
     }
 }
+
+/// What is listed, by name, after typing `typed`.
+priv fn Ui.listed(mut u: Ui, typed: str) -> str {
+    let _ = u.key('u', true, b"")
+    let _ = u.key(0, false, std.bytes.of_str(typed))
+    let out = ""
+    for i in 0..u.order.len() { out.push("${u.entries[u.at(i).0].name},") }
+    out
+}
+
+test "the answer to a sum comes before all that fits, and only where it is asked for" {
+    let (u, plain) = (ui(["7-Zip", "1+1 game"], .Entries), ui(["7-Zip", "1+1 game"], .Entries))
+    u.answers()
+    u.answers()
+    assert u.entries.len() == 3
+    for (typed, want) in [("1+1", "2,1+1 game,"), ("7", "7-Zip,"), ("1+2", "3,"), ("game", "1+1 game,"), ("zz", ""), ("20% of 50", "10,")] { assert u.listed(typed) == want }
+    assert plain.listed("1+1") == "1+1 game," && plain.listed("1+2") == ""
+    assert u.listed("1+1").starts_with("2,") && u.chosen() is .Some((e, .None)) && u.is_answer(e)
+    let _ = u.key(scootkit.keysyms.DOWN, false, b"")
+    assert u.chosen() is .Some((e, .None)) && !u.is_answer(e)
+    // With nothing typed it is not there.
+    assert !u.listed("").contains("2,") && !u.is_answer(0)
+}

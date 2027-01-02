@@ -21,6 +21,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
                 .Some(.RunId) => run(a)
                 .Some(.Looks) => looks.open(a)
                 .Some(.LooksMsg) => looks.send(a.value(.LooksMsg) ?? "")
+                .Some(.Copy) => copy.hold(a.value(.Copy) ?? "")
                 .Some(.Switcher) => switcher.open(a)
                 _ => panel.open(a)
             }

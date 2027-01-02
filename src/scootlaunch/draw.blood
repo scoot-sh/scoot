@@ -157,7 +157,9 @@ fn Panel.plan(mut p: Panel, now: u64) {
         let row = p.ui.list.first + i
         if noted { if i == 0 { h = mix(mix_all(SEED, std.bytes.of_str(p.note())), if p.error != "" { 2 } else { 3 }) } }
         else if row < p.ui.list.end() {
-            h = mix(mix(SEED, p.ui.at(row).0), if p.lit(i) { 5 } else { 7 })
+            let e = p.ui.at(row).0
+            h = mix(mix(SEED, e), if p.lit(i) { 5 } else { 7 })
+            if p.ui.is_answer(e) { h = mix_all(h, std.bytes.of_str(p.ui.entries[e].name)) }
             // The 9 tells the mark from found letters, which are two numbers too.
             if p.mark is .Some(m) && p.marked(i, m) is .Some(y) { h = mix(mix(mix(h, 9), (y + p.layout.row_h).to_u64()), p.ui.at(p.ui.list.first + m.row.to_u64()).0) }
             p.ui.marks(row, mut p.marks)
@@ -372,8 +374,14 @@ priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Env, scootkit.sys.Sys,
         scootlaunch.lines.expand(p.said, mut p.marks, mut p.plain)
         return scootui.draw.panel.row(mut p.band, mut p.text, p.slot(bar), p.plain, p.marks, chosen, p.skin)
     }
-    scootui.draw.panel.row(mut p.band, mut p.text, p.slot(bar), p.said, p.marks, chosen, p.skin)
+    let slot = p.slot(bar)
+    if p.ui.entries[e].aside != "" {
+        let taken = scootui.draw.panel.aside(mut p.band, mut p.text, slot, std.bytes.of_str(p.ui.entries[e].aside), chosen, p.skin)
+        slot.rect.w = scootui.draw.geom.less(slot.rect.w, taken)
+    }
+    scootui.draw.panel.row(mut p.band, mut p.text, slot, p.said, p.marks, chosen, p.skin)
     if p.kind == .Bare { return }
+    if p.ui.entries[e].sign != "" { p.said.clear(); p.said.push_str(p.ui.entries[e].sign) }
     let other = if chosen { (p.look.background, p.skin.selection) } else { (p.look.accent, p.skin.on_accent) }
     p.pictures.put(mut p.band, mut p.text, p.look, p.layout.icon(bar), p.ui.entries[e].icon, p.said, own, other)
 }

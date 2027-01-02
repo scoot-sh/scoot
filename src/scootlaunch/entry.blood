@@ -27,6 +27,10 @@ pub struct Entry {
     /// What its windows call themselves, if not by the id.
     pub window: str = ""
     pub hidden: Option<Hidden> = .None
+    /// Said small at the row's end: what Return does, where that is no start.
+    pub aside: str = ""
+    /// What its tile shows, if not the name's first letter.
+    pub sign: str = ""
 }
 
 pub const MAX_ACTIONS: u64 = 16
