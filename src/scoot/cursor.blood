@@ -10,6 +10,7 @@ fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: sco
         return
     }
     let _ = w.cursor_scene(p.at(w), mut p.marks, x, y)
+    scoot.plan.keep_pointer(mut p.marks)
     for i in 0..p.marks.len() {
         let piece = p.marks[i]
         let part = piece.seen.both(scoot.world.Rect.sized(0, 0, p.width, p.height))
