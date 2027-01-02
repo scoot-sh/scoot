@@ -347,6 +347,7 @@ fn say_motion(mut w: World, time: u32) {
     }
     w.seat.told_x = x
     w.seat.told_y = y
+    if w.is_x(c) { let under = w.x_at(w.seat.pointer); w.x.wm.hovered(under) }
     w.seat.hovers = true
     w.seat.behind = false
 }

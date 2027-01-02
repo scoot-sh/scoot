@@ -92,9 +92,52 @@ test "no press comes between those of the user in the same program" {
     let b = pair_up(120)
     b.w.seat.buttons.push(0x110)
     b.w.x.pressed = b.seen[0].x
-    assert b.press(0, 20.0, 10.0).contains("the pointer is held") && b.press(1, 20.0, 10.0) == "" && b.tap(0) == ""
+    assert b.press(0, 20.0, 10.0).contains("the pointer is held") && b.tap(0) == ""
+    // The pointer of the program in front is the user's, wherever that is held.
+    assert b.press(1, 20.0, 10.0).contains("the pointer is held")
+    b.w.x.pressed = 0
+    assert b.press(1, 20.0, 10.0) == ""
     b.w.seat.buttons.clear()
     assert b.press(0, 20.0, 10.0) == ""
+}
+
+test "the user's pointer is back in its place after a press in the program in front" {
+    for scale in [120i64, 240] {
+        let b = pair_up(scale)
+        let k = b.w.windows[b.window(1)].slot
+        b.w.point(1, k.x0.to_f64() + 31.0, k.y0.to_f64() + 17.0)
+        assert b.run() == "" && b.press(1, 5.0, 5.0) == ""
+        let at = b.place(b.seen[1].x)
+        assert b.t.mouse == xwm.Box4 { x: at.x + 31 * b.w.x.scale.to_i32(), y: at.y + 17 * b.w.x.scale.to_i32() }
+    }
+}
+
+test "a program whose window the user's pointer moves over goes by that again" {
+    let b = pair_up(120)
+    let k = b.w.windows[b.window(0)].slot
+    assert b.tap(0) == "" && b.t.leads.len() == 1
+    for (later, leads) in [(0u64, 1u64), (xwm.LENT, 0)] {
+        b.w.idle.now += later
+        b.w.x.wm.now = b.w.idle.now
+        for x in [20.0f64, 30.0] { b.w.point(1, k.x0.to_f64() + x, k.y0.to_f64() + 20.0) }
+        assert b.run() == "" && b.t.leads.len() == leads
+    }
+}
+
+test "the user's own keyboard plays for the X window that it is on, when what was before is done" {
+    let b = pair_up(120)
+    assert !b.w.x_has_keys(b.id(0)) && b.w.x_has_keys(b.id(1)) && !b.w.x_has_keys(77)
+    let _ = b.w.lend_x_buttons(b.id(1), 5.0, 5.0, [(1u8, 1u64)]) catch { Unlent { why } => assert false }
+    assert !b.w.x_has_keys(b.id(1)) && b.run() == "" && b.w.x_has_keys(b.id(1))
+    // A new window for that stays aside, and one for the user's comes.
+    for stays in [true, false] {
+        b.w.x.wm.own_again(b.seen[1].x)
+        try { if stays { let l = b.w.lend_keyboard(b.id(1), 100, [0; 4])?; b.w.lend_key(l, 1, 30, true); b.w.lend_key(l, 1, 30, false); b.w.return_keyboard(l) } } catch { Unlent { why } => assert false }
+        assert b.run() == ""
+        let next = b.more(1, false, 200)
+        assert b.has_focus(next) != stays
+        b.to_front(1)
+    }
 }
 
 test "a new X window for such input leaves the focus alone, one for the user's does not" {

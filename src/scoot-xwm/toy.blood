@@ -26,6 +26,12 @@ pub struct Pane {
     pub props: Vec<Prop4> = []
 }
 
+/// Key 8 means nothing, key 9 two things; their actions; and what follows.
+const KEYS: [u8; 48] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 2, 2, 0, 65, 0, 0, 0, 66, 0, 0, 0, 0, 2, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 9, 9, 9, 9]
+
+/// What the types that fill up a keymap come to.
+const MORE: u64 = 62 * 8
+
 /// What a client was sent.
 @derive(Eq, Hash)
 pub struct Mail { pub to: u32, pub bytes: Vec<u8> }
@@ -71,6 +77,12 @@ pub struct Toy {
     pub played: Vec<(u32, u8, u8)> = []
     /// The types of the user's keymap, one byte each to tell them apart.
     pub sort: u8 = 1
+    /// Where the user's pointer is, and how often all that held a pair was let go of.
+    pub mouse: Box4 = Box4 {}
+    pub ways: Vec<Box4> = []
+    pub broke: u64 = 0
+    /// Whose menu holds those of the user.
+    pub holder: u32 = 0
     /// How often the user's focus was set.
     pub focuses: u64 = 0
 }
@@ -544,17 +556,19 @@ fn Toy.second_pair(mut t: Toy, b: [u8]) {
         (131, 50) => if len != 8 { t.fault("where a focus is") } else if t.pair_of(u16_at(b, 4)) is .Some((i, 1)) { t.reply(0, [t.pairs[i].focus], []) } else { t.error(3) }
         (131, 51) => {
             if len != 24 || b[18] != 1 || b[19] != 1 || u16_at(b, 22) != 0 { return t.fault("a hold") }
+            if u16_at(b, 16) == 2 || u16_at(b, 16) == 3 { t.reply(0, [if t.holder != 0 { 1u32 } else { 0 }], []); return }
             let .Some((i, k)) = t.pair_of(u16_at(b, 16)) else { return t.error(3) }
             if k > 1 { return t.fault("a hold on XTEST's own") }
             t.reply(0, [if t.pairs[i].holder != 0 { 1u32 } else { 0 }], [])
         }
-        (131, 52) => if len != 12 { t.fault("a hold let go") } else if t.pair_of(u16_at(b, 8)) is .None { t.error(3) }
+        (131, 52) => if len != 12 { t.fault("a hold let go") } else if u16_at(b, 8) > 3 && t.pair_of(u16_at(b, 8)) is .None { t.error(3) }
         (135, 1) => if len != 16 { t.fault("what to hear of the keymap") }
         (135, 8) => {
             if len != 28 || u16_at(b, 4) != 0x100 || u16_at(b, 6) != 0xff { return t.fault("which keymap") }
-            // Two types: one of two levels, and one that keeps a modifier.
-            let p: Vec<u8> = [1, 1, 0, 0, 2, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, t.sort, 1, 0, 0, 2, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 7, 7, 0, 0, 9, 9, 9, 9]
-            let m: Vec<u8> = [0, 0, 8, 255, 0xff, 0, 0, 2, 2, 8, 1, 0, 1, 8, 1, 0, 1, 8, 1, 0, 8, 1, 0, 8, 1, 0, 8, 1, 0, 0, 0, 0]
+            // A key of nothing, and one of two levels and actions; two types: one of two levels, and one that keeps a modifier.
+            let p: Vec<u8> = [1, 1, 0, 0, 2, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, t.sort, 1, 0, 0, 2, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 7, 7, 0, 0]
+            p.push_bytes(KEYS)
+            let m: Vec<u8> = [0, 0, 8, 255, 0xff, 0, 0, 2, 2, 8, 2, 0, 2, 8, 2, 0, 2, 8, 1, 0, 8, 1, 0, 8, 1, 0, 8, 1, 0, 0, 0, 0]
             let e: Vec<u8> = [1, 3]
             e.push_u16_le(t.seq.to_u16())
             e.push_u32_le(((m.len() + 8 + p.len() - 32) / 4).to_u32())
@@ -564,10 +578,14 @@ fn Toy.second_pair(mut t: Toy, b: [u8]) {
         }
         (135, 9) => {
             // The entries are half as long here.
-            if len != 36 + 32 || u16_at(b, 6) != 0xff || u16_at(b, 8) != 1 || b[10] != 8 || b[11] != 255 || b[13] != 2 { return t.fault("a keymap") }
+            if len != 36 + 88 + MORE || u16_at(b, 6) != 0xff || u16_at(b, 8) != 1 || b[10] != 8 || b[11] != 255 { return t.fault("a keymap") }
             let .Some((i, k)) = t.pair_of(u16_at(b, 4)) else { return t.error(3) }
             if k != 1 && k != 3 { return t.fault("a keymap for a pointer") }
             if b[48] != t.sort && t.said.is_empty() && t.asked.is_empty() { return t.fault("an old keymap") }
+            // As a server, whose new keyboards have types of their own.
+            if b[13] < 27 { return t.error(2) }
+            // Key 8 has one level of nothing now, and does what `Ungrab` does.
+            if !b[14..22].eq(b"\x08\x02\x03\0\x08\x02\x03\0") || !b[MORE + 64..MORE + 76].eq(b"\0\0\0\0\x01\x01\x01\0\0\0\0\0") || !b[MORE + 92..MORE + 104].eq(b"\x01\x02\0\0\x86ungrab\0") || !b[MORE + 76..MORE + 92].eq(KEYS[8..24]) || !b[MORE + 104..].eq(KEYS[28..]) { return t.fault("keys that are not the user's") }
             t.pairs[i].taught[if k == 3 { 0 } else { 1 }] = b[48]
             t.pairs[i].given.clear()
             t.pairs[i].given.push_bytes(b[36..])
@@ -579,6 +597,7 @@ fn Toy.second_pair(mut t: Toy, b: [u8]) {
         }
         (132, 2) => {
             // XInput's events, which name the device; those of the core are about the user's.
+            if b[4] < 64 { return t.play_core(b) }
             let kind = b[4] - std.num.min(b[4], 66)
             if kind == 0 || kind > 5 || len != (if kind == 5 { 68 } else { 36 }) { return t.fault("played for the user") }
             let .Some((i, k)) = t.pair_of(b[35].to_u32()) else { return t.error(3) }
@@ -590,13 +609,28 @@ fn Toy.second_pair(mut t: Toy, b: [u8]) {
             }
             let p: view Second = t.pairs[i]
             if kind < 3 && (p.taught[0] == 0 || p.taught[0] != p.taught[1]) { return t.fault("a key that is another's on one of its keyboards") }
+            if kind < 3 && b[5] == 8 {
+                if kind == 1 { t.broke += 1; t.holder = 0; for x in mut t.pairs { x.holder = 0 } }
+                return
+            }
             let to = if kind < 3 { p.focus } else { t.top_at(p.at.x, p.at.y) }
             if p.holder != 0 && p.holder & ~0x1fffff != to & ~0x1fffff && to != 0 { return t.fault("another's menu took what was for ${to}") }
-            if to != 0 && !t.leads.contains((to & ~0x1fffff, p.id)) { return t.fault("a menu that opens for this would hold the user's pointer") }
+            let (own, leads) = (t.focus != 0 && t.focus & ~0x1fffff == to & ~0x1fffff, t.leads.contains((to & ~0x1fffff, p.id)))
+            if to != 0 && own == leads { return t.fault(if own { "a menu that opens for this locks the user out" } else { "a menu that opens for this would hold the user's pointer" }) }
             t.played.push((to, kind + 1, b[5]))
         }
         _ => t.fault("request ${b[0]} ${b[1]}")
     }
+}
+
+/// Played on the user's own pointer.
+priv fn Toy.play_core(mut t: Toy, b: [u8]) {
+    let kind = b[4]
+    if b.len() != 36 || kind < 4 || kind > 6 || u32_at(b, 12) != 0 || u32_at(b, 8) != 0 { return t.fault("played for the user") }
+    if kind == 6 { t.mouse = Box4 { x: i16_at(b, 24), y: i16_at(b, 26) }; t.ways.push(t.mouse); return }
+    let to = t.top_at(t.mouse.x, t.mouse.y)
+    if t.focus == 0 || to & ~0x1fffff != t.focus & ~0x1fffff { return t.fault("the user's pointer pressed in ${to}") }
+    t.played.push((to, kind, b[5]))
 }
 
 priv fn device(mut all: Vec<u8>, id: u32, kind: u32, name: str) {

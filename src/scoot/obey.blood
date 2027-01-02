@@ -221,7 +221,18 @@ priv fn bytes_of(t: scoot.keys.Typed) -> u64 { scoot.world.stroke_bytes(t.first.
 
 /// Gives input to one window alone. No key binding hears of it.
 priv fn Server.lend(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine, std.Unsafe } fails { Refused } {
-    if s.world.is_x_window(id) { return s.lend_x(id, input)? }
+    if s.world.is_x_window(id) {
+        if !s.world.x_has_keys(id) || !(input is .Key(_) | .Type(_)) { return s.lend_x(id, input)? }
+        s.lend_wayland(id, input)?
+        // Before what a press after it says on the other wire. Who cannot be told is found
+        // out at the end of the turn.
+        let _ = s.flush(s.world.x_client())
+        return
+    }
+    s.lend_wayland(id, input)?
+}
+
+priv fn Server.lend_wayland(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.sys.Clock.now())
     match input {
         .Key(combo) => {

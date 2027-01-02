@@ -705,7 +705,7 @@ priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
 }
 
 /// False when the client is gone or hopelessly behind.
-priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
+fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
     let held = false
     let at = s.lines[i].sent
     let end = s.world.clients[i].out.bytes.len()

@@ -60,7 +60,7 @@ priv fn compositor(mut t: Toy, mut d: std.Tape) {
     match d.pick(19) {
         18 => t.w.own_again(id)
         14 => { let _ = t.w.lend_keys(id, [(38u8, true), (38, false)], d.pick(4).to_u32()) }
-        15 => { let _ = t.w.lend_presses(id, [Press { x: d.pick(99).to_i32(), y: 3, button: 1, times: 1 + d.pick(3) }]) }
+        15 => { let _ = t.w.lend_presses(id, [Press { x: d.pick(99).to_i32(), y: 3, button: 1, times: 1 + d.pick(3) }], Box4 { x: 7, y: 7 }) }
         16 => if !t.pairs.is_empty() && d.pick(3) != 0 {
             let i = d.pick(t.pairs.len())
             // Who holds one is who it is for.

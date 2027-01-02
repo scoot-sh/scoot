@@ -7,8 +7,9 @@
 >>>>
 
 <<<< scoot/obey.blood  # keys go to an X11 window that is not in focus, and are lost
-    if s.world.is_x_window(id) { return s.lend_x(id, input)? }
+    if s.world.is_x_window(id) {
 ====
+    if false {
 >>>>
 
 <<<< scoot/lend.blood  # who has the keyboard on another window of the program loses it for good
@@ -180,14 +181,16 @@ w.leave_inputs(c, false) }
 # The second keyboard and pointer in the X server.
 
 <<<< scoot-xwm/hand.blood  # the menu of an old toolkit takes the user's keyboard
-if !w.hand.pairs[k].leads { w.hand.pairs[k].leads = true; point_client(mut w, id, d.pointer) }
+        w.hand.pairs[k].may_hold = true
+        point_client(mut w, id, d.pointer)
 ====
+        w.hand.pairs[k].may_hold = true
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a toolkit takes the user's own window for one that lost the focus
-&& back > 1 { w.out.focus(0); w.out.focus(back) }
+    w.out.focus(0)
+    w.out.focus(w.focused)
 ====
-&& back > 1 {}
 >>>>
 
 <<<< scoot-xwm/hand.blood  # keys are of the first layout, whichever is in use
@@ -265,15 +268,14 @@ w.picks.open
 >>>>
 
 <<<< scoot-xwm/hand.blood  # the focus comes back to the window, not to where the program had it in there
-if w.hand.put == w.focused { w.hand.focus } else { id }
+    if w.hand.put == w.focused && w.hand.focus > 1 && w.hand.focus != w.focused { w.out.focus(w.hand.focus) }
 ====
-id
 >>>>
 
 <<<< scoot-xwm/hand.blood  # the focus comes back to where it was before the user went elsewhere
-if w.hand.put == w.focused { w.hand.focus } else { id }
+if w.hand.put == w.focused && w.hand.focus > 1
 ====
-w.hand.focus
+if w.hand.focus > 1
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a pair is given on without a look at who holds it
@@ -325,5 +327,115 @@ if key > 9999 { fail
 
 <<<< scoot/lock.blood  # a program may copy behind the lock for such input
     for c in 0..w.clients.len() { w.clients[c].copies_until = 0 }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # an old toolkit's menu for a click where the user is locks the user or the agent out
+w.hand.errands[0].keys.is_empty() && w.has_user(window) && breaking_pair(w) is .Some(_) {
+====
+false {
+>>>>
+
+<<<< scoot-xwm/hand.blood  # keys for the program that the user is in have it go by the agent's pointer
+if !own && !w.hand.pairs[k].leads {
+====
+if !w.hand.pairs[k].leads {
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a program whose dialog closed goes by the agent's pointer for ever
+if w.hand.pairs[k].whose == id { w.hand.pairs[k].whose = other; follow(mut w, k) }
+====
+let _ = other
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that was left open locks the user out of its program
+.HeldPointer => if w.hand.holds || b.len() >= 9 && b[8] != 0 { break_holds(mut w) }
+====
+.HeldPointer => {}
+>>>>
+
+<<<< scoot-xwm/hand.blood  # all that is held anywhere is let go of each time the user comes to a program
+.HeldPointer => if w.hand.holds || b.len() >= 9 && b[8] != 0 {
+====
+.HeldPointer => if true {
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a program does not know that it has the focus once its menu let go
+    if w.focused() == 0 { return }
+    w.out.focus(0)
+    let _ = give_focus(mut w, w.focused)
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that the agent opened has what the user types elsewhere
+    if !left { return }
+====
+    if left || !left { return }
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that the user took over is closed to them when they look elsewhere
+    if w.hand.pressed != 0 && w.same_client(w.hand.pressed, window) { w.hand.pressed = 0 }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # the server refuses the keymap of a layout with few types
+const LEAST_TYPES: u8 = 64
+====
+const LEAST_TYPES: u8 = 1
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a keymap without bounds has the server given up
+    if all.len() > MOST_MAP { return }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a program keeps the focus in a window that the agent pressed
+    if w.now < w.hand.strays_until && id != w.focused
+====
+    if false && id != w.focused
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a program that insists on the focus and this side take turns for ever
+    w.hand.strays = 0
+    if w.now
+====
+    if w.now
+>>>>
+
+<<<< scoot-xwm/hand.blood  # the user's pointer stays where the agent pressed
+    move_to(mut w, device, back.x, back.y)
+====
+    move_to(mut w, device, 0, 0)
+>>>>
+
+<<<< scoot-xwm/hand.blood  # GTK 3 misses the first press
+    if device == 0 { move_to(mut w, 0, 0, 0) }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a hand that brushes the mouse takes the menu that the agent is opening
+p.leads && w.now >= p.used.saturating_add(A_WHILE) &&
+====
+p.leads &&
+>>>>
+
+<<<< scoot/seat.blood  # a program asks where the pointer is, and hears of the agent's
+    if w.is_x(c) { let under = w.x_at(w.seat.pointer); w.x.wm.hovered(under) }
+====
+>>>>
+
+<<<< scoot/xlend.blood  # text comes before the click that it was to follow
+ && w.x.wm.hand.is_settled()
+====
+>>>>
+
+<<<< scoot/xlend.blood  # a press on the user's pointer goes to another program that holds it
+(both || w.x.wm.same_client(w.x.pressed, own))
+====
+w.x.wm.same_client(w.x.pressed, own)
+>>>>
+
+<<<< scoot/lend.blood  # a new X11 window for keys where the user is takes the focus
+    if w.is_x(c) { let x = w.x_at(l.spot); w.x.wm.note_loan(x); return }
 ====
 >>>>

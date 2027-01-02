@@ -190,6 +190,13 @@ X11 windows (`--xwayland`) take the same input, with a few differences:
 - To an X11 program the input comes from a keyboard and pointer of its own,
   which `xinput` lists as "scoot agent 1" to "scoot agent 6". A program that
   listens to one device only does not hear it.
+- In the program you are in yourself, a click comes from your own pointer. The
+  program sees it go to the click and come back; on the screen it does not
+  move. Such a click is also refused while a button or a pointer lock is held
+  in any other X11 program.
+- When you leave a program in which such a click opened a menu, or come to one,
+  the menu stays but stops holding the keyboard and the pointer. Any other X11
+  menu that is open then stops too.
 - While menus that such input opened are up in six X11 programs, a seventh gets
   nothing, though the answer is `ok`.
 

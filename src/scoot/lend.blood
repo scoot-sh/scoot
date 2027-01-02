@@ -30,6 +30,8 @@ pub fn World.may_copy(w: World, c: u32, serial: u32) -> bool {
 priv fn World.note_loan(mut w: World, l: Lent, serial: u32) {
     let c = l.spot.client
     w.sent_input(c, serial)
+    // The X server speaks for many programs.
+    if w.is_x(c) { let x = w.x_at(l.spot); w.x.wm.note_loan(x); return }
     w.clients[c].aside = true
     w.clients[c].aside_until = w.idle.now + scoot.tokens.STROKE_LIFE
     for i in 1..w.clients[c].lent.len() { w.clients[c].lent[i - 1] = w.clients[c].lent[i] }

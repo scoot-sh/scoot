@@ -68,8 +68,13 @@ The log says which way is in use, and at the end how many frames went each way:
 - Xwayland starts with the first X program. After three early deaths it stays off.
 - **Input for one X11 window** cannot go over Wayland: Xwayland gives keys to its focused window only. It goes through a second
   keyboard and pointer inside the X server (`scoot-xwm/hand`), a pair for each of up to six programs, made when first needed.
-  XTEST on the user's own pair was tried and failed: keys got lost, and its menus took what the user typed. No pair is ever
-  removed, as GTK 3 dies when a device goes that it has just grabbed.
+  XTEST on the user's own pair was tried for all windows and failed: keys got lost, and its menus took what the user typed. No
+  pair is ever removed, as GTK 3 dies when a device goes that it has just grabbed.
+- While a program holds one pointer the old way (core grabs: Tk, Motif, Xt), the X server tells it nothing of others
+  (`IsInterferingGrab`). So in the program the user is in, clicks are played on the user's pointer and keys on the user's
+  keyboard, and what an open menu holds on the wrong pair is ended as the focus comes or goes. X can do that in one way only
+  without removing a device: a key with the XKB action `Ungrab`, which ends all holds. It is asked first whether there is one.
+- The server refuses a keymap with fewer types than the keys it replaces name, so `hand` fills them up to 64.
 
 ## Otherwise than Rust, on purpose
 

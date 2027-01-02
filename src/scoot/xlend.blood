@@ -23,6 +23,17 @@ pub fn World.lend_x_keys(mut w: World, id: u64, move keys: Vec<(u8, bool)>, grou
     w.agent_lent(id, .None)
 }
 
+/// Whether the user's own keyboard is on X window `id`, and plays for it what comes next:
+/// then a menu there, which an old toolkit has hold that keyboard, hears it too.
+pub fn World.x_has_keys(w: World, id: u64) -> bool {
+    let .Some(i) = w.window_at(id) else { return false }
+    let at = Spot { client: w.windows[i].client, surface: w.windows[i].surface }
+    w.windows[i].x != 0 && w.seat.keyboard == at && w.has_id(at) && w.x.wm.focused() == w.windows[i].x && w.x.wm.hand.is_settled()
+}
+
+/// Bounded: asked for with a window of its.
+pub fn World.x_client(w: World) -> u64 { w.x.client.to_u64() }
+
 /// Presses buttons, each so many times, at (`x`, `y`) in X window `id` or in a menu there.
 pub fn World.lend_x_buttons(mut w: World, id: u64, x: f64, y: f64, buttons: Vec<(u8, u64)>) fails { Unlent } {
     let i = w.lendable_x(id)?
@@ -32,12 +43,19 @@ pub fn World.lend_x_buttons(mut w: World, id: u64, x: f64, y: f64, buttons: Vec<
     if surface_under(w, c, s, 0 - g.x0, 0 - g.y0, x, y) is .None && !w.x.wm.has_menu_at(own, left, top) {
         fail Unlent { why: "refused: nothing of window ${id} takes the pointer there; x and y count from the window's own top left corner, and it is ${g.width()} by ${g.height()}" }
     }
-    // A hand is at work in the same program: see `lend_pointer`.
-    let (under, held) = (w.x_at(w.seat.pointer), !w.seat.buttons.is_empty() && w.x.pressed != 0 && w.x.wm.same_client(w.x.pressed, own))
-    if w.seat.drag is .Some(_) || held || under != 0 && w.x.wm.same_client(under, own) && w.tether_at(w.seat.pointer, true) is .Some(_) { fail Unlent { why: "refused: the pointer is held in the program of window ${id} just now (a button or a pointer lock), or something is dragged; try again when it is let go" } }
+    // A hand is at work in the same program: see `lend_pointer`. In the program that the user
+    // is in, the press is for the X server as if the user's own, whoever holds that.
+    let both = w.x.wm.has_user(own)
+    let (under, held) = (w.x_at(w.seat.pointer), !w.seat.buttons.is_empty() && w.x.pressed != 0 && (both || w.x.wm.same_client(w.x.pressed, own)))
+    if w.seat.drag is .Some(_) || held || under != 0 && (both || w.x.wm.same_client(under, own)) && w.tether_at(w.seat.pointer, true) is .Some(_) { fail Unlent { why: "refused: the pointer is held in the program of window ${id} just now (a button or a pointer lock), or something is dragged; try again when it is let go" } }
     let presses: Vec<xwm.Press> = []
     for (button, times) in buttons { presses.push(xwm.Press { x: left, y: top, button, times }) }
-    if !w.x.wm.lend_presses(own, move presses) { fail busy(id) }
+    let back = xwm.Box4 {}
+    if under != 0 {
+        let (seen, (px, py)) = (w.x.wm.place_of(under), w.spot_on())
+        back = xwm.Box4 { x: narrow(seen.x.to_i64() + (px * k).to_i64()), y: narrow(seen.y.to_i64() + (py * k).to_i64()) }
+    }
+    if !w.x.wm.lend_presses(own, move presses, back) { fail busy(id) }
     w.touch()
     w.agent_lent(id, if w.windows[i].visible { .Some((w.windows[i].slot.x0.to_f64() + x, w.windows[i].slot.y0.to_f64() + y)) } else { .None })
 }
