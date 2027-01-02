@@ -229,7 +229,7 @@ fn Bar.untip(mut b: Bar) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sy
 /// Finds what the pointer is on, and if that has a tooltip.
 priv fn Bar.feel(mut b: Bar) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     let on: Option<scootbar.tip.Spot> = .None
-    if b.under() is .Some(module) && b.pointed() is .Some(n) { on = .Some(scootbar.tip.Spot { output: b.screens[n].id, module }) }
+    if b.under() is .Some(module) && b.pointed() is .Some(n) { on = .Some(scootbar.tip.Spot { output: b.screens[n].id, module, part: if module == .Activities { b.work_under(n) } else { 0 } }) }
     if on == b.pops.rest && !b.pops.stale { return }
     b.pops.rest = on
     b.pops.tipped = .None
@@ -287,20 +287,32 @@ priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Fs, std.
     }
     let .Some(i) = b.pops.at(.Tip) else { return }
     let was = b.pops.all[i].order
-    let .Some(module) = was.module else { return }
+    let .Shown(spot) = b.pops.hover.state else { return }
     let .Some(n) = b.find(was.output) else { return b.pops.close(mut b.link, .Tip) }
-    let order = b.order(n, was.module, .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
+    let order = b.order_tip(n, spot) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
     let moved = order.scale != was.scale || order.anchor != was.anchor
     if !moved && !b.pops.stale { return }
-    b.wrap_tip(n, order, module)
+    b.wrap_tip(n, order, spot)
     if b.pops.spare.rows.len() == 0 { return b.pops.close(mut b.link, .Tip) }
     if !moved && b.pops.refill(i, mut b.painter.text) { return }
-    b.show_tip(scootbar.tip.Spot { output: was.output, module })
+    b.show_tip(spot)
 }
 
-/// Puts the tooltip of `m` into `spare`.
-priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, m: scootbar.module.Module) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
-    b.look_at(n, m)
+/// How the tooltip of `spot` stands, which is on output `n`.
+priv fn Bar.order_tip(b: Bar, n: u64, spot: scootbar.tip.Spot) -> scootbar.pops.Order fails { scootbar.pops.Unshown } {
+    let order = b.order(n, .Some(spot.module), .Tip)?
+    if spot.part != 0 {
+        let (x, width) = b.work_at(n, spot.part, order.anchor.x)
+        order.anchor.x = x
+        order.anchor.width = width
+    }
+    order
+}
+
+/// Puts the tooltip of `spot` into `spare`.
+priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, spot: scootbar.tip.Spot) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
+    b.look_at(n, spot.module)
+    if spot.part != 0 { b.modules.activities.tip(spot.part, mut b.modules.view.tip) }
     let room = scootbar.sheet_plan.tip_room(order.em(), b.screens[n].device_width, order.pad(), order.frame())
     scootbar.tip.wrap(b.modules.view.tip, mut b.painter.text, order.em(), room, mut b.pops.spare)
 }
@@ -310,8 +322,8 @@ priv fn Bar.show_tip(mut b: Bar, spot: scootbar.tip.Spot) needs { std.sys.Env, s
     let why = ""
     if b.find(spot.output) is .Some(n) {
         try {
-            let order = b.order(n, .Some(spot.module), .Tip)?
-            b.wrap_tip(n, order, spot.module)
+            let order = b.order_tip(n, spot)?
+            b.wrap_tip(n, order, spot)
             if b.pops.spare.rows.len() > 0 { return b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None) }
             why = "`${b.config.name(spot.module)}` has no tooltip to show now"
         } catch { scootbar.pops.Unshown { why: said } => why = said }
@@ -359,8 +371,8 @@ priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
         }
     }
     if b.pops.at(.Tip) is .Some(i) && b.pops.hover.state is .Shown(spot) && b.find(spot.output) is .Some(n) {
-        let order = b.order(n, .Some(spot.module), .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
-        b.wrap_tip(n, order, spot.module)
+        let order = b.order_tip(n, spot) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
+        b.wrap_tip(n, order, spot)
         // A tooltip goes along with its module; a popup stays where it was opened.
         if order.anchor != b.pops.all[i].order.anchor || !b.pops.redress(mut b.link, i, order, mut b.painter.text) { b.show_tip(spot) }
     }

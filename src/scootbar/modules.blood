@@ -84,6 +84,7 @@ pub struct Modules {
     pub buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
     pub minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
     pub agent: scootbar.agent.Agent = scootbar.agent.Agent.off()
+    pub activities: scootbar.activities.Activities = scootbar.activities.Activities.none()
     pub looks: scootbar.looks.Looks
     /// What the config's own modules say, and the commands behind them, in
     /// its order; and those a reload may leave running.
@@ -438,6 +439,11 @@ priv fn Modules.look_at_agent(mut m: Modules) {
     m.showing(.Agent)
 }
 
+pub fn Modules.look_at_activities(mut m: Modules) {
+    m.activities.show(mut m.view)
+    m.showing(.Activities)
+}
+
 priv fn Modules.look_at_network(mut m: Modules, c: scootbar.config.Config) {
     m.network.show(c.network, mut m.view)
     m.showing(.Network)
@@ -502,6 +508,7 @@ pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.co
         .Power => m.power.menu.value(c.power, m.power.scoot, mut out)
         .Looks => m.looks.value(mut out)
         .Agent => m.agent.value(mut out)
+        .Activities => m.activities.value(mut out)
         .Custom(i) => if c.customs[i].kind == .Bell { m.bells[i].value(mut out) }
         // The screens know these.
         .Workspaces | .Title | .Minimap | .Clock => {}

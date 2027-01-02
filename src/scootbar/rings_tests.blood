@@ -1,0 +1,221 @@
+/// Work that goes on, from the socket to the bar and back.
+namespace scootbar.bar
+
+priv const OK: str = "{\"type\":\"ok\"}\n"
+
+priv fn item(id: u32, app: str, value: i64) -> str { "{\"id\":${id},\"app\":\"${app}\",\"value\":${value},\"summary\":\"${app} works\"}" }
+
+priv fn a_rig(dir: str, list: u64) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable, scootkit.wire.Lost } {
+    let ends = scootkit.sys.pair()?
+    let r = rig("${dir}/a", Desk { list, talk: scootbar.pulse.Talk { source: false, step: 5, most: 100, shown: true } }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+    assert r.rest(200)?
+    r
+}
+
+/// Where `part` of the rings is on the only bar.
+priv fn Rig.ring_at(r: Rig, part: u64) -> i64 {
+    let (from, _) = r.b.screens[0].logical(r.b.screens[0].slot(.Activities) ?? 0)
+    let (x, width) = r.b.work_at(0, part, from)
+    x + width / 2
+}
+
+priv fn Rig.picture(r: Rig) -> Vec<u8> { r.c.faces[r.c.face("scootbar") ?? 0].picture.clone() }
+
+test "a ring is there for as long as someone tells of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                let bare = r.picture()
+                assert r.works(item(3, "files", 20)) == OK && r.rest(200)?
+                let some = r.picture()
+                assert some != bare && r.works(item(3, "files", 60)) == OK && r.rest(200)? && r.picture() != some
+                assert r.asks("\"type\":\"query\",\"id\":\"activities\"").contains("\"value\":[{\"id\":3,\"app\":\"files\",\"summary\":\"files works\",\"value\":60}]")
+                // Who only says that it is done goes on telling.
+                assert r.works("") == OK && r.rest(200)? && r.picture() == bare && r.worker >= 0
+                assert r.works(item(3, "files", 20)) == OK && r.rest(200)? && r.picture() == some
+                r.parts()
+                assert r.rest(200)? && r.picture() == bare && r.b.worker == 0
+                r.close()
+            }
+        }?
+    }
+}
+
+test "work is refused while nobody would see it, and let go of once nobody does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 2)?
+                assert r.works(item(3, "files", 20)).contains("activities") && r.b.worker == 0
+                r.parts()
+                for hides in [true, false] {
+                    r.d.list = 1
+                    std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(r.d.text()))?
+                    assert r.asks("\"type\":\"reload\"") == OK && r.rest(200)?
+                    assert r.works(item(3, "files", 20)) == OK && r.rest(200)? && r.worker >= 0
+                    if hides { let _ = r.asks("\"type\":\"hide\"") } else {
+                        r.d.list = 2
+                        std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(r.d.text()))?
+                        assert r.asks("\"type\":\"reload\"") == OK
+                    }
+                    assert r.rest(200)?
+                    let _ = r.worked()
+                    assert r.worker < 0 && r.b.worker == 0 && r.b.modules.activities.len() == 0
+                    if hides {
+                        assert r.works(item(3, "files", 20)).contains("hidden")
+                        r.parts()
+                        let _ = r.asks("\"type\":\"show\"")
+                        assert r.rest(200)?
+                    }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "rings that find no room are given back, and not asked for again at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                // A bar that is hardly longer than it is high.
+                let text = r.d.text().replace("[bar]\n", "[bar]\nmargin = '0,305'\n").replace("left = ['volume', 'note']", "left = []")
+                std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(text))?
+                assert r.asks("\"type\":\"reload\"") == OK && r.rest(200)?
+                let first = r.works(item(3, "files", 20))
+                assert first == OK && r.rest(200)?
+                let _ = r.worked()
+                assert r.b.worker == 0 && r.worker < 0
+                assert r.works(item(3, "files", 20)).contains("no room")
+                r.parts()
+                // A minute later it is tried again.
+                std.sys.Clock.Test.advance(std.time.millis(61_000))
+                assert r.works(item(3, "files", 20)) == OK
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a bar that has room for some of the rings, and not for the number, gives all back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                let text = r.d.text().replace("[bar]\n", "[bar]\nmargin = '0,260'\n").replace("left = ['volume', 'note']", "left = []")
+                std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(text))?
+                assert r.asks("\"type\":\"reload\"") == OK && r.rest(200)?
+                let some = item(1, "a", 20)
+                assert r.works(some) == OK && r.rest(200)?
+                assert r.b.worker != 0
+                for i in 2..7u32 { some = "${some},${item(i, "a", 20)}" }
+                assert r.works(some) == OK && r.rest(200)?
+                let _ = r.worked()
+                assert r.b.worker == 0 && r.worker < 0
+                r.close()
+            }
+        }?
+    }
+}
+
+test "one tells of work at a time, and does nothing else on that line" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                assert r.works(item(3, "files", 20)) == OK
+                std.os.write_raw_all(r.worker, b"{\"protocol\":1,\"type\":\"query\"}\n")?
+                r.b.serve(1)
+                assert r.worked().contains("carries events only") && r.b.worker != 0
+                // What is wrong leaves the rings as they were.
+                assert r.works("4").contains("\"type\":\"error\"") && r.b.modules.activities.len() == 1
+                // A new one takes the place of the one before.
+                let old = r.worker
+                r.worker = -1
+                assert r.works(item(8, "disk", 1)) == OK && r.b.modules.activities.at(0).id == 8
+                assert r.rest(200)?
+                let room: [u8; 64] = [0; 64]
+                assert (std.os.Libc.read(old, mut room) ?? -1) == 0 && r.b.modules.activities.len() == 1 && r.b.server.len() == 2
+                scootkit.sys.close(old)
+                // Of a client that merely listens nothing is taken.
+                assert r.asks("\"type\":\"subscribe\",\"events\":[\"module\"]").contains("subscribed")
+                assert r.asks("\"type\":\"activities\",\"items\":[]").contains("carries events only")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a click on a ring asks for its card, and one on the number for all that have none" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                let bar = r.c.faces[r.c.face("scootbar") ?? 0].id
+                assert r.works("${item(11, "a", 1)},${item(12, "b", 2)},${item(13, "c", 3)},${item(14, "d", 4)},${item(15, "e", 5)},${item(16, "f", 6)}") == OK && r.rest(200)?
+                for (part, asks) in [(11u64, "11"), (13, "13"), (14, "14"), (scootbar.activities.REST, "15 16")] {
+                    r.c.point(bar, r.ring_at(part), 14)
+                    r.turn()?
+                    for button in [0x111u32, 0x110] { for down in [true, false] { r.c.button(button, down); r.turn()? } }
+                    let said = ""
+                    for line in r.worked().split("\n") { if line != "" { said.push("${if said == "" { "" } else { " " }}${number(line, "id", 0)}"); assert line.contains("\"action\":\"open\"") } }
+                    if said != asks { std.r#test.fail_msg("a click asks for ${said}, not ${asks}") }
+                }
+                // The same by the socket, as a script does it.
+                assert r.asks("\"type\":\"invoke\",\"id\":\"activities\",\"action\":\"open\",\"arg\":12") == OK && number(r.worked(), "id", 0) == 12
+                assert r.asks("\"type\":\"invoke\",\"id\":\"activities\",\"action\":\"open\",\"arg\":99").contains("no activity 99")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the pointer on a ring has what is done and how far it is, and that goes on with it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                let bar = r.c.faces[r.c.face("scootbar") ?? 0].id
+                assert r.works("${item(11, "a", 1)},${item(12, "b", 2)}") == OK && r.rest(200)?
+                let seen: Vec<(i64, Vec<u8>)> = []
+                for part in [11u64, 12] {
+                    for off in [0i64, 1] { r.c.point(bar, r.ring_at(part) + off, 14); r.turn()? }
+                    assert r.rest(2000)? && r.b.pops.at(.Tip) is .Some(_)
+                    let f = r.c.faces[r.c.face("popup") ?? 0].clone()
+                    seen.push((f.place.from[0], f.picture.clone()))
+                }
+                assert seen[0].0 < seen[1].0 && seen[0].1 != seen[1].1
+                assert r.works("${item(11, "a", 1)},${item(12, "b", 77)}") == OK && r.rest(200)? && r.popup() != seen[1].1
+                // It is done: nothing is left to say of it there.
+                assert r.works("") == OK && r.rest(200)? && r.b.pops.at(.Tip) is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "however often it is told, each frame has one picture of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                assert r.works(item(3, "files", 0)) == OK && r.rest(200)?
+                let before = r.c.faces[r.c.face("scootbar") ?? 0].pictures
+                // Three hundred in as many milliseconds: twenty frames.
+                for i in 0..300i64 {
+                    assert r.works(item(3, "files", i % 101)) == OK
+                    std.sys.Clock.Test.advance(std.time.millis(1))
+                    r.c.serve()
+                    r.turn()?
+                }
+                let drawn = r.c.faces[r.c.face("scootbar") ?? 0].pictures - before
+                assert drawn > 10 && drawn <= 21
+                assert r.rest(200)?
+                assert r.asks("\"type\":\"query\",\"id\":\"activities\"").contains("\"value\":97}]")
+                r.close()
+            }
+        }?
+    }
+}

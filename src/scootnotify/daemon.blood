@@ -31,7 +31,7 @@ priv const ZONE_EVERY: u64 = 10_000
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime, Disk, Zone }
+enum Who { Bus, Wall, Door, Client(u64), Rule, Rings, RingsTime, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime, Disk, Zone }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -58,6 +58,9 @@ struct House {
     /// Watches the directory of the bar's socket; -1 while there is no need.
     watch: i32 = -1
     watches: Published = Published {}
+    /// Work that goes on is a ring in the bar, by a line of its own while there is any.
+    rings: Rings = Rings {}
+    strand: Vec<scootkit.control.Call> = []
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
@@ -137,7 +140,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
     let h = House.new(move link, move server, config, path, looks, move disks)?
     try {
         h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP, mut h.disks.reach)?)
-        h.s.headless = false
+        h.s.see()
         h.listen()
     } catch { Blind { why } => warn(why) }
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, now()) }
@@ -155,7 +158,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
 
 /// One that shows nothing yet.
 fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Config, path: str, looks: str, move disks: scootkit.disks.Disks) -> House needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } fails { Stopped } {
-    let h = House { link: move link, s: Service {}, server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path(), disks }
+    let h = House { link: move link, s: Service.blind(), server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path(), disks }
     h.s.machine = scootkit.base.machine_id()
     // Only that nobody's id is given out twice hangs on it.
     if h.ids != "" && !h.disks.answer([h.ids.clone()]) {
@@ -260,10 +263,13 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
     h.screen[0].hear(ns, mut wishes)?
     for w in wishes { h.grant(w, t) }
     if wishes.len() > 0 { h.s.tick(mut h.link.conn, t) }
+    if h.s.desk.cover(h.screen[0].covered()) { h.s.moved = true }
     let taken: Vec<u32> = []
     h.screen[0].presented(mut taken)
     for id in taken { h.s.desk.presented(id, t) }
     h.s.desk.pause(h.screen[0].holds(), t.at)
+    // First of all: what no bar shows may go to the history, which the center shows.
+    h.ring(t)
     if h.feed.bells != h.screen[0].bells { h.screen[0].set_bells(h.feed.bells) }
     if std.mem.replace(mut h.screen[0].pane.seeks, false) { h.feed.seek() }
     h.show_center(ns, t)?
@@ -285,6 +291,51 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
     let boxes = h.screen[0].brush.text.trouble()
     if boxes != "" { warn(boxes) }
     h.screen[0].sh.flush()?
+}
+
+/// Has the bar show as rings what it is to show so.
+priv fn House.ring(mut h: House, t: Now) needs { std.os.Libc, scootkit.sys.Sys } {
+    let step = h.rings.step(mut h.s.desk, t.at)
+    if step is .Hang | .Dial { h.unstring() }
+    let code: i32 = try {
+        match step {
+            .Dial => h.strand.push(scootkit.control.Call.to(h.bar_at, std.text.from_utf8_lossy(h.rings.line))?)
+            .Say => h.strand[0].say(h.rings.line)?
+            .Nothing | .Hang => {}
+        }
+        0
+    } catch { std.os.Errno { code } => code }
+    if code != 0 {
+        h.unstring()
+        h.rings.lost(mut h.s.desk, t.at + SOON_AGAIN)
+    }
+    h.s.tell(mut h.link.conn, t)
+}
+
+/// Lets go of the line to the bar.
+fn House.unstring(mut h: House) needs { std.os.Libc } {
+    for c in h.strand { c.close() }
+    h.strand.clear()
+}
+
+/// Hears what the bar says of the rings.
+priv fn House.hear_rings(mut h: House, t: Now) needs { std.os.Libc } {
+    while h.strand.len() > 0 {
+        let line = try { h.strand[0].next_line(0)? } catch { std.os.Errno { code } => {
+            if code == std.os.ETIMEDOUT { return }
+            Option<str>.None
+        } }
+        let word: Word = if line is .Some(l) { read_word(l) } else { .Refused }
+        match word {
+            .Took => h.rings.took(mut h.s.desk, t)
+            .Open(id) => { let _ = h.s.desk.take_out(id) }
+            .Other => {}
+            .Refused => {
+                h.unstring()
+                h.rings.lost(mut h.s.desk, t.at + (if line is .Some(_) { LATER_AGAIN } else { SOON_AGAIN }))
+            }
+        }
+    }
 }
 
 /// The same for the center.
@@ -393,10 +444,10 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Clock, std.sys.Fs, std.sy
 }
 
 /// Does what a click asked for.
-priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
+fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     match w {
         .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
-        .ClearAll => h.s.desk.dismiss_all()
+        .ClearAll => h.s.desk.dismiss_up()
         .Click => {}
         .Past(p) => h.serve_plea(p, t)
         .Act { id, key, token } => {
@@ -460,6 +511,7 @@ fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys
     }
     for i in 0..h.launcher.len() { turn.on(h.launcher.fd(i), scootkit.turn.IN, .Rule) }
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
+    if h.strand.len() > 0 { turn.on(h.strand[0].socket(), scootkit.turn.IN, .Rings) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
     turn.on(Zone.fd(), scootkit.turn.IN, .Zone)
@@ -482,6 +534,7 @@ fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys
     }
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
+    alarm(mut turn, .RingsTime, h.rings.due())
     alarm(mut turn, .Hurry, if h.s.waits() { .Some(now().at + 10) } else { .None })
     if h.s.quiet.wake != h.wall_at {
         h.wall_at = h.s.quiet.wake
@@ -507,10 +560,11 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
             h.s.quiet.moved()
         }
         .Bar => h.hear_bar()
+        .Rings => h.hear_rings(now())
         // The one that is asked is no news.
         .BarWatch => { if h.appeared() && !(h.feed.asking() && published(h.bar_at, true) == h.called) { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
+        .BarTime | .RingsTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
         .Scoot => h.hear_scoot()
         .Zone => {}
@@ -605,9 +659,10 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Stdio, std.sys.Fs, s
 }
 
 priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let n = h.s.desk.cards.len()
-    if id is .None && n == 0 { return say_error(mut h.said, "no notification to go to") }
-    let i = if id is .Some(k) { h.s.desk.card(k) } else { Option<u64>.Some(n - 1) }
+    let newest: Option<u64> = .None
+    for k in 0..h.s.desk.cards.len() { if h.s.desk.cards[k].stands() { newest = .Some(k) } }
+    if id is .None && newest is .None { return say_error(mut h.said, "no notification to go to") }
+    let i = if id is .Some(k) { h.s.desk.card(k) } else { newest }
     let .Some(at) = i else { return say_error(mut h.said, "unknown notification id ${id ?? 0}") }
     h.visit(h.s.desk.cards[at].id, "", t)
     done(mut h.said)

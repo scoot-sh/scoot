@@ -7,12 +7,13 @@ import type { PopupKind } from "../../state"
 import type { BarLook } from "../../tokens/resolve"
 import { DEFAULT_GLYPHS, volumeIcon } from "../icons"
 import { appColor } from "../../tokens/app-color"
+import type { Activity } from "../activities"
 
 export type ModClass = "normal" | "warn" | "urgent" | "muted"
 
 export interface ModView {
   id: string
-  kind: "std" | "ws" | "tray" | "minimap" | "bell" | "agent"
+  kind: "std" | "ws" | "tray" | "minimap" | "bell" | "agent" | "activities"
   /** The bell's badge: the unread count, absent at 0. */
   badge?: number
   /** The bell's badge class: urgent while a counted notification is critical. */
@@ -26,11 +27,13 @@ export interface ModView {
   label: string
   /** The window title's app-color dot (scootbar's `app-dot`): its fill. */
   dot?: string
+  /** What goes on, for the rings. */
+  activities?: Activity[]
 }
 
 export const ALL_MODULES = {
   left: ["workspaces", "minimap", "window-title", "media"],
-  center: ["clock"],
+  center: ["clock", "activities"],
   right: ["agent", "tray", "notifications", "looks", "microphone", "volume", "brightness", "bluetooth", "network", "battery", "power"],
 }
 
@@ -54,6 +57,8 @@ export interface Sample {
   dnd: boolean
   /** What an agent at work says it does; null while none is. */
   agent: string | null
+  /** The work that notifications tell the progress of. */
+  activities: Activity[]
 }
 
 export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boolean): ModView | null {
@@ -122,6 +127,10 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
       // scootbar's agent module: a chip while an agent is at work, else no space.
       if (s.agent === null) return null
       return { id, kind: "agent", text: s.agent ? `Agent · ${s.agent}` : "Agent", cls: "normal", binding: false, maxWidth: 280, label: "Agent" }
+    case "activities":
+      // scootbar's activities module: a ring for each, else no space.
+      if (s.activities.length === 0) return null
+      return { id, kind: "activities", text: s.activities.map((a) => `${a.app} ${a.value}%`).join(" · "), activities: s.activities, cls: "normal", binding: true, label: "Activities" }
     case "looks":
       return { id, kind: "std", icon: DEFAULT_GLYPHS.looks, text: s.look, cls: "normal", binding: true, popup: "looks", label: "Looks" }
     case "power":

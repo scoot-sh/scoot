@@ -847,3 +847,44 @@ test "a zone on a disk of this machine is known without another process" {
         }?
     }
 }
+
+priv fn Rig.works(mut r: Rig, value: Option<u8>, over: u32) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped } {
+    r.h.s.post(Arrival { note: Note { app: "files", summary: "Copying", value }, replaces: over }, mut r.h.link.conn, r.now())
+    r.pass(96)?
+}
+
+test "work is a ring in the bar for as long as there is one, and a card when it is done or the bar is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.bar.rings = true
+                r.works(.Some(10), 0)?
+                let id = r.h.s.desk.cards[0].id
+                // Nothing of it was ever on the stack.
+                assert r.c.face("scootnotify") is .None && r.bar.told.contains("\"value\":10") && !r.bar.shows.contains("\"count\":1")
+                r.works(.Some(70), id)?
+                assert r.c.face("scootnotify") is .None && r.bar.told.contains("\"value\":70")
+                // A click there.
+                r.bar.server.publish(4, std.bytes.of_str("{\"type\":\"activity\",\"action\":\"open\",\"id\":${id}}\n"))
+                r.pass(96)?
+                assert r.c.face("scootnotify") is .Some(_) && r.h.strand.len() == 0
+                r.pass(12_000)?
+                assert r.c.face("scootnotify") is .None && r.h.strand.len() == 1 && r.cards() == 1
+                // The bar goes.
+                r.bar.server.release()
+                r.pass(96)?
+                assert r.c.face("scootnotify") is .Some(_) && r.h.strand.len() == 0
+                r.bar.server = scootkit.control.Server.claim("scootbar", r.h.bar_at)?
+                r.pass(1000)?
+                r.works(.Some(80), id)?
+                r.pass(496)?
+                assert r.c.face("scootnotify") is .None && r.cards() == 1
+                r.works(.None, id)?
+                assert r.c.face("scootnotify") is .Some(_) && r.h.strand.len() == 0 && r.cards() == 1
+                r.close()
+            }
+        }?
+    }
+}

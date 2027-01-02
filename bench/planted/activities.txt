@@ -1,0 +1,194 @@
+# Work that goes on as rings in the bar (scootbar/activities, scootbar/rings, scootnotify/rings).
+
+<<<< scootbar/activities.blood  # a value past the end is drawn as it is said
+    x.value = std.num.clamp(percent, 0, 100).to_u8()
+====
+    x.value = std.num.clamp(percent, 0, 255).to_u8()
+>>>>
+
+<<<< scootbar/activities.blood  # half a list that is wrong is taken
+        if wrong != "" { return wrong }
+        for k in 0..i { if a.next.all[k].id == a.next.all[i].id { return "an activity's `id` is there twice" } }
+====
+        if wrong != "" { std.mem.swap(mut a.now, mut a.next); return wrong }
+        for k in 0..i { if a.next.all[k].id == a.next.all[i].id { return "an activity's `id` is there twice" } }
+>>>>
+
+<<<< scootbar/activities.blood  # five have a ring
+pub const MOST: u64 = 4
+====
+pub const MOST: u64 = 5
+>>>>
+
+<<<< scootbar/activities.blood  # news of how far it is are not drawn
+priv fn Activity.same(x: Activity, y: Activity) -> bool { x.id == y.id && x.value == y.value && x.hue == y.hue && x.app.view_of().eq(y.app) && x.summary.view_of().eq(y.summary) }
+====
+priv fn Activity.same(x: Activity, y: Activity) -> bool { x.id == y.id && x.hue == y.hue && x.app.view_of().eq(y.app) && x.summary.view_of().eq(y.summary) }
+>>>>
+
+<<<< scootbar/activities.blood  # the number stands for the last ring as well
+        if part == REST && i < rings || part != REST && part != 0 && x.id.to_u64() != part { continue }
+====
+        if part == REST && i + 1 < rings || part != REST && part != 0 && x.id.to_u64() != part { continue }
+>>>>
+
+<<<< scootbar/rings.blood  # rings are taken by a bar that is hidden
+    if b.hide || b.hidden { return "the bar is hidden" }
+====
+>>>>
+
+<<<< scootbar/rings.blood  # the rings stay of one who is gone
+    b.worker = 0
+    b.modules.activities.clear()
+====
+    b.worker = 0
+>>>>
+
+<<<< scootbar/rings.blood  # rings that have no room are kept
+    b.cramped = std.sys.Clock.now() + CRAMPED_NS
+    b.mind_work()
+====
+>>>>
+
+<<<< scootbar/rings.blood  # two tell of work at a time
+        if b.server.find(b.worker) is .Some(old) { b.server.end(old) }
+====
+        if b.server.find(b.worker) is .Some(old) { let _ = old }
+>>>>
+
+<<<< scootbar/rings.blood  # a click on the number opens the rings
+    for i in rings..b.modules.activities.len() { let _ = b.open_work(b.modules.activities.at(i).id.to_i64()) }
+====
+    for i in 0..b.modules.activities.len() { let _ = b.open_work(b.modules.activities.at(i).id.to_i64()) }
+>>>>
+
+<<<< scootbar/answers.blood  # who tells of work may ask anything
+    if tells && request != .Activities { return b.error(SUBSCRIBED) }
+====
+>>>>
+
+<<<< scootkit/gauge.blood  # a ring more than half full is one that is less
+            let done = if share == 0 { 0.0 } else if share == 100 { 1.0 } else if share <= 50 { std.f32.min(past, short) } else { std.f32.max(past, short) }
+====
+            let done = if share == 0 { 0.0 } else if share == 100 { 1.0 } else if share <= 100 { std.f32.min(past, short) } else { std.f32.max(past, short) }
+>>>>
+
+<<<< scootkit/control.blood  # one the app has use for takes a place
+    for c in s.conns { if c.kinds != 0 && !c.apart { count += 1 } }
+====
+    for c in s.conns { if c.kinds != 0 { count += 1 } }
+>>>>
+
+<<<< scootnotify/rings.blood  # a bar that does not answer is waited for
+        if at >= until {
+            r.lost(mut d, at + LATER_AGAIN)
+            return .Hang
+        }
+====
+>>>>
+
+<<<< scootnotify/rings.blood  # the cards stay away when the bar goes
+    r.line.clear()
+    d.unring()
+====
+    r.line.clear()
+>>>>
+
+<<<< scootnotify/desk.blood  # something critical is only a ring
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 100 }
+====
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && (n.value ?? 100) < 100 }
+>>>>
+
+<<<< scootnotify/desk.blood  # all is a ring still at the end
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 100 }
+====
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 101 }
+>>>>
+
+<<<< scootnotify/desk.blood  # a ring that nobody hears of stays for good
+    .Ring(.Some(at + (if c.renewed { NEWS } else { FIRST })))
+====
+    .Ring(.None)
+>>>>
+
+<<<< scootnotify/desk.blood  # the volume is a ring
+    let lease: Lease = if !keep || a.passing || brief { .Never } else if named { .Own } else { .Usual }
+====
+    let lease: Lease = if !keep || brief { .Never } else if named { .Own } else { .Usual }
+>>>>
+
+<<<< scootnotify/desk.blood  # Clear all takes the rings as well
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => c.stands() && !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
+====
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
+>>>>
+
+<<<< scootbar/rings.blood  # some rings are seen, and not that there are more
+        if o.items[slot].span.hi - o.items[slot].span.lo >= o.items[slot].width { return }
+====
+        if o.items[slot].span.hi - o.items[slot].span.lo >= 24 { return }
+>>>>
+
+<<<< scootnotify/desk.blood  # what comes of work comes up in spite of do-not-disturb
+            if ring && !goes && (waits || v.hide) {
+====
+            if ring && !goes && v.hide {
+>>>>
+
+<<<< scootnotify/desk.blood  # a start and its end at once come up in spite of do-not-disturb
+            let ring = !d.cards[i].stands() || d.cards[i].stay == .Waiting && !d.cards[i].opened && d.cards[i].goes_on()
+====
+            let ring = !d.cards[i].stands()
+>>>>
+
+<<<< scootnotify/desk.blood  # do-not-disturb holds rings back
+    let held = v.hide || waits && !silent
+====
+    let held = v.hide || waits
+>>>>
+
+<<<< scootnotify/desk.blood  # work that is held comes up when the bar goes
+        if silent { d.stow(i) } else { i += 1 }
+====
+        i += 1
+>>>>
+
+<<<< scootnotify/desk.blood  # one that was opened is a ring again, bar or not
+            d.cards[i].opened = false
+            d.out.push(.Moved(d.cards[i].id))
+            d.lift(i)
+====
+            d.cards[i].opened = false
+            d.out.push(.Moved(d.cards[i].id))
+            d.cards[i].stay = d.cards[i].ring_end(at)
+>>>>
+
+<<<< scootnotify/rings.blood  # a card that the bar shows as a ring is not told of again
+    if r.strand is .Live && r.next == r.line && !d.unsure(r.ids) { return .Nothing }
+====
+    if r.strand is .Live && r.next == r.line { return .Nothing }
+>>>>
+
+<<<< scootnotify/service.blood  # without a screen work waits for a bar
+pub fn Service.blind() -> Service { Service { desk: Desk { again: 0xffff_ffff_ffff_ffff } } }
+====
+pub fn Service.blind() -> Service { Service {} }
+>>>>
+
+<<<< scootnotify/desk.blood  # a fullscreen window makes cards of the rings
+        if !d.cards[i].stands() || !d.holds_back(d.cards[i]) { continue }
+====
+        if !d.holds_back(d.cards[i]) { continue }
+>>>>
+
+<<<< scootnotify/desk.blood  # one that was opened is nowhere once a window is fullscreen
+        if d.cards[i].goes_on() { d.cards[i].opened = false }
+====
+>>>>
+
+<<<< scootnotify/desk.blood  # a ring is opened behind a fullscreen window
+    if d.cards[i].stands() || d.holds_back(d.cards[i]) { return false }
+====
+    if d.cards[i].stands() { return false }
+>>>>

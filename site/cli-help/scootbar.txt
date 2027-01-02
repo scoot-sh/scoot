@@ -108,8 +108,9 @@ Modules:
                            marks where a separator goes: that section then
                            draws only there, and a list with none draws every
                            gap, as before.
-                           Modules: agent, battery, bluetooth, brightness, clock, looks, media,
-            microphone, minimap, network, power, tray, volume, window-title, workspaces
+                           Modules: activities, agent, battery, bluetooth, brightness, clock,
+            looks, media, microphone, minimap, network, power, tray, volume, window-title,
+            workspaces
      --padding N          logical pixels either side of each module, 0 to 1024
                            (default 8)
      --spacing N          logical pixels between neighbouring modules, 0 to
@@ -160,6 +161,12 @@ Agent (the agent module):
     the agent's color (scootctl agent status), cut with an ellipsis past
     agent.max-width. Nothing is shown while no agent is live. Needs scoot:
     it subscribes to scoot's agent event, and is unavailable elsewhere
+Activities (the activities module):
+    a ring for each notification that tells how far its work is, in the
+    app's color with its first letter: a download, a build. scootnotify
+    sends them and shows the result as a card. At most four, and `+N` for
+    the rest; a click on one brings its card up. Nothing is shown while
+    nothing goes on
 Volume (the volume module):
     the default sink's level in percent, dimmed while muted, with an icon
     for the level (muted, low, medium, high); a scroll changes it by

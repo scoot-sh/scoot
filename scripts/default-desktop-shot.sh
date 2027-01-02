@@ -79,6 +79,10 @@
 #              LOOK-agent.json
 #   QUIT       `1` also presses the quit keys: LOOK-quit.png (the card that
 #              asks back, over the windows), and takes the answer no
+#   ACTIVITY   `1` also has three apps tell how far their work is, the
+#              pointer on the first: LOOK-activity.png (their rings in the
+#              bar and a tooltip), and the bar's `query activities` as
+#              LOOK-activity.json
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -461,5 +465,18 @@ if [ "${AGENT:-}" = 1 ]; then
   scootbar msg query agent >"$OUT/$LOOK-agent.json" 2>&1 || true
   scoot msg agent end >/dev/null
   ls -l "$OUT/$LOOK-agent.png"
+fi
+if [ "${ACTIVITY:-}" = 1 ]; then
+  scootnotify msg center close >/dev/null 2>&1 || true
+  notify foot "Compiling scoot" "" 1 value i 63
+  notify firefox "Downloading blood-1.8.tar.zst" "" 1 value i 24
+  notify nautilus "Copying 212 photos" "" 1 value i 88
+  sleep 0.8
+  # shellcheck disable=SC2046 # two numbers
+  scoot msg pointer move $(scootbar msg layout | jq -r '.outputs[0] | .modules[] | select(.id == "activities") | "\(.x + 20) \(.y + .height / 2 | floor)"') >/dev/null
+  sleep 1.2
+  scoot msg screenshot --out "$OUT/$LOOK-activity.png" >/dev/null
+  scootbar msg query activities >"$OUT/$LOOK-activity.json"
+  ls -l "$OUT/$LOOK-activity.png"
 fi
 ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-switcher.png" "$OUT/$LOOK-center.png"

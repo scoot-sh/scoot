@@ -52,6 +52,8 @@ priv struct Conn {
     since: Option<u64> = .None
     /// The event kinds it subscribed to; it then carries nothing else.
     kinds: u32 = 0
+    /// It is no subscriber as others are, and takes none of their places.
+    apart: bool = false
     /// Nothing more will be read: close once the answers are out.
     ended: bool = false
     dead: bool = false
@@ -332,11 +334,27 @@ pub fn Server.subscribed(s: Server, i: u64) -> bool { s.conns[i].kinds != 0 }
 /// Dedicates client `i` to events of `kinds`; false when enough are.
 pub fn Server.subscribe(mut s: Server, i: u64, kinds: u32) -> bool {
     let count: u64 = 0
-    for c in s.conns { if c.kinds != 0 { count += 1 } }
+    for c in s.conns { if c.kinds != 0 && !c.apart { count += 1 } }
     if count >= s.limits.subscribers { return false }
     s.conns[i].kinds = kinds
     true
 }
+
+/// Gives client `i` what is published for `kind`, however many subscribed: it is one the
+/// app itself has use for, and the app sees to it that there are few.
+pub fn Server.dedicate(mut s: Server, i: u64, kind: u32) {
+    s.conns[i].kinds = kind
+    s.conns[i].apart = true
+}
+
+/// Lets go of client `i` once it has been sent everything.
+pub fn Server.end(mut s: Server, i: u64) {
+    s.conns[i].ended = true
+    s.settle(i)
+}
+
+/// Whether client `i` still says or hears anything.
+pub fn Server.lives(s: Server, i: u64) -> bool { !s.conns[i].dead && !s.conns[i].ended }
 
 /// Queues `text`, a whole line, for client `i`.
 pub fn Server.reply(mut s: Server, i: u64, text: [u8]) { s.conns[i].out.push_bytes(text) }

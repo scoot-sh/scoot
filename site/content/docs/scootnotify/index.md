@@ -29,9 +29,9 @@ wait with their clocks stopped.
 - Shows one card per notification: the app's icon or initial on the
   app's own color, the summary, the body, an image, up to four action
   buttons and a "foot · now" meta line. A non-critical card whose latest
-  update carries a progress hint (`value`) is a one-line capsule with a
-  progress ring instead; the update that drops the hint grows it into the
-  full card, and a critical card stays full. A
+  update carries a progress hint (`value`) is a [ring in the
+  bar](./configure.md#progress-in-the-bar) until the result arrives, or a
+  one-line capsule with a progress ring where no bar shows it. A
   click on the card focuses the window the notification came from, then
   runs its `default` action. See [The card](./configure.md#the-card).
 - Takes a touch as a left click: a tap on a card's close box dismisses

@@ -1,0 +1,197 @@
+/// Work that apps have going on: a ring for each, in the app's color, filled as far as
+/// the work is, with the app's first letter in it. scootnotify says which there are, on a
+/// connection of its own, and has them as cards again once that ends.
+namespace scootbar.activities
+
+pub struct Activity {
+    /// The notification it is of.
+    pub id: u32 = 0
+    pub app: Vec<u8> = []
+    pub summary: Vec<u8> = []
+    /// Of the app, in degrees; NONE for the bar's own accent.
+    pub hue: u32 = scootkit.hue.NONE
+    /// In percent.
+    pub value: u8 = 0
+}
+
+/// Some of them, in memory that is kept for the next.
+priv struct Shelf {
+    all: Vec<Activity> = []
+    used: u64 = 0
+}
+
+pub struct Activities {
+    priv now: Shelf = Shelf {}
+    /// What is being read: nothing of it counts until all of it can be.
+    priv next: Shelf = Shelf {}
+    /// One more with every change, so that each is drawn.
+    priv turn: u32 = 0
+}
+
+pub fn Activities.none() -> Activities { Activities {} }
+
+/// So many have a ring; the rest are a number after them.
+pub const MOST: u64 = 4
+/// So many are taken in.
+pub const MAX: u64 = 64
+/// Bytes of a name and of a summary that are kept.
+const MAX_NAME: u64 = 64
+const MAX_SUMMARY: u64 = 200
+/// What of a module's rings the number after them is, for who asks by the place.
+pub const REST: u64 = 0xffff_ffff_ffff_ffff
+
+pub fn Activities.len(a: Activities) -> u64 { a.now.used }
+
+pub fn Activities.at(a: Activities, i: u64) -> view Activity from { a } { a.now.all[i] }
+
+pub fn Activities.find(a: Activities, id: i64) -> Option<u64> {
+    for i in 0..a.now.used { if a.now.all[i].id.to_i64() == id { return .Some(i) } }
+    .None
+}
+
+/// How many have a ring, and how many do not.
+pub fn Activities.split(a: Activities) -> (u64, u64) {
+    let rings = std.num.min(a.now.used, MOST)
+    (rings, a.now.used - rings)
+}
+
+pub fn Activities.clear(mut a: Activities) {
+    a.now.used = 0
+    a.turn += 1
+}
+
+/// Takes the `items` of `root` for all there are. Returns why not; then nothing changes.
+pub fn Activities.take(mut a: Activities, root: std.json.DocNode) -> str {
+    let .Some(items) = root.get("items") else { return "`activities` needs `items` (a list)" }
+    if !items.is_array() { return "`activities` needs `items` (a list)" }
+    if items.len() > MAX { return "`activities` takes at most ${MAX} items" }
+    a.next.used = 0
+    for i in 0..items.len() {
+        let .Some(node) = items.at(i) else { break }
+        if a.next.all.len() == i { a.next.all.push(Activity {}) }
+        let wrong = a.next.all[i].read(node)
+        if wrong != "" { return wrong }
+        for k in 0..i { if a.next.all[k].id == a.next.all[i].id { return "an activity's `id` is there twice" } }
+        a.next.used = i + 1
+    }
+    if !a.next.same(a.now) { a.turn += 1 }
+    std.mem.swap(mut a.now, mut a.next)
+    ""
+}
+
+priv fn Activity.read(mut x: Activity, node: std.json.DocNode) -> str {
+    if !node.is_object() { return "an activity is one JSON object" }
+    let id = if node.get("id") is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+    if id == 0 || id > 0xffff_ffff { return "an activity's `id` takes a notification's id" }
+    x.id = id.to_u32()
+    let value: Option<i64> = if node.get("value") is .Some(n) { n.as_i64() } else { .None }
+    let .Some(percent) = value else { return "an activity's `value` takes a whole number, in percent" }
+    x.value = std.num.clamp(percent, 0, 100).to_u8()
+    x.hue = scootkit.hue.NONE
+    if node.get("hue") is .Some(n) && n.as_u64() is .Some(degrees) { x.hue = (degrees % 360).to_u32() }
+    x.app.clear()
+    if node.get("app") is .Some(n) && n.as_str_bytes() is .Some(name) { scootkit.text.push_clean(mut x.app, name, MAX_NAME) }
+    x.summary.clear()
+    if node.get("summary") is .Some(n) && n.as_str_bytes() is .Some(text) { scootkit.text.push_clean(mut x.summary, text, MAX_SUMMARY) }
+    ""
+}
+
+priv fn Activity.same(x: Activity, y: Activity) -> bool { x.id == y.id && x.value == y.value && x.hue == y.hue && x.app.view_of().eq(y.app) && x.summary.view_of().eq(y.summary) }
+
+priv fn Shelf.same(s: Shelf, t: Shelf) -> bool {
+    if s.used != t.used { return false }
+    for i in 0..s.used {
+        if !s.all[i].same(t.all[i]) { return false }
+    }
+    true
+}
+
+/// "files 42% · disk 7%", and a line for each as the tooltip.
+pub fn Activities.show(a: Activities, mut v: scootbar.view.View) {
+    v.clear()
+    v.mark = a.turn
+    for i in 0..a.now.used {
+        if i > 0 { v.text.push_str(" · ") }
+        a.now.all[i].level(mut v.text)
+    }
+    a.tip(0, mut v.tip)
+}
+
+priv fn Activity.level(x: Activity, mut out: Vec<u8>) {
+    if x.app.len() > 0 {
+        out.push_bytes(x.app)
+        out.push_byte(' ')
+    }
+    out.push_u64(x.value.to_u64())
+    out.push_byte('%')
+}
+
+/// Writes the tooltip of the ring of notification `part`, of those without a ring for
+/// REST, or of all for 0.
+pub fn Activities.tip(a: Activities, part: u64, mut out: Vec<u8>) {
+    out.clear()
+    let (rings, _) = a.split()
+    for i in 0..a.now.used {
+        let x = a.now.all[i]
+        if part == REST && i < rings || part != REST && part != 0 && x.id.to_u64() != part { continue }
+        if out.len() > 0 { out.push_byte('\n') }
+        if x.summary.len() > 0 {
+            out.push_bytes(x.summary)
+            // One alone has the room for a line of its own.
+            out.push_str(if part == x.id.to_u64() { "\n" } else { " · " })
+        }
+        x.level(mut out)
+    }
+}
+
+/// The rest of what is known, for a query.
+pub fn Activities.value(a: Activities, mut out: Vec<u8>) {
+    out.push_str(",\"value\":[")
+    for i in 0..a.now.used {
+        let x = a.now.all[i]
+        out.push_str(if i > 0 { ",{\"id\":" } else { "{\"id\":" })
+        out.push_u64(x.id.to_u64())
+        out.push_str(",\"app\":")
+        scootkit.text.quote(mut out, x.app)
+        out.push_str(",\"summary\":")
+        scootkit.text.quote(mut out, x.summary)
+        out.push_str(",\"value\":")
+        out.push_u64(x.value.to_u64())
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+}
+
+/// The rings' measures in device pixels, for text of `em` in a bar of `height`.
+@derive(Copy, Eq)
+pub struct Row {
+    pub side: i64
+    pub gap: i64
+    pub stroke: i64
+    /// Of the letter in a ring, and of the number after them.
+    pub letter: f32
+    pub number: f32
+}
+
+pub fn Row.of(em: f32, height: i64) -> Row {
+    let side = std.num.max(std.num.min((em * 1.5).round().to_i64(), height), 1)
+    Row { side, gap: std.num.max((em * 0.45).round().to_i64(), 1), stroke: std.num.max((side.to_f32() * 0.12).round().to_i64(), 1), letter: em * 0.64, number: em * 0.85 }
+}
+
+/// Where ring `i` begins, from where the first does.
+pub fn Row.at(r: Row, i: u64) -> i64 { i.to_i64() * (r.side + r.gap) }
+
+/// How wide `rings` are, and the number after them that is `number` wide; 0 for none.
+pub fn Row.width(r: Row, rings: u64, number: i64) -> i64 { if rings == 0 { 0 } else { r.at(rings) - r.gap + (if number > 0 { r.gap + number } else { 0 }) } }
+
+/// Which of `rings` is at `x`, each with the gap after it: `rings` itself for what
+/// follows them.
+pub fn Row.hit(r: Row, x: i64, rings: u64) -> u64 { if x < 0 { 0 } else { std.num.min((x / (r.side + r.gap)).to_u64(), rings) } }
+
+/// What is at `x` of the rings: a notification's id, or REST; 0 while there are none.
+pub fn Activities.part(a: Activities, r: Row, x: i64) -> u64 {
+    let (rings, rest) = a.split()
+    if rings == 0 { return 0 }
+    let i = r.hit(x, rings)
+    if i == rings && rest > 0 { REST } else { a.now.all[std.num.min(i, rings - 1)].id.to_u64() }
+}

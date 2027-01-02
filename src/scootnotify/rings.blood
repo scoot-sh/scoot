@@ -1,0 +1,134 @@
+/// The cards that the bar shows as rings while their work goes on: which those are, what
+/// the bar is told of them, and that they come up as cards when it shows none. No socket
+/// in here: the daemon has the line to the bar, and says what came of it.
+namespace scootnotify
+
+/// Where the line to the bar stands; all in milliseconds.
+@derive(Copy, Eq, Show)
+pub enum Strand {
+    /// There is none.
+    Off
+    /// It was told the rings, and is to answer before this.
+    Asking(u64)
+    /// It shows what it was told.
+    Live
+}
+
+/// What the daemon is to do with the line.
+@derive(Copy, Eq, Show)
+pub enum Chore { Nothing, Dial, Say, Hang }
+
+/// What the bar says on it.
+@derive(Copy, Eq, Show)
+pub enum Word { Took, Refused, Open(u32), Other }
+
+pub struct Rings {
+    strand: Strand = .Off
+    /// The cards it was told of last, and how.
+    priv ids: Vec<u32> = []
+    priv more: Vec<u32> = []
+    pub line: Vec<u8> = []
+    priv next: Vec<u8> = []
+}
+
+/// As many as the bar is told of. Those beyond stay cards.
+pub const MAX_RINGS: u64 = 32
+/// For so long a new card waits for the bar to say that it shows it; and one that shows
+/// rings already may be busy for longer.
+priv const RING_WAIT: u64 = 1000
+priv const RING_BUSY: u64 = 3000
+/// A bar that went may be back soon; one that has no rings, or does not answer, is not
+/// asked with each new notification.
+pub const SOON_AGAIN: u64 = 1000
+pub const LATER_AGAIN: u64 = 10_000
+/// Bytes of a name and of a summary.
+priv const MAX_NAME: u64 = 64
+priv const MAX_LINE: u64 = 200
+
+/// Brings the rings up to the desk, and says what is to be done.
+pub fn Rings.step(mut r: Rings, mut d: Desk, at: u64) -> Chore {
+    if r.strand is .Asking(until) {
+        if at >= until {
+            r.lost(mut d, at + LATER_AGAIN)
+            return .Hang
+        }
+        // What came since waits for its turn, unseen.
+        d.bind(MAX_RINGS, mut r.more)
+        d.hush()
+        return .Nothing
+    }
+    if r.strand is .Off && (at < d.again || !d.has_rings()) {
+        d.hush()
+        return .Nothing
+    }
+    d.bind(MAX_RINGS, mut r.ids)
+    d.hush()
+    if r.ids.len() == 0 {
+        r.strand = .Off
+        r.line.clear()
+        return .Hang
+    }
+    r.next.clear()
+    say_rings(mut r.next, d, r.ids)
+    if r.strand is .Live && r.next == r.line && !d.unsure(r.ids) { return .Nothing }
+    std.mem.swap(mut r.next, mut r.line)
+    let first = r.strand is .Off
+    r.strand = .Asking(at + (if first { RING_WAIT } else { RING_BUSY }))
+    if first { .Dial } else { .Say }
+}
+
+/// The bar shows what it was told.
+pub fn Rings.took(mut r: Rings, mut d: Desk, now: Now) {
+    if !(r.strand is .Asking(_)) { return }
+    r.strand = .Live
+    d.ringed(r.ids, now)
+}
+
+/// The line is gone: all are cards, and the bar is not asked before `again`.
+pub fn Rings.lost(mut r: Rings, mut d: Desk, again: u64) {
+    r.strand = .Off
+    d.again = again
+    r.line.clear()
+    d.unring()
+}
+
+/// When the bar should have answered.
+pub fn Rings.due(r: Rings) -> Option<u64> { if r.strand is .Asking(until) { .Some(until) } else { .None } }
+
+priv fn say_rings(mut o: Vec<u8>, d: Desk, ids: [u32]) {
+    o.push_str("{\"protocol\":1,\"type\":\"activities\"")
+    member(mut o, "items")
+    o.push_byte('[')
+    let first = true
+    for id in ids {
+        let .Some(i) = d.card(id) else { continue }
+        let n = d.cards[i].note
+        o.push_str(if first { "{" } else { ",{" })
+        first = false
+        say_number(mut o, "id", id.to_u64())
+        say_text(mut o, "app", cut(n.app, MAX_NAME))
+        let hue = n.hue()
+        if hue != scootkit.hue.NONE { say_number(mut o, "hue", hue.to_u64()) }
+        say_number(mut o, "value", (n.value ?? 0).to_u64())
+        say_text(mut o, "summary", cut(n.summary, MAX_LINE))
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+    close(mut o)
+}
+
+/// What `line` from the bar says.
+pub fn read_word(line: str) -> Word {
+    let doc = try { std.json.Doc.parse(line)? } catch { std.json.Bad { .. } => return .Other }
+    match text_in(doc.root(), "type") {
+        "ok" => .Took
+        "error" => .Refused
+        "activity" => {
+            if text_in(doc.root(), "action") != "open" { return .Other }
+            let .Some(id) = doc.root().get("id") else { return .Other }
+            let n = id.as_u64() ?? 0
+            if n > 0 && n <= 0xffff_ffff { .Open(n.to_u32()) } else { .Other }
+        }
+        _ => .Other
+    }
+}

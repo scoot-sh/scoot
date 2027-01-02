@@ -73,6 +73,15 @@ test "a call is read as it was meant" {
     assert a.note.value == Option<u8>.Some(100)
 }
 
+test "what goes past, as a volume, is told from work that goes on" {
+    for (key, want) in [("x-canonical-private-synchronous", true), ("x-dunst-stack-tag", true), ("category", false)] {
+        let h = begun("Sound", "", "Volume", "", [])
+        h.text(key, "volume")
+        let a = read_notify(h.sent(-1)) ?? Arrival { note: Note { app: "refused" } }
+        assert a.note.app == "Sound" && a.passing == want
+    }
+}
+
 test "hints of the wrong type are passed over" {
     let h = begun("a", "", "", "", ["lonely"])
     h.text("urgency", "2")

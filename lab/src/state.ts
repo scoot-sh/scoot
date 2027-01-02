@@ -71,7 +71,7 @@ export interface WorkspaceModel {
   followsSubject?: boolean
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "quit", "lock", "greeter", "agent", "authkit"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "quit", "lock", "greeter", "agent", "activities", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -206,6 +206,8 @@ export const state = reactive({
     greeter: false,
     /** An AI agent driving the desktop (scootctl agent status). */
     agent: false,
+    /** Work that notifications tell the progress of, as rings in the bar (scene/activities.ts). */
+    activities: false,
     /** The auth kit's showcase (src/scene/auth/): the lock and greeter components. */
     authkit: false,
   } as Record<SurfaceKey, boolean>,
