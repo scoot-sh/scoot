@@ -81,6 +81,14 @@ pub struct Options {
     pub invalid: Vec<str> = []
     /// The file they are from.
     pub text: Vec<u8> = []
+    /// What set each of `values`, and what the config says of outputs, as
+    /// "outputs.DP-1.scale".
+    pub from: Vec<ipc.SettingSource> = []
+    pub fixed: Vec<str> = []
+    /// The settings file that was read with it.
+    pub kept: scoot.saved.Kept = scoot.saved.Kept {}
+    /// The look that lies under them.
+    pub sheet: Option<scoot.worn.Sheet> = .None
     /// How long the look takes to come.
     pub fade: Option<scootkit.ease.Fade> = .None
     /// X programs can run; and how they are drawn on a scale between whole ones.
@@ -96,7 +104,7 @@ pub fn usual() -> Options { parse([]) catch { Refused { .. } => Options {} } }
 pub fn parse(text: [u8]) -> Options fails { Refused } { parse_over(text, .None)? }
 
 /// The same over the look that is worn.
-pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } { parse_from(usual_values(), text, under)? }
+pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } { parse_from(usual_values(), text, under, [])? }
 
 /// What is set where neither says anything.
 pub fn usual_values() -> Vec<scoot.settings.Value> {
@@ -107,12 +115,16 @@ pub fn usual_values() -> Vec<scoot.settings.Value> {
 }
 
 /// The same for one who has kept the usual values, and reads again and again.
-pub fn parse_from(usual: [scoot.settings.Value], text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
-    let o = Options { values: usual.to_vec() }
+/// `saved` is what the settings file says: it lies under `text` and over the look.
+pub fn parse_from(usual: [scoot.settings.Value], text: [u8], under: Option<scoot.worn.Sheet>, saved: [u8]) -> Options fails { Refused } {
+    let o = Options { values: usual.to_vec(), from: [ ipc.SettingSource.Default for _ in usual ] }
     let entries = entries_of(text)?
+    o.mark(entries)
+    lay_saved(saved, mut entries, mut o)
     if under is .Some(s) {
         lay_under(s, mut entries, mut o)
         o.fade = s.fade
+        o.sheet = .Some(s.clone())
     }
     for e in entries { o.section(e.key, e.value)? }
     if under is .Some(s) && s.wallpaper is .Some(look) {
@@ -126,7 +138,7 @@ pub fn parse_from(usual: [scoot.settings.Value], text: [u8], under: Option<scoot
     o
 }
 
-priv fn entries_of(text: [u8]) -> Vec<toml.Entry> fails { Refused } {
+fn entries_of(text: [u8]) -> Vec<toml.Entry> fails { Refused } {
     let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail Refused { why: "line ${line}, column ${col}: ${msg}" } }
     if root is .Table { entries } { entries.clone() } else { [] }
 }
@@ -178,6 +190,7 @@ pub fn Options.take(mut o: Options, from: Options, section: str) {
     for i in 0..o.values.len() {
         if o.values[i] == from.values[i] || !scoot.settings.ROWS[i].of(section) { continue }
         o.values[i] = from.values[i].clone()
+        o.from[i] = from.from[i]
         o.put(scoot.settings.ROWS[i].key, o.values[i].clone())
     }
 }
@@ -266,6 +279,7 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .XwaylandFractional => { o.light = v.word() == "light" }
         // Asked for where they are needed.
         .Backend | .Card => {}
+        .SettingsFile => {}
         .VirtualInput => { o.remote.enabled = v.on() }
         .VirtualInputBinds => { o.remote.binds = v.on() }
     }
@@ -322,7 +336,7 @@ priv fn Options.section(mut o: Options, name: str, value: toml.Value) fails { Re
     }
 }
 
-priv fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Refused } {
+fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Refused } {
     let x = Output { name: "" }
     let named = false
     let odd: Vec<str> = []
@@ -332,7 +346,7 @@ priv fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Re
             "scale" => { let k = real("outputs.scale", e.value)?; if k.is_finite() { x.scale = o.scale_of("outputs.scale", k) } else { odd.push("scale is not a finite number") } }
             "mode" => {
                 x.mode = mode(text("outputs.mode", e.value)?)
-                if x.mode is .None { odd.push("mode is not WxH (like 1920x1080)") }
+                if x.mode is .None { odd.push("mode is not WxH (like 1920x1080, and 15360x8640 at most)") }
             }
             "position" => {
                 if e.value is .Array { items } && items.len() == 2 && items[0] is .Int { v: a } && items[1] is .Int { v: b } && fits(a) && fits(b) { x.position = .Some((a, b)) } else { odd.push("position is not [x, y] (two integers, like [-1920, 0])") }
@@ -348,7 +362,7 @@ priv fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Re
     o.outputs.push(x)
 }
 
-priv fn fits(n: i64) -> bool { n >= std.i32.MIN.to_i64() && n <= std.i32.MAX.to_i64() }
+fn fits(n: i64) -> bool { n >= std.i32.MIN.to_i64() && n <= std.i32.MAX.to_i64() }
 
 priv fn Options.rule(mut o: Options, n: u64, entries: [toml.Entry]) fails { Refused } {
     let (app, title): (Option<str>, Option<str>) = (.None, .None)
@@ -415,12 +429,15 @@ pub fn hex(c: u32) -> str {
 /// The same with its alpha, where that says something.
 pub fn hex_alpha(c: u32) -> str { if c >> 24 == 255 { hex(c) } else { "${hex(c)}${hex(c >> 24)[5..7]}" } }
 
+/// The most pixels of an output: 16K, half a gigabyte a picture.
+const MOST_PIXELS: u64 = 15_360 * 8_640
+
 /// "1920x1080".
-priv fn mode(said: str) -> Option<(i64, i64)> {
+fn mode(said: str) -> Option<(i64, i64)> {
     let parts = std.text.split(said, "x")
     if parts.len() != 2 { return .None }
     let (w, h) = (scootctl.whole_of(parts[0], 65_535) ?? 0, scootctl.whole_of(parts[1], 65_535) ?? 0)
-    if w == 0 || h == 0 { .None } else { .Some((w.to_i64(), h.to_i64())) }
+    if w == 0 || h == 0 || w * h > MOST_PIXELS { .None } else { .Some((w.to_i64(), h.to_i64())) }
 }
 
 priv fn real(key: str, v: toml.Value) -> f64 fails { Refused } { match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => fail wrong(key, "a number", v) } }

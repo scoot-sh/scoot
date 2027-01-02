@@ -1,0 +1,25 @@
+/// What can be set as a table, one setting on a line as `set` takes it.
+namespace scootctl
+
+pub fn settings_table(all: ipc.SettingsSnapshot) -> str {
+    let (keys, values): (u64, u64) = (0, 0)
+    for r in all.settings {
+        keys = std.num.max(keys, r.key.char_count())
+        values = std.num.max(values, std.num.min(shown_value(r).char_count(), WIDEST))
+    }
+    let out = ""
+    for r in all.settings { out.push("${filled(r.key, keys)}  ${filled(shown_value(r), values)}  ${ipc.Word.name(r.source)}\n") }
+    out.push("\nSaved in: ${all.file ?? "nothing"}${if all.why is .Some(w) { " (${w})" } else { "" }}\n")
+    if all.config is .Some(c) { out.push("Goes before it: ${c}${if all.nix { " (from your Nix config)" } else { "" }}\n") }
+    if all.trial_ms is .Some(ms) { out.push("Being tried: ${(ms + 999) / 1000} s left\n") }
+    out[0..out.len() - 1].clone()
+}
+
+/// A hyphen stands for none.
+priv fn shown_value(r: ipc.SettingRow) -> str { if r.value is .Some(v) { if v.is_empty() { "\"\"" } else { v.clone() } } else { "-" } }
+
+priv fn filled(s: str, width: u64) -> str {
+    let out = s.clone()
+    for _ in s.char_count()..std.num.max(width, s.char_count()) { out.push(" ") }
+    out
+}

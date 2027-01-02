@@ -91,6 +91,9 @@ renderer.backend
 scroll
 scroll.step
 scroll.step.**
+settings
+settings.file
+settings.file.**
 switcher
 switcher.command
 switcher.scope

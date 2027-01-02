@@ -61,6 +61,7 @@ pub fn first_look(private: bool, mut far: scootkit.disks.Disks) -> (Option<scoot
 pub fn Server.settle_state(mut s: Server, private: bool, runtime: str, display: str) needs { Machine } {
     let own = own_state()
     s.state = own.clone()
+    s.fleeting = private
     if private && own is .Some(d) && !s.far.answer(look_files(d)) { own = .None }
     let told = std.os.env("SCOOT_LOOK_STATE") ?? ""
     if private {
@@ -141,10 +142,21 @@ priv fn Server.take_sheet(mut s: Server, text: [u8]) fails { scoot.options.Refus
 /// Reads the config and the look again. What cannot be used changes nothing. What is on a
 /// disk that does not answer is read when that does.
 fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+    let worn = (s.sheet.clone(), s.sheet_text.clone())
+    try { s.read_again()? } catch { Refused { why } => {
+        // The layer that is worn is still the one before.
+        s.sheet = worn.0
+        s.sheet_text = worn.1
+        fail Refused { why }
+    } }
+}
+
+priv fn Server.read_again(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let .Some(path) = s.path.clone() else {
         s.remark("Reload failed: no config file could be resolved")
         fail no(NO_CONFIG)
     }
+    let before = s.sheet.clone()
     // In one question: they share most of their way.
     let files = if s.state is .Some(d) { look_files(d) } else { [] }
     files.push(path.clone())
@@ -166,11 +178,13 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
         s.far.missed = true
         fail s.unread(path, scootkit.disks.SILENT)
     }
-    let o = try { read_options(path, s.sheet, s.usual)? } catch {
+    let o = try { read_options(path, s.sheet, s.usual, mut s.far, s.kept.text)? } catch {
         std.os.Errno { code } => {
-            // With a look to wear there need be no config.
-            if code != std.os.ENOENT || s.sheet is .None { fail s.unread(path, spoken(code)) }
-            defaults_over(s.sheet)
+            if code != std.os.ENOENT { fail s.unread(path, spoken(code)) }
+            let o = without_config(.Some(path.clone()), s.sheet, mut s.far, s.kept.text)
+            // With a look to wear, or settings of its own, there need be no config.
+            if s.sheet is .None && o.kept.text.is_empty() && s.kept.text.is_empty() { fail s.unread(path, spoken(code)) }
+            o
         }
         Refused { why } => fail s.unread(path, why)
     }
@@ -178,10 +192,22 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
     let r = ipc.Reloaded { applied: [], refused: [], shadowed: o.shadowed.clone(), invalid: o.invalid.clone() }
     let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
     if fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
+    // First of all: what is only tried has to go even if what comes cannot be had.
+    // The look that comes with this has its own way in.
+    let tried = Report {}
+    if s.kept.trial is .Some(_) {
+        let next = std.mem.replace(mut s.sheet, before)
+        tried = s.take_back()
+        s.sheet = next
+    }
     s.text = o.text.clone()
-    let did = s.take_options(move o, fade)
+    s.kept = std.mem.replace(mut o.kept, scoot.saved.Kept {})
+    s.carry_over()
+    let did = s.take_options(move o, fade, false)
     r.applied = did.applied
+    for x in tried.applied { if !r.applied.contains(x) { r.applied.push(x.clone()) } }
     r.refused = did.refused
+    if !s.kept.wrong.is_empty() { r.refused.push("${s.kept.wrong}; what it said before stays") }
     s.world.settle()
     s.tell_reload(r, who)
     .Reloaded(r)
@@ -206,10 +232,13 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
         }
         .There { layer } => layer
     }
+    let worn = (s.sheet.clone(), s.sheet_text.clone())
     let o = try {
         s.take_sheet(layer.text)?
-        scoot.options.parse_from(s.usual, s.text, s.sheet)?
+        scoot.options.parse_from(s.usual, s.text, s.sheet, s.kept.whole())?
     } catch { scoot.options.Refused { why } => {
+        s.sheet = worn.0
+        s.sheet_text = worn.1
         let all = "could not reload the look layer: ${why}; keeping the running config"
         s.remark("Reload failed: ${all}")
         fail no(all)

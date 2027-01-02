@@ -72,6 +72,16 @@ pub fn Job.parse(args: [str]) -> Job fails { Usage } {
             .Show(.ShortcutUnregister { app_id, shortcut_id })
         }
         .ShortcutBind => shortcut_bind(mut w)?
+        .Settings => {
+            let on = flags(mut w, ["--json"], "help settings")?
+            answer(.Settings, on[0])
+        }
+        .Set => .Show(set(mut w)?)
+        .Unset => {
+            let changes: Vec<ipc.SettingChange> = [ipc.SettingChange { key: w.need("a setting")?, value: .None }]
+            while w.next() is .Some(key) { changes.push(ipc.SettingChange { key, value: .None }) }
+            .Show(.Set { changes, for_ms: .None })
+        }
     }
 }
 
@@ -257,6 +267,22 @@ priv fn subscribe(mut w: Words) -> Vec<ipc.EventKind> fails { Usage } {
     }
     if events.len() == 0 { events.push(.Output) }
     events
+}
+
+/// Keys and values by turns. A value may begin with a hyphen; no key does.
+priv fn set(mut w: Words) -> ipc.Request fails { Usage } {
+    let changes: Vec<ipc.SettingChange> = []
+    let for_ms: Option<u64> = .None
+    while w.next() is .Some(word) {
+        if word == "--keep" || word == "--undo" {
+            if !changes.is_empty() || for_ms is .Some(_) { fail invalid("flag combination", "${word} with settings") }
+            w.done()?
+            return .SettingsKeep { keep: word == "--keep" }
+        }
+        if word == "--try" { for_ms = .Some(w.whole(word)?) } else if word.starts_with("--") { fail hinted("flag", word, ["--try", "--keep", "--undo"], "help set") } else { changes.push(ipc.SettingChange { key: word.clone(), value: .Some(w.need("a value for ${word}")?) }) }
+    }
+    if changes.is_empty() { fail missing("a setting and its value") }
+    .Set { changes, for_ms }
 }
 
 priv fn shortcut_register(mut w: Words) -> Job fails { Usage } {

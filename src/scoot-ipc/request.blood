@@ -29,6 +29,11 @@ pub enum WindowInput {
     Scroll { x: f64, y: f64, dx: f64, dy: f64 }
 }
 
+/// One setting and what it is to be, as `config.toml` names and has it, text without its
+/// quotes. Without a value it goes back to what it is when nobody chose.
+@derive(ipc.Json)
+pub struct SettingChange { pub key: str, @ipc.Json(must, null) pub value: Option<str> }
+
 @derive(ipc.Word, ipc.Json)
 @ipc.Json(tag: "type")
 pub enum Request {
@@ -77,4 +82,12 @@ pub enum Request {
     /// this way is marked as its. `idle_ms` is how long it may do nothing.
     AgentStatus { text: str = "", idle_ms: Option<u32> = .None }
     AgentEnd
+    /// What can be set, what it is now and what set it.
+    Settings
+    /// Sets all of these or none, and saves them in the settings file. With `for_ms` they
+    /// are tried: saved by `SettingsKeep`, else taken back after that time, whatever
+    /// becomes of who asked.
+    Set { changes: Vec<SettingChange>, for_ms: Option<u64> = .None }
+    /// Ends the try.
+    SettingsKeep { keep: bool }
 }

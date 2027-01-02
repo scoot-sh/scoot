@@ -31,6 +31,10 @@ work as `scoot msg <request>`.
 | `shortcut-unregister APP_ID SHORTCUT_ID` | Remove one registration (an unknown one is refused). Answers `shortcuts`. |
 | `shortcuts` | Every registered shortcut: app and shortcut id, description, preferred trigger, the user-assigned chord if bound, and whether it is `conflicted` (a compositor bind holds the chord, or another registration won it). |
 | `shortcut-bind APP_ID SHORTCUT_ID COMBO\|reset` | Bind a registered shortcut to a chord (`reset`, `null` on the wire, clears it). A chord a compositor bind holds, or a losing collision with another registration, leaves the shortcut listed as conflicted, never firing. Unknown ids and bad chords are refused. Answers `shortcuts`. |
+| `settings [--json]` | What `set` can change: each setting, its value and what set it, and the file they are saved in. Without `--json`, an aligned table. Answers [`settings`](#what-the-replies-carry). |
+| `set KEY VALUE [KEY VALUE...] [--try MS]` | Change settings now, all of them or none, and save them in the [settings file](../scoot/configure.md#the-settings-file). `KEY` is the table and key of `config.toml` (`touchpad.tap`), or `outputs.NAME.scale`, `.mode` or `.position`. `VALUE` is as in the file with no quotes around text; a position is `X,Y`. A wrong value, a key `config.toml` sets, and a file that cannot be written are refused and change nothing. With `--try` (1000 to 600000) nothing is saved, and scoot takes the change back after that time, even if the client is gone. Applies while locked. Answers `reloaded` with `scope` `"settings"`. Wire: `{"type":"set","changes":[{"key":"touchpad.tap","value":"false"}]}`, and `"for_ms":15000` to try. |
+| `set --keep`, `set --undo` | Save what is being tried, or take it back now. Refused when nothing is. Wire: `{"type":"settings_keep","keep":true}`. |
+| `unset KEY...` | Take settings out of the settings file, so the look or the default counts again. Wire: `set` with `"value":null`. |
 | `screenshot [--output ID] [--out FILE] [--no-cursor]` | Capture an output as PNG, to stdout without `--out`; see [Screenshots](./screenshots.md) and [The pointer in a screenshot](./screenshots.md#the-pointer-in-a-screenshot). |
 | `toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]` | Ask for a brief, history-free confirmation on a corner (see [`[toast]`](../scoot/configure.md#toasts)). `SOURCE` names the event (`screenshot`, `clipboard`, `volume`, `brightness`, `microphone`, or a custom name); without a `MESSAGE` the known sources get their own line, and `--value`/`--max` add a level bar. The reply is the composed `toast` object when a toast surface took it, `ok` when the config turns that source off, or a `warning` when no subscriber is running (a script with an OSD fallback shows the OSD then). Never a notification: nothing enters the center or history, and no focus is taken. |
 | `agent status [TEXT...] [--idle-ms N]` | Say that an agent works the desktop and what it does: scoot rings the window it acts on, draws its pointer and shows the text in the bar (see [Show what an agent does](../agents/index.md#show-what-an-agent-does)). It lasts until `agent end`, or until there was no input, action or new status for `--idle-ms` (1000 to 3600000, default 60000): then the marks go, and the next of those brings them back. Looking (`screenshot`, `windows`) does not count. The text becomes one line; past 160 characters it is cut and ends in `...`. Answers [`agent`](#what-the-replies-carry). Wire: `{"type":"agent_status","text":"running the tests","idle_ms":60000}`, both optional. |
@@ -70,6 +74,9 @@ scoot msg subscribe lock
 scoot msg subscribe look
 scoot msg subscribe global-shortcut
 scoot msg subscribe columns
+scoot msg settings
+scoot msg set touchpad.tap false
+scoot msg unset touchpad.tap
 scoot msg shortcuts
 scoot msg shortcut-bind org.example.recorder toggle-record super+ctrl+r
 ```
@@ -293,6 +300,24 @@ There is one agent to a session: a second `agent status` replaces what the
 first said. Input counts as the agent's while one is live or idle, whichever
 connection sends it, and input sent with no `agent status` before it marks
 nothing. A scoot too old for these requests answers with an `error`.
+
+**`settings`**, what can be set and where it is kept:
+
+| Field | Meaning |
+| --- | --- |
+| `file` | The settings file, or `null` when nothing is saved; `why` then says why. |
+| `config` | The config file, which wins over it, or `null`. |
+| `nix` | Whether Nix wrote that config file. |
+| `trial_ms` | How long what is being tried stays; absent when nothing is. |
+| `settings` | One entry per setting, below. |
+
+| Field of an entry | Meaning |
+| --- | --- |
+| `key`, `value` | As `set` takes them. `value` is `null` where nobody chose and scoot leaves it to the device. |
+| `source` | What set it: `default`, `look`, `settings` or `config`. Only `config` cannot be changed with `set`. |
+| `kind` | `switch` (`true` or `false`), `whole`, `number`, `numbers` (`[0.5, 1]`), `text`, `color`, `choice`, `mode` (`WxH`) or `position` (`X,Y`). |
+| `default` | What it is when nobody chose, or `null`. |
+| `choices`, `min`, `max` | What it can be, where that is limited. |
 
 **`binds`**, the live keymap as the compositor uses it:
 

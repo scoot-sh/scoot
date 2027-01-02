@@ -146,6 +146,9 @@ fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs {
         .Reload => { return s.reload()? }
         .ReloadLook => { return s.reload_look()? }
         .Looks => { return s.looks()? }
+        .Settings => { return s.list_settings() }
+        .Set { changes, for_ms } => { return s.set(changes, for_ms)? }
+        .SettingsKeep { keep } => { return s.end_trial(keep)? }
         .Switcher => { return scoot.report.switcher(s.world, s.cycle, true) }
         .Binds => { return s.binds.list(s.skipped, s.tty is .Some(_)) }
         // `Desk.takes` and `Server.serve` have these.
@@ -326,6 +329,7 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
     let .Some(o) = found else { fail no("no such output: ${wanted}") }
     let (id, name) = (s.world.outputs[o].id, s.world.outputs[o].name.clone())
     s.asked_scales.retain { x => x.0 != name }
+    s.kept.forget_scale(name)
     if scale is .Some(x) { s.asked_scales.push((name.clone(), scoot.world.round(x * 120.0))) }
     s.world.set_scale(id, s.scale_of(name))
     s.world.settle()

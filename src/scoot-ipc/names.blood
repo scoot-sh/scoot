@@ -47,4 +47,13 @@ pub fn ToastPosition.parse(name: str) -> Option<ToastPosition> { word_of(name.re
 
 /// What a reload read, where it was not everything.
 @derive(Copy, Eq, ipc.Word, ipc.Json)
-pub enum ReloadScope { Look }
+pub enum ReloadScope { Look, Settings }
+
+/// What a setting has its value from, each going before those ahead of it here: scoot
+/// itself, the look, the settings file, config.toml.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum SettingSource { Default, Look, Settings, Config }
+
+/// What a setting can be: a switch is true or false, a position X,Y and a mode WxH.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum SettingKind { Switch, Whole, Number, Text, Color, Choice, Numbers, Mode, Position }

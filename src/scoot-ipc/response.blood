@@ -76,6 +76,39 @@ pub struct ShortcutInfo {
     pub conflicted: bool = false
 }
 
+/// A setting that can be set. `value` is null where nobody says anything and scoot goes by
+/// the device or by something else.
+@derive(ipc.Json)
+pub struct SettingRow {
+    pub key: str
+    pub kind: SettingKind
+    @ipc.Json(null)
+    pub value: Option<str> = .None
+    pub source: SettingSource
+    @ipc.Json(null)
+    pub default: Option<str> = .None
+    @ipc.Json(omit_empty)
+    pub choices: Vec<str> = []
+    pub min: Option<f64> = .None
+    pub max: Option<f64> = .None
+}
+
+/// What can be set, and where that is kept.
+@derive(ipc.Json)
+pub struct SettingsSnapshot {
+    /// Where what is set is saved; null where nothing is, and `why` says why not.
+    @ipc.Json(null)
+    pub file: Option<str> = .None
+    pub why: Option<str> = .None
+    /// The file that goes before it, and whether Nix wrote that.
+    @ipc.Json(null)
+    pub config: Option<str> = .None
+    pub nix: bool = false
+    /// How long what is being tried stays yet.
+    pub trial_ms: Option<u64> = .None
+    pub settings: Vec<SettingRow>
+}
+
 @derive(ipc.Json)
 pub struct LookFade { pub duration_ms: u32, pub easing: str }
 
@@ -138,5 +171,6 @@ pub enum Response {
     ShortcutsChanged
     Toast(Toast)
     Agent(AgentSnapshot)
+    Settings(SettingsSnapshot)
     Error { message: str }
 }

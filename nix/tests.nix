@@ -1524,6 +1524,28 @@ let
     wallpaper.package = fakeBg;
     settings.layout.gap = 4;
   };
+  # `settingsFile` is one line of the config, beside what is set there.
+  hmSettingsFile = evalHome {
+    enable = true;
+    settingsFile = "~/dotfiles/scoot/settings.toml";
+    settings.layout.gap = 4;
+  };
+  # ...a path that Nix would copy to its store, or a relative one, stops
+  # the build (an assertion, checked below).
+  hmSettingsFileBad =
+    map
+      (
+        settingsFile:
+        evalHome {
+          enable = true;
+          inherit settingsFile;
+        }
+      )
+      [
+        ./tests.nix
+        "${./tests.nix}"
+        "scoot/settings.toml"
+      ];
   # ...opted out: the table renders as written, nothing installed.
   hmWallOff = evalHome {
     enable = true;
@@ -6996,6 +7018,16 @@ let
       assert hmWallOff.config.home.packages == [ ];
       true
     )
+    # `settingsFile`: a path in quotes, not one that ends in the store.
+    (
+      assert allAssertionsHold hmSettingsFile.config;
+      true
+    )
+    (
+      assert lib.all (e: !(allAssertionsHold e.config)) hmSettingsFileBad;
+      assert lib.all (e: lib.any (lib.hasInfix "path in quotes") (failing e.config)) hmSettingsFileBad;
+      true
+    )
     # ...not a table: evaluates (and installs; nothing is injected).
     (
       assert drvs hmWallNotTable.config.home.packages == drvs [ fakeBg ];
@@ -8335,6 +8367,7 @@ let
   hmWallToml = hmWall.config.xdg.configFile."scoot/config.toml".source;
   hmWallOwnCommandToml = hmWallOwnCommand.config.xdg.configFile."scoot/config.toml".source;
   hmWallOffToml = hmWallOff.config.xdg.configFile."scoot/config.toml".source;
+  hmSettingsFileToml = hmSettingsFile.config.xdg.configFile."scoot/config.toml".source;
   hmNoWallToml = hmNoWall.config.xdg.configFile."scoot/config.toml".source;
   hmWallNotTableToml = hmWallNotTable.config.xdg.configFile."scoot/config.toml".source;
   hmWallUrlToml = hmWallUrl.config.xdg.configFile."scoot/config.toml".source;
@@ -19093,6 +19126,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   assert tomllib.load(open(sys.argv[2],"rb")) == {"wallpaper": "blue"}
   ' ${hmNoWallToml} ${hmWallNotTableToml}
   echo "ok: no [wallpaper] table is added, and a non-table renders as written"
+  python3 -c '
+  import sys,tomllib
+  got = tomllib.load(open(sys.argv[1],"rb"))
+  assert got == {"layout": {"gap": 4}, "settings": {"file": "~/dotfiles/scoot/settings.toml"}}, got
+  ' ${hmSettingsFileToml}
+  echo "ok: settingsFile is one line of the config"
   #    ...a `{ url, hash }` image renders as the fetched file's store path
   #    (beside the injected scootbg `command`).
   python3 -c '

@@ -81,6 +81,16 @@ pub const REQUEST_GRAMMAR: str = """
         shortcuts                         list every registered global shortcut
         shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
                                         bind a registered shortcut (or reset it)
+        settings [--json]                 what `set` can set: each setting, its
+                                        value and what set it
+        set KEY VALUE [KEY VALUE...] [--try MS]
+                                        change settings now, all or none, and
+                                        save them in the settings file. --try
+                                        takes them back after MS, whatever
+                                        becomes of the caller, unless `--keep`
+                                        comes first
+        set --keep | set --undo         save what is being tried, or take it back
+        unset KEY...                    take settings out of that file again
     """
 
 pub const ACTION_GRAMMAR: str = """

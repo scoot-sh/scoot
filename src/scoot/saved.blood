@@ -1,0 +1,249 @@
+/// The settings file: what was chosen in the settings window or by `scoot msg set`. It
+/// lies over the look and under config.toml, which nothing here ever writes. What is wrong
+/// in it costs that line only. Here is its text; `scoot.server` has the file.
+namespace scoot.saved
+
+pub const FILE: str = "settings.toml"
+const LONGEST_NAME: u64 = 255
+
+/// Where a config's settings file is. Without a path nothing can be saved, and `why` says so.
+@derive(Eq)
+pub struct Place {
+    pub path: Option<str> = .None
+    /// Where it is when nobody names another: what was chosen before is taken from there.
+    pub usual: Option<str> = .None
+    pub why: str = ""
+    /// The config itself, which is never to be written.
+    pub config: str = ""
+}
+
+/// What is being tried, and when it is taken back.
+pub struct Trial {
+    pub changes: Vec<ipc.SettingChange>
+    pub until_ns: u64
+    /// The scales that `output-scale` had asked for before it.
+    pub asked: Vec<(str, i64)> = []
+}
+
+pub struct Kept {
+    pub place: Place = Place {}
+    pub text: Vec<u8> = []
+    /// Why the file could not be used; `text` is what it said before then.
+    pub wrong: str = ""
+    /// `text` is that of the usual file, and has yet to go where it belongs now.
+    pub carried: bool = false
+    pub trial: Option<Trial> = .None
+}
+
+/// The text with what is being tried.
+pub fn Kept.whole(k: Kept) -> Vec<u8> {
+    let .Some(t) = k.trial else { return k.text.clone() }
+    edited(k.text, t.changes) catch { scoot.options.Refused { .. } => k.text.clone() }
+}
+
+/// Another scale was asked for since: the one before the trial does not come back.
+pub fn Kept.forget_scale(mut k: Kept, output: str) {
+    let .Some(t) = k.trial.take() else { return }
+    t.asked.retain { x => x.0 != output }
+    k.trial = .Some(move t)
+}
+
+/// What a key names: a row of the table, or one thing of one output.
+pub enum Spot { Row { at: u64 }, Output { name: str, what: str } }
+
+/// Commands, and what counts from the next start only, are for config.toml.
+pub fn settable(r: scoot.settings.Row) -> bool { r.when is .Now && !(r.kind is .Words | .Command) && !(r.key is .SettingsFile) }
+
+priv fn no(why: str) -> scoot.options.Refused { scoot.options.Refused { why: why.clone() } }
+
+pub fn spot(key: str) -> Spot fails { scoot.options.Refused } {
+    if scoot.settings.row(key) is .Some(at) {
+        if !settable(scoot.settings.ROWS[at]) { fail no("`${key}` can only be set in config.toml") }
+        return .Row { at }
+    }
+    let parts = std.text.split(key, ".")
+    if parts.len() > 2 && parts[0] == "outputs" {
+        let what = parts[parts.len() - 1].clone()
+        let name = key[8..key.len() - what.len() - 1].clone()
+        if name.len() > LONGEST_NAME { fail no("an output's name has ${LONGEST_NAME} bytes at most") }
+        if (what == "scale" || what == "mode" || what == "position") && !name.is_empty() { return .Output { name, what } }
+    }
+    fail no("there is no setting `${key}`; `scoot msg settings` lists them")
+}
+
+/// A value as TOML has it, from the words that stand for it.
+priv fn literal(said: str) -> toml.Value {
+    if said.contains("\n") || said.contains("#") { return .Str { v: said.clone() } }
+    let root = try { toml.parse("x = ${said}\n")? } catch { toml.Error { .. } => return .Str { v: said.clone() } }
+    if root is .Table { entries } && entries.len() == 1 && entries[0].key == "x" { entries[0].value.clone() } else { .Str { v: said.clone() } }
+}
+
+/// The value as the file is to have it. Unlike one that is read there, it has to be right.
+fn written(key: str, at: Spot, said: str) -> str fails { scoot.options.Refused } {
+    let notes: Vec<str> = []
+    match at {
+        .Row { at: i } => {
+            let r: view scoot.settings.Row = scoot.settings.ROWS[i]
+            let v: toml.Value = if r.kind is .Text | .Color | .Word { .Str { v: said.clone() } } else { literal(said) }
+            let good = r.read(v, mut notes)? is .Is
+            if !good || notes.len() > 0 { fail no(std.text.split(if notes.len() > 0 { notes[0].clone() } else { "`${key}` cannot be `${said}`" }, "; using ")[0].clone()) }
+            scoot.options.spelled(v)
+        }
+        .Output { what, .. } => match what {
+            "scale" => {
+                let v = literal(said)
+                let x: f64 = match v { .Float { v: f } => f, .Int { v: n } => n.to_f64(), _ => 0.0 }
+                if !(x >= 0.5 && x <= 4.0) { fail no("${key} `${said}` is not a number from 0.5 to 4") }
+                scoot.options.spelled(v)
+            }
+            "mode" => if scoot.options.mode(said) is .Some(_) { "\"${said}\"" } else { fail no("${key} `${said}` is not WxH, like 1920x1080, and 15360x8640 at most") }
+            _ => {
+                let .Array { items } = literal("[${said}]") else { fail no("${key} `${said}` is not X,Y, like -1920,0") }
+                if !(items.len() == 2 && items[0] is .Int { v: x } && items[1] is .Int { v: y } && scoot.options.fits(x) && scoot.options.fits(y)) { fail no("${key} `${said}` is not X,Y, like -1920,0") }
+                scoot.options.spelled(.Array { items: items.clone() })
+            }
+        }
+    }
+}
+
+/// The keys of each [[outputs]], by its place among them.
+priv fn outputs_in(text: str) -> Vec<(str, Vec<str>)> fails { scoot.options.Refused } {
+    let all: Vec<(str, Vec<str>)> = []
+    for e in scoot.options.entries_of(std.bytes.of_str(text))? {
+        if e.key != "outputs" { continue }
+        let .Array { items } = e.value else { continue }
+        for x in items {
+            let (name, keys): (str, Vec<str>) = ("", [])
+            if x is .Table { entries } { for k in entries { if k.key == "name" && k.value is .Str { v } { name = v.clone() } else { keys.push(k.key.clone()) } } }
+            all.push((name, keys))
+        }
+    }
+    all
+}
+
+priv fn edit(text: str, op: toml.EditOp) -> str fails { scoot.options.Refused } {
+    try { toml.edit(text, [op.clone()])? } catch {
+        toml.EditError.Parse { error } => fail no("line ${error.line}, column ${error.col}: ${error.msg}")
+        toml.EditError.NotFound { path } => fail no("the settings file has no place for `${path}`")
+        toml.EditError.Conflict { path, msg } => fail no("the settings file has no place for `${path}` (${msg})")
+    }
+}
+
+/// The text with these changes made, and all else in it as it was, remarks too.
+pub fn edited(text: [u8], changes: [ipc.SettingChange]) -> Vec<u8> fails { scoot.options.Refused } {
+    let out = std.text.from_utf8_lossy(text)
+    for c in changes {
+        let at = spot(c.key)?
+        let path = c.key.clone()
+        if at is .Output { name, what } {
+            let all = outputs_in(out)?
+            let .Some(i) = all.find_index({ x => x.0 == name }) else {
+                let .Some(said) = c.value else { continue }
+                if !out.is_empty() && !out.ends_with("\n") { out.push("\n") }
+                out.push("${if out.is_empty() { "" } else { "\n" }}[[outputs]]\nname = ${toml.format_toml_string(name)}\n${what} = ${written(c.key, at, said)?}\n")
+                let _ = scoot.options.entries_of(std.bytes.of_str(out))?
+                continue
+            }
+            // One that says nothing any more is a riddle to who reads the file.
+            path = if c.value is .None && !all[i].1.any({ k => k != what }) { "outputs[${i}]" } else { "outputs[${i}].${what}" }
+        }
+        out = edit(out, match c.value {
+            .Some(said) => .Set { path, raw_value: written(c.key, at, said)?, as_string: false }
+            .None => .Del { path, if_exists: true }
+        })?
+    }
+    std.bytes.of_str(out)
+}
+
+namespace scoot.options
+
+priv const WHERE: str = "settings file"
+
+/// Notes what the config itself says.
+fn Options.mark(mut o: Options, entries: [toml.Entry]) {
+    for e in entries {
+        match e.value {
+            .Table { entries: own } => { for x in own { if scoot.settings.row("${e.key}.${x.key}") is .Some(i) { o.from[i] = .Config } } }
+            .Array { items } if e.key == "outputs" => { for x in items {
+                let .Table { entries: own } = x else { continue }
+                let name = name_in(own)
+                for k in own { if k.key != "name" { o.fixed.push("outputs.${name}.${k.key}") } }
+            } }
+            _ => {}
+        }
+    }
+}
+
+priv fn name_in(own: [toml.Entry]) -> str {
+    for k in own { if k.key == "name" && k.value is .Str { v } { return v.clone() } }
+    ""
+}
+
+/// Lays the settings file under the config: what that says goes before it. What cannot be
+/// used is noted, and keeps nothing else back.
+fn lay_saved(saved: [u8], mut entries: Vec<toml.Entry>, mut o: Options) {
+    if saved.len() == 0 { return }
+    let all = entries_of(saved) catch { Refused { why } => { o.notes.push("${WHERE}: ${why}; using none of it"); return } }
+    let seen: Vec<str> = []
+    for e in all {
+        if e.key == "outputs" {
+            if e.value is .Array { items } { for x in items { lay_output(x, mut entries, mut o, mut seen) } } else { o.notes.push("${WHERE}: outputs must be tables, each under [[outputs]]; ignoring it") }
+            continue
+        }
+        let .Table { entries: own } = e.value else { o.notes.push("${WHERE}: `${e.key}` is no table of settings; ignoring it"); continue }
+        for x in own {
+            let key = "${e.key}.${x.key}"
+            let .Some(i) = scoot.settings.row(key) else { o.notes.push("${WHERE}: there is no setting `${key}`; ignoring it"); continue }
+            if !scoot.saved.settable(scoot.settings.ROWS[i]) { o.notes.push("${WHERE}: `${key}` can only be set in config.toml; ignoring it"); continue }
+            if o.from[i] is .Config { continue }
+            let notes: Vec<str> = []
+            let good = try { scoot.settings.ROWS[i].read(x.value, mut notes)? is .Is } catch { Refused { why } => { notes.push("${why}; ignoring it"); false } }
+            if !good { for n in notes { o.notes.push("${WHERE}: ${n}") }; continue }
+            if put_in(mut entries, e.key, x) { o.from[i] = .Settings }
+        }
+    }
+}
+
+/// Puts a key into a table, which is made if need be. Not where the config has something
+/// else by that name.
+priv fn put_in(mut entries: Vec<toml.Entry>, table: str, x: toml.Entry) -> bool {
+    let at = entries.find_index({ t => t.key == table }) ?? entries.len()
+    if at == entries.len() { entries.push(toml.Entry { key: table.clone(), value: .Table { entries: [] } }) }
+    let .Table { entries: own } = entries[at].value else { return false }
+    let more = own.clone()
+    more.push(x.clone())
+    entries[at].value = .Table { entries: more }
+    true
+}
+
+/// The same for one of its [[outputs]], key by key.
+priv fn lay_output(x: toml.Value, mut entries: Vec<toml.Entry>, mut o: Options, mut seen: Vec<str>) {
+    let .Table { entries: own } = x else { return }
+    let name = name_in(own)
+    // As in the config, and as `set` changes it, the first counts.
+    if seen.contains(name) { o.notes.push("${WHERE}: `${name}` has an entry under [[outputs]] already; ignoring the other"); return }
+    seen.push(name.clone())
+    let trial = Options {}
+    let why = try { trial.output(1, own)?; "" } catch { Refused { why } => why }
+    for n in trial.notes { o.notes.push("${WHERE}: ${n}") }
+    if !why.is_empty() { o.notes.push("${WHERE}: ${why}; ignoring that output") }
+    if trial.outputs.is_empty() { return }
+    let more: Vec<toml.Entry> = [toml.Entry { key: "name", value: .Str { v: name.clone() } }]
+    let has = (trial.outputs[0].scale is .Some(_), trial.outputs[0].mode is .Some(_), trial.outputs[0].position is .Some(_))
+    for k in own {
+        if !(k.key == "scale" && has.0 || k.key == "mode" && has.1 || k.key == "position" && has.2) || o.fixed.contains("outputs.${name}.${k.key}") { continue }
+        more.push(k.clone())
+    }
+    if more.len() == 1 { return }
+    let at = entries.find_index({ t => t.key == "outputs" }) ?? entries.len()
+    if at == entries.len() { entries.push(toml.Entry { key: "outputs", value: .Array { items: [] } }) }
+    let .Array { items } = entries[at].value else { return }
+    let all = items.clone()
+    let mine = all.find_index({ t => t is .Table { entries: e } && name_in(e) == name })
+    if mine is .Some(i) && all[i] is .Table { entries: e } {
+        let both = e.clone()
+        for k in more { if k.key != "name" { both.push(k.clone()) } }
+        all[i] = .Table { entries: both }
+    } else { all.push(.Table { entries: more }) }
+    entries[at].value = .Array { items: all }
+}

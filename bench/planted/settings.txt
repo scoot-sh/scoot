@@ -1,0 +1,150 @@
+# What was chosen while scoot ran, and the file that keeps it (scoot/saved, scoot/keep).
+
+<<<< scoot/saved.blood  # the settings file goes before the config
+            if o.from[i] is .Config { continue }
+====
+>>>>
+
+<<<< scoot/saved.blood  # a command can be set by who can only click
+ && !(r.kind is .Words | .Command) &&
+====
+ &&
+>>>>
+
+<<<< scoot/saved.blood  # a value out of range is saved as it is
+            if !good || notes.len() > 0 {
+====
+            if !good {
+>>>>
+
+<<<< scoot/saved.blood  # an output's entry stays when it says nothing any more
+c.value is .None && !all[i].1.any({ k => k != what })
+====
+c.value is .None && all[i].1.is_empty()
+>>>>
+
+<<<< scoot/keep.blood  # what is tried is never taken back
+    if std.sys.Clock.now() < t.until_ns { return }
+====
+    if std.sys.Clock.now() < t.until_ns || t.until_ns == 0 { return }
+>>>>
+
+<<<< scoot/keep.blood  # what cannot be saved stays all the same
+        let _ = s.go_back(s.kept.whole(), asked)
+        fail Refused
+====
+        fail Refused
+>>>>
+
+<<<< scoot/keep.blood  # a file with a mistake is written over
+        .Err(why) => fail no("refused: ${why}; mend it or delete it first")
+====
+        .Err(_) => []
+>>>>
+
+<<<< scoot/keep.blood  # a link is replaced by a file
+            real = std.sys.Fs.resolve(path)?
+====
+            let _ = std.sys.Fs.resolve(path)?
+>>>>
+
+<<<< scoot/keep.blood  # a test's session writes the user's file
+    if s.fleeting { return }
+    try { s.save(text)? }
+====
+    try { s.save(text)? }
+>>>>
+
+<<<< scoot/keep.blood  # what was chosen is lost when the file gets another place
+        k.carried = text is .Ok(.Some(_))
+====
+>>>>
+
+<<<< scoot/screens.blood  # a set takes back the scales that the socket asked for
+    if !part { s.asked_scales.clear() }
+====
+    s.asked_scales.clear()
+>>>>
+
+<<<< scoot/keep.blood  # a keymap that was tried stays when the one before cannot be had
+    if did.refused.any({ x => x.starts_with("keyboard (") }) {
+====
+    if false {
+>>>>
+
+<<<< scoot/keep.blood  # the config is written when the settings file's name leads to it
+    try { std.sys.Fs.resolve(a)? == std.sys.Fs.resolve(b)? } catch
+====
+    try { let _ = std.sys.Fs.resolve(a)?; false } catch
+>>>>
+
+<<<< scoot/keep.blood  # a link that came to lead to the config is followed
+            if same_file(real, s.kept.place.config) {
+====
+            if false {
+>>>>
+
+<<<< scoot/keep.blood  # a file is written that is too large to be read
+        if whole.len() > MAX_FILE || text.len() > MAX_FILE {
+====
+        if false {
+>>>>
+
+<<<< scoot/keep.blood  # what is tried takes the scale of output-scale with it
+    for x in asked { if s.asked_scale(x.0) is .None {
+====
+    for x in asked { if false {
+>>>>
+
+<<<< scoot/reload.blood  # every set starts the wallpaper's program
+    if !part { s.take_wallpaper(o, mut r) }
+====
+    s.take_wallpaper(o, mut r)
+>>>>
+
+<<<< scoot/dress.blood  # a look beside a config that was refused is worn by the next set
+        s.sheet = worn.0
+        s.sheet_text = worn.1
+        fail Refused { why }
+====
+        fail Refused { why }
+>>>>
+
+<<<< scoot/dress.blood  # a settings file that was emptied is not taken up without a config
+o.kept.text.is_empty() && s.kept.text.is_empty()
+====
+o.kept.text.is_empty()
+>>>>
+
+<<<< scoot/saved.blood  # of two entries for one output the last counts
+    if seen.contains(name) {
+====
+    if false {
+>>>>
+
+<<<< scoot/settings.blood  # a cursor theme's name may be a path of any depth
+    if r.key is .CursorTheme && s.contains("/") {
+====
+    if false {
+>>>>
+
+<<<< scoot/options.blood  # an output may be larger than any memory
+ || w * h > MOST_PIXELS
+====
+>>>>
+
+<<<< scoot/reload.blood  # the first set after a start takes the look off
+    s.sheet = o.sheet.take()
+====
+>>>>
+
+<<<< scoot/obey.blood  # the scale before a trial comes back over one that was asked for since
+    s.kept.forget_scale(name)
+====
+>>>>
+
+<<<< scoot/keep.blood  # the scale before a trial comes back over one that was saved since
+ for x in t.asked if !scales_of(changes, x.0) ] })
+====
+ for x in t.asked ] })
+>>>>
