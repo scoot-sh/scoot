@@ -1,0 +1,16 @@
+namespace scootsettings.look
+
+test "the colors are the look's own and the font the launcher's; what is not said is as built in" {
+    provide { std.sys.Host } {
+        for name in ["afterglow", "linen"] {
+            let l = scootui.test_looks.at(name)?
+            let p = worn(scoot_look.Reader.Login.settings(std.bytes.of_str(l.greet(scoot_look.Inputs {}))), scoot_look.Reader.Launcher.settings(std.bytes.of_str(l.launch(scoot_look.Inputs {}))))
+            let light = scootui.draw.geom.Light.new()
+            assert light.is_dark(p.ground) == (name == "afterglow") && light.is_dark(p.words) != light.is_dark(p.ground)
+            assert p.ground != p.panel() && p.font_family == "Inter"
+            assert p.focus == p.accent
+        }
+    }
+    let none = worn(.Absent, .Broken { why: "" })
+    assert none.accent == Look {}.accent && none.font_family == ""
+}

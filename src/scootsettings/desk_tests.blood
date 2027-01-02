@@ -1,0 +1,98 @@
+namespace scootsettings.desk
+
+priv fn at(x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x, y, w, h } }
+
+test "screens are drawn small, in the middle, and as they lie" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 200, 800, 600)]
+    let room = at(10, 20, 600, 150)
+    let p = plan(all, room)
+    let (a, b) = (p.seen(all[0]), p.seen(all[1]))
+    assert a.h <= 150 && a.right() == b.x && a.w == 2 * b.w && b.y > a.y
+    assert a.x - room.x == room.right() - b.right() || (a.x - room.x - room.right() + b.right()).abs() <= 1
+    // A small one is not blown up.
+    assert plan([at(0, 0, 800, 600)], at(0, 0, 900, 900)).seen(at(0, 0, 800, 600)).w == 100
+    assert plan([], room).per == 1.0
+    assert (p.far(b.x - a.x) - 1600).abs() < 8
+}
+
+test "a screen that is let go anywhere touches another and lies over none" {
+    for seed in 0..300u64 {
+        let tape = std.tape.fresh(seed)
+        let all: Vec<scootui.draw.geom.Rect> = []
+        let x: i64 = 0
+        for _ in 0..2 + tape.pick(4) {
+            let w = 400 + tape.pick(3000).to_i64()
+            all.push(at(x, tape.pick(300).to_i64(), w, 400 + tape.pick(2000).to_i64()))
+            x += w
+        }
+        let i = tape.pick(all.len())
+        let to = at(tape.pick(12_000).to_i64() - 4000, tape.pick(8000).to_i64() - 4000, all[i].w, all[i].h)
+        let end = settle(all, i, to)
+        all[i] = end
+        assert is_next(all, i) && (end.w, end.h) == (to.w, to.h)
+        let k = tape.pick(all.len())
+        let other = grown(all, k, 400 + tape.pick(3000).to_i64(), 400 + tape.pick(2000).to_i64(), [ false for _ in all ])
+        for n in 0..other.len() { for m in 0..n { assert other[n].meet(other[m]).is_empty() } }
+    }
+}
+
+test "a screen that has no size yet harms nothing" {
+    let all = [at(0, 0, 0, 0), at(0, 0, 1, 1), at(0, 0, 1600, 0)]
+    for i in 0..3u64 {
+        for side in [Side.Left, .Right, .Above, .Below] { let _ = beside(all, i, side) }
+        assert grown(all, i, 1, 1, [false, false, false]).len() == 3
+    }
+}
+
+test "near to being in line is in line" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 1600, 1000)]
+    assert settle(all, 1, at(1650, 90, 1600, 1000)) == at(1600, 0, 1600, 1000)
+    assert settle(all, 1, at(-1500, 500, 1600, 1000)) == at(-1600, 500, 1600, 1000)
+    assert settle(all, 1, at(60, 900, 1600, 1000)) == at(0, 1000, 1600, 1000)
+    assert settle([at(5, 5, 10, 10)], 0, at(90, 90, 10, 10)) == at(5, 5, 10, 10)
+}
+
+test "sent to a side, and counted from the first corner unless the config holds one" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600)]
+    for (side, want) in [(Side.Left, at(-800, 0, 800, 600)), (.Right, at(1600, 0, 800, 600)), (.Above, at(800, -600, 800, 600)), (.Below, at(800, 1000, 800, 600))] { assert beside(all, 1, side) == want }
+    assert beside([all[0]], 0, .Left) == all[0]
+    assert placed(all, 1, at(-800, 0, 800, 600), false) == [at(800, 0, 1600, 1000), at(0, 0, 800, 600)]
+    assert placed(all, 1, at(-800, 0, 800, 600), true) == [all[0], at(-800, 0, 800, 600)]
+}
+
+test "what is past a screen stays next to it when that has another size" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600), at(0, 1000, 800, 600)]
+    assert grown(all, 0, 800, 500, [false, false, false]) == [at(0, 0, 800, 500), at(800, 0, 800, 600), at(0, 500, 800, 600)]
+    assert grown(all, 1, 1600, 1200, [false, false, false]) == [all[0], at(1600, 0, 1600, 1200), all[2]]
+    // One that stays where it is has the other make room, and come back to it.
+    let two = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600)]
+    assert grown(two, 0, 3200, 2000, [false, true]) == [at(-1600, 0, 3200, 2000), two[1]]
+    assert grown(two, 0, 800, 500, [false, true]) == [at(800, 0, 800, 500), two[1]]
+    assert grown(two, 1, 400, 300, [false, true]) == [two[0], at(1600, 0, 400, 300)]
+}
+
+/// Whether there is a way from the first to every other.
+priv fn is_whole(all: [scootui.draw.geom.Rect]) -> bool {
+    let (there, left): (Vec<scootui.draw.geom.Rect>, Vec<scootui.draw.geom.Rect>) = ([all[0]], all[1..].to_vec())
+    while left.find_index({ r => is_next_to(r, there) }) is .Some(i) { there.push(left.try_remove(i) ?? all[0]) }
+    left.is_empty()
+}
+
+test "however many screens there are, there is a way to each once one has another size" {
+    assert grown([at(0, 0, 1600, 1000), at(1600, 0, 800, 600), at(2400, 0, 800, 600)], 0, 3200, 2000, [false, false, true]) == [at(-1600, 0, 3200, 2000), at(1600, 0, 800, 600), at(2400, 0, 800, 600)]
+    for seed in 0..1000u64 {
+        let t = std.tape.fresh(seed)
+        let all: Vec<scootui.draw.geom.Rect> = [at(0, 0, 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64())]
+        for _ in 0..1 + t.pick(4) {
+            let r = at(t.pick(9000).to_i64() - 4000, t.pick(6000).to_i64() - 3000, 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64())
+            all.push(r)
+            all[all.len() - 1] = settle(all, all.len() - 1, r)
+        }
+        if !is_whole(all) { continue }
+        let held = t.pick(all.len() + 1)
+        let fixed = [ k == held for k in 0..all.len() ]
+        let end = grown(all, t.pick(all.len()), 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64(), fixed)
+        for n in 0..end.len() { for m in 0..n { assert end[n].meet(end[m]).is_empty() } }
+        if held < all.len() { assert end[held].x == all[held].x && end[held].y == all[held].y } else { assert is_whole(end) }
+    }
+}

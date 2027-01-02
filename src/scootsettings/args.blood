@@ -1,0 +1,26 @@
+namespace scootsettings.args
+
+@derive(Eq, Show)
+pub enum Ask { Help, Version, Open(scootsettings.model.Page), Wrong(str) }
+
+pub fn read(words: [str]) -> Ask {
+    let page: scootsettings.model.Page = .Displays
+    let i: u64 = 0
+    while i < words.len() {
+        let word = words[i].clone()
+        i += 1
+        match word {
+            "--help" | "-h" => return .Help
+            "--version" | "-V" => return .Version
+            _ => {}
+        }
+        let name = if word == "--page" {
+            if i == words.len() { return .Wrong("--page needs the name of a page") }
+            i += 1
+            words[i - 1].clone()
+        } else if word.starts_with("--page=") { word[7..].clone() } else { return .Wrong("unknown argument ${word}; see scootsettings --help") }
+        let .Some(p) = scootsettings.model.page_of(name) else { return .Wrong("no page ${name}; there are displays, touchpad, mouse and keyboard") }
+        page = p
+    }
+    .Open(page)
+}

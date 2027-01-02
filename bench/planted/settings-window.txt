@@ -1,0 +1,219 @@
+# The settings window (src/scootsettings): what is shown, what is set, and where a click lands.
+
+<<<< scootsettings/desk.blood
+                for j in 0..screens.len() { if j != i && clash(r, screens[j]) { free = false } }
+====
+>>>>
+
+<<<< scootsettings/desk.blood  # a corner is no way across
+        let (wide, high) = (std.num.max(std.num.min(to.w, o.w) / 4, 1), std.num.max(std.num.min(to.h, o.h) / 4, 1))
+====
+        let (wide, high): (i64, i64) = (0, 0)
+>>>>
+
+<<<< scootsettings/desk.blood
+    for k in 0..all.len() { all[k].x -= left; all[k].y -= top }
+====
+>>>>
+
+<<<< scootsettings/desk.blood
+    if held { return all }
+====
+>>>>
+
+<<<< scootsettings/desk.blood  # a screen lies apart once its neighbour is smaller
+        if at is .None { all[k] = settle(there, there.len() - 1, all[k]); there[there.len() - 1] = all[k] }
+====
+>>>>
+
+<<<< scootsettings/app.blood  # a drag of a level sends each step
+    if a.ui.held != Option<(u64, i64)>.Some((row, to)) { a.ui.held = .Some((row, to)); a.stale = true }
+====
+    if a.ui.held != Option<(u64, i64)>.Some((row, to)) { a.ui.held = .Some((row, to)); a.stale = true; a.ui.level(row, to) }
+>>>>
+
+<<<< scootsettings/app.blood  # let go elsewhere, it is still a click
+if a.frame.at(x, y) == what { a.ui.press(what) }
+====
+a.ui.press(what)
+>>>>
+
+<<<< scootsettings/app.blood  # an open list is not closed by a click beside it
+_ => { a.ui.list = .None; a.stale = true } }
+====
+_ => {} }
+>>>>
+
+<<<< scootsettings/app.blood
+            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.expire(); a.call() }
+====
+            .Second => {}
+>>>>
+
+<<<< scootsettings/app.blood
+        .Gone => a.lose()
+====
+        .Gone => {}
+>>>>
+
+<<<< scootsettings/app.blood  # a refusal is not shown
+            a.ui.wrong = why.clone()
+====
+>>>>
+
+<<<< scootsettings/app.blood  # nothing is asked again after a change
+            a.refresh()
+        }
+====
+        }
+>>>>
+
+<<<< scootsettings/app.blood
+    if a.ui.scroll != was { a.frame = scootsettings.frame.lay(a.ui, w, h, mut a.painter.text, a.left) }
+====
+>>>>
+
+<<<< scootsettings/app.blood  # what scrolled under the pointer is not lit
+    if a.grip == .Nothing && a.point() { a.frame = scootsettings.frame.lay(a.ui, w, h, mut a.painter.text, a.left) }
+====
+>>>>
+
+<<<< scootsettings/app.blood
+            a.ui.key(keysym, sh.keyboard.shift(), sh.keyboard.typed(), a.frame.order)
+            a.reveal()
+====
+            a.ui.key(keysym, sh.keyboard.shift(), sh.keyboard.typed(), a.frame.order)
+>>>>
+
+<<<< scootsettings/paint.blood  # the glow around a thing stays
+.Ring { .. } => 5,
+====
+.Ring { .. } => 0,
+>>>>
+
+<<<< scootsettings/paint.blood  # where something was is not painted
+out = out.union(p.reach(p.was[i])).union(p.reach(now[i]))
+====
+out = out.union(p.reach(now[i]))
+>>>>
+
+<<<< scootsettings/paint.blood
+        for i in first..a { out = out.union(p.reach(p.was[i])) }
+====
+>>>>
+
+<<<< scootsettings/paint.blood
+pub fn Painter.forget(mut p: Painter) { p.was.clear(); p.cast = .None }
+====
+pub fn Painter.forget(mut p: Painter) { p.was.clear() }
+>>>>
+
+<<<< scootsettings/link.blood
+    if l.waits_for(.Outputs) || l.waits_for(.Settings) { l.again = true; return l.is_open() }
+====
+>>>>
+
+<<<< scootsettings/link.blood
+        .Error { message } => .Done { asked, why: message.clone() }
+====
+        .Error { .. } => .Done { asked, why: "" }
+>>>>
+
+<<<< scootsettings/ui.blood  # the neighbours do not follow a screen that grows
+    if key.starts_with("outputs.") { changes.append_move(u.follow(key, value)) }
+====
+>>>>
+
+<<<< scootsettings/ui.blood
+        if again { let _ = u.todo.try_remove(last - 1) }
+====
+>>>>
+
+<<<< scootsettings/ui.blood  # the same layout twice
+        if all.any({ x => x.code == new.code && x.variant == new.variant }) { return }
+====
+>>>>
+
+<<<< scootsettings/ui.blood  # the last layout can go
+        if all.len() < 2 { return }
+====
+>>>>
+
+<<<< scootsettings/ui.blood  # another screen is chosen when one comes before it
+    u.screen = u.facts.screens.find_index({ s => s.name == name }) ?? 0
+====
+>>>>
+
+<<<< scootsettings/model.blood  # the layout that the session began with is lost
+    if (if own { f.rows[i].value } else { f.rows[i].default }) is .Some(v) { v.clone() } else { "" }
+====
+    if f.rows[i].value is .Some(v) { v.clone() } else { "" }
+>>>>
+
+<<<< scootsettings/model.blood  # a pixel too short
+std.f64.ceil(n.to_f64() /
+====
+std.f64.floor(n.to_f64() /
+>>>>
+
+<<<< scootsettings/model.blood  # the scale stays when the resolution goes back
+(trying || c.key.ends_with(".mode"))
+====
+c.key.ends_with(".mode")
+>>>>
+
+<<<< scootsettings/ui.blood  # two quick changes begin with the same
+    for c in changes { u.facts.take(c) }
+====
+>>>>
+
+<<<< scootsettings/ui.blood  # a screen is moved from where it was only tried
+    u.returning = true
+====
+>>>>
+
+<<<< scootsettings/app.blood  # an old answer undoes what was just set
+        .Settings(_) | .Outputs(_) if old => {}
+====
+>>>>
+
+<<<< scootsettings/app.blood
+                if !sh.keyboard.chord() && (keysym == W || keysym == Q) { a.over = true }
+====
+                if keysym == W || keysym == Q { a.over = true }
+>>>>
+
+<<<< scootsettings/app.blood  # a scoot that will not say is asked for ever
+            a.lose()
+            a.ui.why = if why
+====
+            a.refresh()
+            a.ui.why = if why
+>>>>
+
+<<<< scootsettings/desk.blood  # a screen grows over one that the config holds
+    if !fixed[i] {
+====
+    if false {
+>>>>
+
+<<<< scoot/keep.blood  # a second trial ends the first
+            if s.kept.trial is .Some(t) { for x in t.changes { if !changes.any({ c => c.key == x.key }) { all.push(x.clone()) } } }
+====
+>>>>
+
+<<<< scoot/screens.blood
+        if out.find_index({ x => x.width == m.width && x.height == m.height }) is .Some(i) { out[i].preferred = out[i].preferred || m.preferred; continue }
+====
+        if out.find_index({ x => x.width == m.width && x.height == m.height }) is .Some(_) { continue }
+>>>>
+
+<<<< scoot/screens.blood
+        if !COMMON.any({ x => x == (now.width, now.height) }) { all.insert(0, now) ?? () }
+====
+>>>>
+
+<<<< scootui/toplevel.blood
+        sh.wire.call(dialog, 1)
+====
+>>>>

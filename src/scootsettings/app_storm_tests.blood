@@ -1,0 +1,96 @@
+/// The window between a pretended compositor and a pretended scoot: whatever is typed,
+/// clicked and plugged in, it lives, and at rest it shows what a window does that is
+/// painted whole.
+namespace scootsettings.app
+
+priv const KEYS: [u32; 16] = [15, 15, 15, 103, 108, 105, 106, 28, 57, 1, 14, 30, 18, 22, 104, 109]
+
+priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    match t.pick(16) {
+        0 | 1 | 2 | 3 => {
+            r.c.focus_on(r.id)
+            r.c.hold([0u32, 0, 0, scootui.pretend.SHIFT][t.pick(4)])
+            for _ in 0..1 + t.pick(4) { r.c.key(KEYS[t.pick(16)]) }
+            r.c.hold(scootui.pretend.NONE)
+            "keys"
+        }
+        4 | 5 | 6 | 7 | 8 | 9 => {
+            // Something that can be used, mostly.
+            let n = r.app.frame.spots.len()
+            if n > 0 && t.pick(5) > 0 { let at = r.app.frame.spots[t.pick(n)].at; r.c.point(r.id, at.x + t.pick(at.w.to_u64()).to_i64(), at.y + t.pick(at.h.to_u64()).to_i64()) } else { r.c.point(r.id, t.pick(900).to_i64(), t.pick(680).to_i64()) }
+            if t.pick(3) == 0 { return "point" }
+            r.c.button(0x110, true)
+            if t.pick(3) == 0 { r.c.point(r.id, t.pick(900).to_i64(), t.pick(680).to_i64()) }
+            if t.pick(8) == 0 { return "press" }
+            r.c.button(0x110, false)
+            "click"
+        }
+        10 => { r.c.wheel(t.pick(960).to_i64() - 480); "scroll" }
+        11 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        12 => {
+            let n = r.face()
+            r.c.faces[n].wish = scootui.pretend.Wish { width: 420 + t.pick(700).to_i64(), height: 320 + t.pick(500).to_i64() }
+            r.c.faces[n].owed = true
+            "another size"
+        }
+        13 => {
+            r.scoot.screens.clear()
+            match t.pick(4) {
+                0 => r.scoot.screens.push(scootsettings.sample.screen("DP-1", 0, 1600, 1000))
+                1 => ()
+                2 => { r.scoot.screens = scootsettings.sample.screens() }
+                _ => { r.scoot.screens.push(scootsettings.sample.screen("eDP-1", 0, 300, 4000)); r.scoot.screens.push(scootsettings.sample.screen("DP-1", 300, 7680, 900)) }
+            }
+            r.app.link.refresh()
+            "other screens"
+        }
+        14 => { r.scoot.slow = !r.scoot.slow; "scoot is ${if r.scoot.slow { "slow" } else { "quick again" }}" }
+        _ => match t.pick(3) {
+            0 => { r.scoot.refusal = "it will not have that, for a reason that is longer than the foot of the window has room for, whatever its size may be"; "a refusal" }
+            1 => { r.scoot.says.nix = !r.scoot.says.nix; "nix" }
+            _ => { r.c.focus_on(0); r.c.point(0, 0, 0); "away" }
+        }
+    }
+}
+
+priv fn storm(dir: str, seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scootui.draw.font.Unusable, std.os.Errno, scootkit.control.Unusable, scootui.shell.Lost, No } {
+    let t = std.tape.fresh(seed)
+    let r = rig(dir, scootsettings.model.PAGES[seed % 4], [120i64, 180, 240][t.pick(3)])?
+    r.c.hoards = seed >= scootui.pretend.HOARDER
+    let why = if r.rest()? { "" } else { "it does not open" }
+    for done in 0..steps {
+        if why != "" { break }
+        tale.push(r.happen(mut t))
+        for _ in 0..t.pick(4) { r.c.play(mut t); r.pass()?; std.sys.Clock.Test.advance(std.time.millis(t.pick(400).to_i64())) }
+        why = r.c.wrong.clone()
+        if why != "" || r.app.over { break }
+        if done % 4 != 3 || r.c.hoards { continue }
+        r.scoot.slow = false
+        why = if !r.rest()? { "it does not come to rest" } else { r.compare()? }
+        if why == "" && (ipc.encode_response(.Settings(ipc.SettingsSnapshot { settings: r.app.ui.facts.rows.clone(), ..r.scoot.says.clone() })) != ipc.encode_response(.Settings(r.scoot.says.clone())) || r.app.ui.facts.screens.len() != r.scoot.screens.len()) { why = "it does not show what scoot has" }
+        if r.c.wrong != "" { why = r.c.wrong.clone() }
+        tale.push("at rest on ${r.app.ui.page.title()}")
+        if why != "" { break }
+    }
+    r.close()
+    why
+}
+
+test "whatever comes in whatever order, at rest every pixel is as if painted whole" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let plays = scootui.pretend.plays([0u64, 1, 2, 3, 1_000_000_000], 40)
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootsettings", seed)
+                    let why = storm(dir, seed, plays.steps, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}

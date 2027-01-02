@@ -12,6 +12,7 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
                scootlaunch -> scootui, scoot-dbus, scoot-secret, scootkit
                scootnotify, scoot-greet, scootlock
                           -> the same, scoot-zone
+               scootsettings -> scootui, scoot-ipc, scoot-look, scootkit
                scootbg    -> scoot-zone, scootkit
                scootctl   -> scoot-ipc, scoot-look, scootkit
                scoot-portal -> scoot-dbus, scootkit

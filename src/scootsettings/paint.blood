@@ -1,0 +1,152 @@
+/// Puts a frame on the screen's pixels: only the rows in which something changed, a
+/// band of them at a time.
+namespace scootsettings.paint
+
+/// The rows of one band, at most.
+priv const BAND: i64 = 96
+priv const STROKE: f32 = 1.75
+
+pub struct Painter {
+    pub look: scootsettings.look.Look
+    pub text: scootui.draw.text.Text
+    priv panel: scootkit.tile.Color
+    priv dark: bool
+    priv band: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    /// What is on screen, and at which size.
+    priv was: Vec<scootsettings.frame.Piece> = []
+    priv size: scootui.shell.Size = scootui.shell.Size { width: 0, height: 0, scale120: 120 }
+    priv cast: Option<(i64, scootui.draw.layer.Shadow)> = .None
+    priv said: Vec<u8> = []
+}
+
+pub fn run(em: f32, bold: bool) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight: if bold { 700 } else { 400 } } }
+
+pub fn Painter.new(move look: scootsettings.look.Look, move text: scootui.draw.text.Text) -> Painter { Painter { panel: look.panel(), dark: scootui.draw.geom.Light.new().is_dark(look.ground), look: move look, text: move text } }
+
+/// Another look, in the same font.
+pub fn Painter.wear(mut p: Painter, move look: scootsettings.look.Look) {
+    p.panel = look.panel()
+    p.dark = scootui.draw.geom.Light.new().is_dark(look.ground)
+    p.look = move look
+    p.forget()
+}
+
+/// Paints all again the next time.
+pub fn Painter.forget(mut p: Painter) { p.was.clear(); p.cast = .None }
+
+priv fn Painter.px(p: Painter, n: i64) -> i64 { std.i64.div_floor(n * p.size.scale120 + 60, 120) }
+
+/// Both edges where they fall, so that what touches in the app's pixels touches here.
+priv fn Painter.box(p: Painter, r: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let (x, y) = (p.px(r.x), p.px(r.y))
+    scootui.draw.geom.Rect { x, y, w: p.px(r.right()) - x, h: p.px(r.bottom()) - y }
+}
+
+/// How far a shape is seen around its place.
+priv fn beyond(s: scootsettings.frame.Shape) -> i64 { match s { .Ring { .. } => 5, .Cast { .. } => 36, .Says { .. } => 4, _ => 0 } }
+
+priv fn Painter.reach(p: Painter, q: scootsettings.frame.Piece) -> scootui.draw.geom.Rect { p.box(scootsettings.frame.around(q.at, beyond(q.shape))) }
+
+/// What is different in `now`, in device pixels.
+fn Painter.stale(p: Painter, now: [scootsettings.frame.Piece]) -> scootui.draw.geom.Rect {
+    let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: p.size.width, h: p.size.height }
+    if p.was.is_empty() { return whole }
+    let out = scootui.draw.geom.NONE
+    let (a, b) = (p.was.len(), now.len())
+    // What is the same at both ends stays: a list that opened is in the end alone.
+    let first: u64 = 0
+    while first < a && first < b && p.was[first] == now[first] { first += 1 }
+    if a == b { for i in first..a { if p.was[i] != now[i] { out = out.union(p.reach(p.was[i])).union(p.reach(now[i])) } } }
+    else {
+        for i in first..a { out = out.union(p.reach(p.was[i])) }
+        for i in first..b { out = out.union(p.reach(now[i])) }
+    }
+    out.meet(whole)
+}
+
+/// Shows `f` if it is not on screen yet. False if the compositor is not ready for it.
+pub fn Painter.show(mut p: Painter, mut sh: scootui.shell.Shell, id: u32, size: scootui.shell.Size, f: scootsettings.frame.Frame) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if size != p.size { p.size = size; p.forget() }
+    let stale = p.stale(f.pieces)
+    if stale.is_empty() { return true }
+    let .Some(owed) = sh.open(id, stale, false)? else { return false }
+    let y = owed.y
+    while y < owed.bottom() {
+        let high = std.num.min(BAND, owed.bottom() - y)
+        p.paint(f.pieces, y, high)
+        while scootui.spare.mend(mut p.text) { p.paint(f.pieces, y, high) }
+        let row = (size.width * 4).to_u64()
+        sh.put(id, scootui.draw.geom.Rect { x: owed.x, y, w: owed.w, h: high }, p.band.pixels, (owed.x * 4).to_u64(), row)
+        y += high
+    }
+    sh.show(id)
+    p.was = f.pieces.clone()
+    true
+}
+
+/// Paints rows `top` to `top + high` of the window into the band.
+fn Painter.paint(mut p: Painter, all: [scootsettings.frame.Piece], top: i64, high: i64) needs { std.os.Libc } {
+    let bytes = (p.size.width * high * 4).to_u64()
+    if p.band.pixels.len() < bytes { p.band.pixels = Vec.zeroed_u8(bytes) }
+    p.band.width = p.size.width
+    p.band.height = high
+    for q in all {
+        let r = p.reach(q)
+        if r.y >= top + high || r.bottom() <= top { continue }
+        p.piece(q, top)
+    }
+}
+
+priv fn Painter.ink(p: Painter, i: scootsettings.frame.Ink) -> scootui.draw.layer.Ink {
+    let l: view scootsettings.look.Look = p.look
+    match i {
+        .Nothing => scootui.draw.layer.Ink { color: l.words, alpha: 0 }
+        .Ground => scootui.draw.layer.solid(l.ground)
+        .Panel => scootui.draw.layer.solid(p.panel)
+        .Words => scootui.draw.layer.solid(l.words)
+        .Dim => scootui.draw.layer.solid(l.dim)
+        .Accent => scootui.draw.layer.solid(l.accent)
+        .OnAccent => scootui.draw.layer.solid(l.on_accent)
+        .Urgent => scootui.draw.layer.solid(l.urgent)
+        .Tone(alpha) => scootui.draw.layer.Ink { color: l.words, alpha }
+        .Wash(alpha) => scootui.draw.layer.Ink { color: l.accent, alpha }
+    }
+}
+
+priv fn Painter.piece(mut p: Painter, q: scootsettings.frame.Piece, top: i64) needs { std.os.Libc } {
+    let at = p.box(q.at)
+    at.y -= top
+    match q.shape {
+        .Fill { radius, ink } => p.band.fill(scootui.draw.layer.rounded(at, p.px(radius)), p.ink(ink))
+        .Edge { radius, ink } => p.band.stroke(scootui.draw.layer.rounded(at, p.px(radius)), std.num.max(p.px(1), 1), p.ink(ink))
+        .Ring { radius, on } => if on {
+            let far = p.px(4)
+            p.band.stroke(scootui.draw.layer.rounded(scootsettings.frame.around(at, far), p.px(radius) + far), p.px(2), scootui.draw.layer.solid(p.look.focus))
+        }
+        .Cast { radius } => {
+            let r = scootui.draw.layer.rounded(at, p.px(radius))
+            if !(p.cast is .Some((known, _)) && known == r.radius) { p.cast = .Some((r.radius, scootui.draw.layer.Shadow.new(p.px(24), p.px(8), if p.dark { 110 } else { 50 }, r.radius))) }
+            if p.cast is .Some((_, s)) { p.band.shadow(s, r, scootui.draw.layer.solid(scootui.draw.geom.rgb(0, 0, 0))) }
+        }
+        .Says { text, em, bold, ink, to } => {
+            if text == "" || at.w <= 0 { return }
+            let how = run((em * p.size.scale120).to_f32() / 120.0, bold)
+            p.said.clear()
+            p.said.push_str(text)
+            let wide = p.text.measure(p.said, how)
+            // What was measured at scale 1 may be a pixel wider here.
+            if wide > at.w + p.px(2) {
+                p.said.clear()
+                p.text.cut(std.bytes.of_str(text), how, at.w, mut p.said)
+                wide = p.text.measure(p.said, how)
+            }
+            let x = match to { .Left => at.x, .Middle => at.x + (at.w - wide) / 2, .Right => at.right() - wide }
+            let clip = scootui.draw.geom.Rect { x: at.x - p.px(3), y: 0, w: at.w + p.px(6), h: p.band.height }
+            p.text.draw(mut p.band, p.said, how, 0.0, x, at.y + p.text.baseline(how.em, at.h), p.ink(ink), clip)
+        }
+        .Sign { glyph, ink } => {
+            let i = p.ink(ink)
+            if i.alpha > 0 { glyph.draw(mut p.band, at.x.to_f32(), at.y.to_f32(), at.w.to_f32(), STROKE * p.size.scale120.to_f32() / 120.0, i) }
+        }
+    }
+}

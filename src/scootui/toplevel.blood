@@ -1,5 +1,5 @@
-/// Windows that fill an output: a login screen's, in a compositor that knows no
-/// lock and no layers.
+/// Windows: those that fill an output, as a login screen's do in a compositor that
+/// knows no lock and no layers, and those among the windows of other programs.
 namespace scootui.shell
 
 /// The size where neither the compositor nor the output says one.
@@ -11,6 +11,42 @@ pub fn Shell.can_window(sh: Shell) -> bool { sh.have.window_base != 0 }
 pub fn Shell.toplevel(mut sh: Shell, output: u32, name: str) -> u32 {
     let n = surface(mut sh, .Toplevel, output)
     let id = sh.surfaces[n].id
+    let window = dressed(mut sh, n, name, name)
+    // Cage up to 0.2.1 dies of a wish to be fullscreen before the first commit.
+    sh.wire.call(id, 6)
+    sh.wire.begin(window, 11)
+    sh.wire.uint(output)
+    sh.wire.end()
+    id
+}
+
+/// A window of app `app` that the compositor puts where it likes, `width` by `height`
+/// of the app's own pixels where it may choose, and never smaller than `least`. It
+/// says that it is a dialog where it can: scoot then lets it float.
+pub fn Shell.window(mut sh: Shell, app: str, title: str, usual: [i64; 2], least: [i64; 2]) -> u32 {
+    let n = surface(mut sh, .Toplevel, 0)
+    let id = sh.surfaces[n].id
+    sh.surfaces[n].usual = usual
+    measured(mut sh, n)
+    let window = dressed(mut sh, n, title, app)
+    sh.wire.begin(window, 8)
+    for x in least { sh.wire.int(x) }
+    sh.wire.end()
+    if sh.have.dialogs != 0 {
+        let dialog = object(mut sh, .Quiet)
+        sh.wire.begin(sh.have.dialogs, 1)
+        sh.wire.uint(dialog)
+        sh.wire.uint(window)
+        sh.wire.end()
+        sh.wire.call(dialog, 1)
+    }
+    sh.wire.call(id, 6)
+    id
+}
+
+/// Makes surface `n` a window with a title and its app's name. The answer is its object.
+priv fn dressed(mut sh: Shell, n: u64, title: str, app: str) -> u32 {
+    let id = sh.surfaces[n].id
     let part = object(mut sh, .WindowSurface(id))
     sh.wire.begin(sh.have.window_base, 2)
     sh.wire.uint(part)
@@ -20,19 +56,15 @@ pub fn Shell.toplevel(mut sh: Shell, output: u32, name: str) -> u32 {
     sh.wire.begin(part, 1)
     sh.wire.uint(window)
     sh.wire.end()
-    for opcode in [2u32, 3] {
-        sh.wire.begin(window, opcode)
-        sh.wire.text(std.bytes.of_str(name))
-        sh.wire.end()
-    }
-    // Cage up to 0.2.1 dies of a wish to be fullscreen before the first commit.
-    sh.wire.call(id, 6)
-    sh.wire.begin(window, 11)
-    sh.wire.uint(output)
+    sh.wire.begin(window, 2)
+    sh.wire.text(std.bytes.of_str(title))
+    sh.wire.end()
+    sh.wire.begin(window, 3)
+    sh.wire.text(std.bytes.of_str(app))
     sh.wire.end()
     sh.surfaces[n].part = part
     sh.surfaces[n].toplevel = window
-    id
+    window
 }
 
 /// A `part` that what is under it shows through.
@@ -55,6 +87,7 @@ fn pong(mut sh: Shell, serial: u32) {
 fn window_said(mut sh: Shell, id: u32, e: scootkit.wire.Event) {
     let .Some(n) = sh.find(id) else { return }
     if e.opcode == 0 { sh.surfaces[n].asked = [side(sh.wire.word(e, 0)), side(sh.wire.word(e, 1))] }
+    if e.opcode == 1 && sh.surfaces[n].usual[0] > 0 { sh.news.push(.CloseAsked(id)) }
 }
 
 priv fn side(asked: u32) -> i64 { std.num.clamp(asked.to_i32(), 0, LONGEST.to_i32()).to_i64() }
@@ -67,7 +100,8 @@ fn window_configured(mut sh: Shell, id: u32, part: u32, serial: u32) {
     let mode: (i64, i64) = (0, 0)
     let output = sh.surfaces[n].output
     if sh.outputs.find_index(|o| o.id == output) is .Some(i) { mode = (sh.outputs[i].width / sh.outputs[i].scale, sh.outputs[i].height / sh.outputs[i].scale) }
-    let asked = sh.surfaces[n].asked
+    let (asked, usual) = (sh.surfaces[n].asked, sh.surfaces[n].usual)
+    if usual[0] > 0 { mode = (usual[0], usual[1]) }
     granted(mut sh, n, first(asked[0], mode.0, NO_SIZE.0), first(asked[1], mode.1, NO_SIZE.1))
 }
 

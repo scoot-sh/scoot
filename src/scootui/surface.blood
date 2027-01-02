@@ -35,6 +35,8 @@ struct Surface {
     /// A toplevel's second object, and the size it was last asked to have.
     toplevel: u32 = 0
     asked: [i64; 2] = [0; 2]
+    /// The size it takes where it may choose.
+    usual: [i64; 2] = [0; 2]
     /// What is under it shows through.
     clear: bool = false
     /// As the compositor gave it, before scaling; 0 until it did.
@@ -137,9 +139,8 @@ pub fn Shell.cover(mut sh: Shell, output: u32) -> u32 {
     id
 }
 
-/// A layer surface on `output`, or with 0 where the compositor likes.
-pub fn Shell.layer(mut sh: Shell, output: u32, wish: Layer) -> u32 {
-    let n = surface(mut sh, .Layer, output)
+/// Has the compositor say the scale of surface `n` in parts of a whole, if it can.
+fn measured(mut sh: Shell, n: u64) {
     let id = sh.surfaces[n].id
     if sh.have.viewporter != 0 {
         let viewport = object(mut sh, .Quiet)
@@ -157,6 +158,13 @@ pub fn Shell.layer(mut sh: Shell, output: u32, wish: Layer) -> u32 {
             sh.surfaces[n].fractional = fractional
         }
     }
+}
+
+/// A layer surface on `output`, or with 0 where the compositor likes.
+pub fn Shell.layer(mut sh: Shell, output: u32, wish: Layer) -> u32 {
+    let n = surface(mut sh, .Layer, output)
+    let id = sh.surfaces[n].id
+    measured(mut sh, n)
     let part = object(mut sh, .Layer(id))
     sh.wire.begin(sh.have.layer_shell, 0)
     sh.wire.uint(part)

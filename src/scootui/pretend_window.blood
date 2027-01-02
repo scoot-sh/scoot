@@ -1,9 +1,10 @@
-/// What the pretended compositor has for windows that fill an output: a login
-/// screen's, where there is no lock and there are no layers.
+/// What the pretended compositor has for windows: those that fill an output, a login
+/// screen's, where there is no lock and there are no layers; and those that are as large
+/// as it likes, by `Wish`, or as the app likes.
 namespace scootui.pretend
 
 /// It covers its output, so its picture has the size agreed to and not another.
-fn Face.fills(f: Face) -> bool { f.locks || f.window != 0 }
+fn Face.fills(f: Face) -> bool { f.locks || f.window != 0 && !f.free }
 
 fn Compositor.window_made(mut c: Compositor, id: u32, surface: u32) {
     c.made(id, .WindowSurface)
@@ -34,6 +35,15 @@ fn Compositor.window_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6])
         c.freed(id)
         return
     }
+    // It may be no smaller: only a window among others says so.
+    if opcode == 8 {
+        c.faces[n].free = true
+        c.faces[n].factor = 1
+        c.faces[n].name = "window"
+        if c.outputs.len() > 0 { c.faces[n].output = c.outputs[0].number }
+        c.faces[n].owed = true
+        return
+    }
     // To fill an output; one that came too late is for an output that is gone.
     if opcode != 11 { return }
     c.faces[n].output = 0
@@ -48,6 +58,7 @@ fn Compositor.window_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6])
 
 /// Tells window `n` its size: the window first, without any states, then the surface.
 fn Compositor.tell_window(mut c: Compositor, n: u64, width: i64, height: i64) {
-    c.say(c.faces[n].part, 0, [width.to_u32(), height.to_u32(), 0])
+    let (w, h) = if c.faces[n].free { (c.faces[n].wish.width, c.faces[n].wish.height) } else { (width, height) }
+    c.say(c.faces[n].part, 0, [w.to_u32(), h.to_u32(), 0])
     c.say(c.faces[n].window, 0, [c.serial])
 }

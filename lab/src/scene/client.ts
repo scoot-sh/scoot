@@ -11,6 +11,7 @@ import Chat from "./clients/Chat.vue"
 import Editor from "./clients/Editor.vue"
 import Files from "./clients/Files.vue"
 import Music from "./clients/Music.vue"
+import Settings from "./clients/Settings.vue"
 import Terminal from "./clients/Terminal.vue"
 
 /** The app that window shows. */
@@ -28,6 +29,8 @@ export function clientOf(kind: WindowModel["kind"]): Component {
       return Music
     case "chat":
       return Chat
+    case "settings":
+      return Settings
     default:
       return Terminal
   }

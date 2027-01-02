@@ -79,6 +79,10 @@
 #              LOOK-agent.json
 #   QUIT       `1` also presses the quit keys: LOOK-quit.png (the card that
 #              asks back, over the windows), and takes the answer no
+#   SETTINGS   `1` also opens the settings window over the desktop, as its
+#              launcher entry does: LOOK-settings.png on Displays, and
+#              LOOK-settings-PAGE.png for the other pages (BIN needs
+#              scootsettings)
 #   ACTIVITY   `1` also has three apps tell how far their work is, the
 #              pointer on the first: LOOK-activity.png (their rings in the
 #              bar and a tooltip), and the bar's `query activities` as
@@ -441,6 +445,19 @@ if [ "${POWER:-}" = 1 ]; then
   scoot msg screenshot --out "$OUT/$LOOK-power-armed.png"
   scootbar msg query power >"$OUT/$LOOK-power.json" 2>&1 || true
   ls -l "$OUT/$LOOK-power.png" "$OUT/$LOOK-power-armed.png"
+fi
+if [ "${SETTINGS:-}" = 1 ]; then
+  scootnotify msg center close >/dev/null 2>&1 || true
+  for page in displays touchpad mouse keyboard; do
+    scootsettings --page "$page" >"$RT/settings.log" 2>&1 & SETTINGS_PID=$!; PIDS="$PIDS $SETTINGS_PID"
+    sleep 1.5
+    scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+    sleep 0.5
+    if [ "$page" = displays ]; then name=settings; else name=settings-$page; fi
+    scoot msg screenshot --out "$OUT/$LOOK-$name.png"
+    kill "$SETTINGS_PID" 2>/dev/null || true
+    sleep 0.5
+  done
 fi
 if [ "${QUIT:-}" = 1 ]; then
   scootnotify msg center close >/dev/null 2>&1 || true

@@ -3,7 +3,7 @@ title: scoot troubleshooting
 description: "Compositor symptoms and their fixes — picture, keys, config, outputs."
 url: /scoot/troubleshooting/
 sidebar_label: "Troubleshooting"
-order: 13
+order: 14
 ---
 
 ## No picture

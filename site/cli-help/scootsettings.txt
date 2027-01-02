@@ -1,0 +1,14 @@
+@@ commands: scootsettings:
+scootsettings: scoot's settings window
+
+usage: scootsettings [--page PAGE]
+
+Sets displays, touchpad, mouse and keyboard with clicks. Every change counts at
+once, and scoot saves it in its settings file; `scoot msg settings` says which.
+What your config.toml sets is shown, and only changed there.
+
+  --page PAGE  open at displays, touchpad, mouse or keyboard
+  --help       print this text
+  --version    print the version
+
+    docs: https://www.scoot.sh/scoot/settings-window/

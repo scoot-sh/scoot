@@ -42,7 +42,7 @@ table() {
         /^      opt = / { opt = $2 }
         /^      optOnMac = / { if (os ~ /^darwin/) opt = $2 }
         /^      binary = / { name = $2 }
-        /^      also\./ { split($0, w, /[. ]+/); also[w[3]] = $2 }
+        /^      also\./ && os !~ /^darwin/ { split($0, w, /[. ]+/); also[w[3]] = $2 }
     ' ../nix/blood-apps.nix
 }
 names=() entries=() opts=()

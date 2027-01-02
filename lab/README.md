@@ -281,7 +281,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `await lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and effects; a scene the slot shows is redrawn in the new colors, an image or solid color stays (`wallpaperNote` says which); see [Generating a wallpaper](#generating-a-wallpaper) |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, quit, lock, greeter, agent, activities, authkit |
-  | `lab.setLayoutPreset(preset)` | rebuild the workspaces from a layout preset and show the first: `"wallpaper-forward"` (the default and the look-review desktop: one half-width column, a browser over a music player, and a floating terminal beside it, about half the output left to the wallpaper; mirrored, the column on the right, when the look's wallpaper subject sits on the left) or `"classic"` (a terminal over a music player beside a browser, two thirds covered); the header's **Layout** control |
+  | `lab.setLayoutPreset(preset)` | rebuild the workspaces from a layout preset and show the first: `"wallpaper-forward"` (the default and the look-review desktop: one half-width column, a browser over a music player, and a floating terminal beside it, about half the output left to the wallpaper; mirrored, the column on the right, when the look's wallpaper subject sits on the left) or `"classic"` (a terminal over a music player beside a browser, two thirds covered) or `"settings"` (scootsettings open over the default's windows; its pages answer a click); the header's **Layout** control |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: the layout preset's; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setAuthKit({ view?, state?, ... })` | show the auth kit (`view` `"sheet"`, `"lock"` or `"greeter"`) and drive its states; the options merge into its current state. The tool's schema lists them |
   | `lab.authKitReport()` | the auth kit's solved scrim and each text's contrast over the pixels behind it |
@@ -1059,7 +1059,7 @@ scripts/       bake.cjs (the engine checks' headless browser, its toolchain and 
                files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs
                (tool-to-control coverage, axe and the keyboard pass)
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
-               editor, btop, browser, files, music, chat; covers/ the music
+               editor, btop, browser, files, music, chat, settings; covers/ the music
                player's credited record photos), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges (+ badges.ts: where each gap
                badge sits and what it names, pure), greet/ (the greeter:

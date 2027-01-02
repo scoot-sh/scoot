@@ -3,7 +3,7 @@ title: Theming
 description: "Pick one of the two looks, see what each file does, and make your own."
 url: /scoot/theming/
 sidebar_label: "Theming"
-order: 11
+order: 12
 ---
 
 Make the whole desktop match one look: compositor ring and

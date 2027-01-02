@@ -3,7 +3,7 @@ title: Layout
 description: "Gaps, column widths, and the default new-column width."
 url: /scoot/layout/
 sidebar_label: "Layout"
-order: 3
+order: 4
 ---
 
 `[layout]` has three fields, all re-applied live by `scoot msg reload`:

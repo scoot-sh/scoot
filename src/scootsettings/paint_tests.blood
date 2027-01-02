@@ -1,0 +1,47 @@
+namespace scootsettings.paint
+
+priv fn piece(x: i64, y: i64, said: str) -> scootsettings.frame.Piece { scootsettings.frame.Piece { at: scootui.draw.geom.Rect { x, y, w: 50, h: 20 }, shape: .Says { text: said.clone(), em: 14, bold: false, ink: .Words, to: .Left } } }
+
+test "only what is different is painted again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let p = Painter.new(scootsettings.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400, 700])?)
+        p.size = scootui.shell.Size { width: 400, height: 300, scale120: 240 }
+        let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: 400, h: 300 }
+        let all: Vec<scootsettings.frame.Piece> = [piece(10, 10, "a"), piece(10, 50, "b"), piece(10, 90, "c")]
+        assert p.stale(all) == whole
+        p.was = all.clone()
+        assert p.stale(all).is_empty()
+        // The second of three, with four pixels around it for what letters have beyond their place.
+        all[1] = piece(10, 50, "B")
+        assert p.stale(all) == scootui.draw.geom.Rect { x: 12, y: 92, w: 116, h: 56 }
+        // Where it was counts too.
+        all[1] = piece(70, 50, "b")
+        assert p.stale(all) == scootui.draw.geom.Rect { x: 12, y: 92, w: 236, h: 56 }
+        // One more at the end leaves those before it alone; one less shows what was behind.
+        let more = p.was.clone()
+        more.push(piece(100, 90, "d"))
+        assert p.stale(more) == scootui.draw.geom.Rect { x: 192, y: 172, w: 116, h: 56 }
+        let less = p.was.clone()
+        let _ = less.pop()?
+        assert p.stale(less) == scootui.draw.geom.Rect { x: 12, y: 172, w: 116, h: 56 }
+        p.text.close()
+    }
+}
+
+test "another look leaves nothing of the one before it, the shadows neither" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dark = scootsettings.look.Look {}
+        let light = scootsettings.look.Look { ground: scootui.draw.geom.rgb(250, 245, 240) }
+        let all = [scootsettings.frame.Piece { at: scootui.draw.geom.Rect { x: 0, y: 0, w: 100, h: 80 }, shape: .Fill { radius: 0, ink: .Ground } }, scootsettings.frame.Piece { at: scootui.draw.geom.Rect { x: 30, y: 20, w: 40, h: 30 }, shape: .Cast { radius: 8 } }]
+        let p = Painter.new(dark.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400, 700])?)
+        let q = Painter.new(light.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400, 700])?)
+        for x in [0u64, 1] { let size = scootui.shell.Size { width: 100, height: 80, scale120: 120 }; if x == 0 { p.size = size } else { q.size = size } }
+        p.paint(all, 0, 80)
+        p.wear(light)
+        p.paint(all, 0, 80)
+        q.paint(all, 0, 80)
+        assert p.band.pixels == q.band.pixels
+        p.text.close()
+        q.text.close()
+    }
+}

@@ -1,0 +1,398 @@
+/// The window against a pretended compositor and a pretended scoot.
+namespace scootsettings.app
+
+priv const MS: u64 = 1_000_000
+
+/// A scoot that has settings, screens and a socket.
+struct Scoot {
+    server: scootkit.control.Server
+    says: ipc.SettingsSnapshot
+    before: Vec<ipc.SettingRow> = []
+    screens: Vec<ipc.OutputSnapshot>
+    /// All that was set, and with what it was tried.
+    told: Vec<str> = []
+    /// What it says to the next change instead of making it.
+    refusal: str = ""
+    /// It knows nothing of settings, and how often it was asked for them.
+    old: bool = false
+    asked: u64 = 0
+    /// It takes its time.
+    slow: bool = false
+}
+
+priv fn Scoot.at(path: str) -> Scoot needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable } {
+    Scoot { server: scootkit.control.Server.claim("scoot", path)?, says: scootsettings.sample.settings(), screens: scootsettings.sample.screens() }
+}
+
+priv fn Scoot.turn(mut s: Scoot) needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.slow { return }
+    s.server.accept()
+    let line: Vec<u8> = []
+    for i in 0..s.server.len() {
+        s.server.receive(i)
+        while s.server.next_line(i, mut line) {
+            let answer = s.obey(ipc.decode_request(line) catch { ipc.Wrong { why } => { s.server.reply(i, std.bytes.of_str(ipc.encode_response(.Error { message: why }))); continue } }, i)
+            s.server.reply(i, std.bytes.of_str(ipc.encode_response(answer)))
+        }
+        s.server.flush(i)
+    }
+    s.server.reap()
+}
+
+priv fn Scoot.obey(mut s: Scoot, q: ipc.Request, i: u64) -> ipc.Response {
+    match q {
+        .Settings => { s.asked += 1; if s.old { .Error { message: "unknown variant `settings`" } } else { .Settings(s.says.clone()) } }
+        .Outputs => .Outputs { outputs: s.screens.clone() }
+        .Subscribe { .. } => { let _ = s.server.subscribe(i, 1); .Subscribed([.Look, .Output]) }
+        .SettingsKeep { keep } => {
+            if s.says.trial_ms is .None { return .Error { message: "nothing is tried" } }
+            if !keep { s.says.settings = s.before.clone() }
+            s.says.trial_ms = .None
+            s.told.push(if keep { "kept" } else { "back" })
+            .Ok { locked: false }
+        }
+        .Set { changes, for_ms } => {
+            if s.refusal != "" { let why = s.refusal.clone(); s.refusal = ""; return .Error { message: why } }
+            if for_ms is .Some(ms) { if s.says.trial_ms is .None { s.before = s.says.settings.clone() }; s.says.trial_ms = .Some(ms) }
+            for c in changes {
+                let .Some(k) = s.says.settings.find_index({ r => r.key == c.key }) else { return .Error { message: "no ${c.key}" } }
+                if s.says.settings[k].source == .Config { return .Error { message: "${c.key} is held" } }
+                s.says.settings[k].value = c.value.clone()
+                s.says.settings[k].source = if c.value is .None { .Default } else { .Settings }
+                s.told.push("${c.key}=${if c.value is .Some(v) { v.clone() } else { "-" }}")
+            }
+            .Ok { locked: false }
+        }
+        _ => .Error { message: "what?" }
+    }
+}
+
+struct Rig {
+    app: App
+    sh: scootui.shell.Shell
+    id: u32
+    turn: scootkit.turn.Turn<Source>
+    c: scootui.pretend.Compositor
+    ends: (i32, i32)
+    scoot: Scoot
+}
+
+fn rig(dir: str, page: scootsettings.model.Page, scale: i64, layouts: bool = true) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno, scootkit.control.Unusable } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, scale)
+    c.start()
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { windowed: true, pointer: true, touch: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.sparing("C", scootui.keyboard.has_own_table()))?
+    sh.flush()?
+    c.obey()
+    c.flush()
+    sh.read()?
+    while sh.next()? is .Some(_) {}
+    let id = sh.window("scootsettings", "Settings", [900, 680], scootsettings.frame.LEAST)
+    let path = "${dir}/s"
+    let scoot = Scoot.at(path)?
+    let app = App { painter: scootsettings.paint.Painter.new(scootsettings.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400, 700])?), reach: scootkit.reach.patient(500), from: (0, 0), socket: path }
+    app.ui.page = page
+    if layouts { app.ui.facts.layouts = scootsettings.sample.layouts() }
+    app.call()
+    Rig { app, sh, id, turn: scootkit.turn.Turn.new(), c, ends, scoot }
+}
+
+fn Rig.close(mut r: Rig) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    r.app.link.close()
+    r.app.painter.text.close()
+    r.sh.close(r.id)
+    r.sh.learn_keymap()
+    r.sh.keyboard.close()
+    r.c.end()
+    r.scoot.server.release()
+    for fd in [r.ends.0, r.ends.1] { std.os.close_quiet(std.os.from_raw(fd)) }
+}
+
+/// One turn of everybody, which finds something due at once and so never sleeps.
+fn Rig.pass(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, No } {
+    r.app.before(mut r.sh, r.id, mut r.turn)?
+    r.c.obey()
+    r.c.serve()
+    r.scoot.turn()
+    r.turn.wake(.Frame, 0)
+    r.turn.wait(0)
+    r.app.after(mut r.sh, r.id, mut r.turn)?
+}
+
+fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.sys.Clock, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, No } {
+    let still: u64 = 0
+    for _ in 0..200 {
+        std.sys.Clock.Test.advance(std.time.millis(4))
+        r.pass()?
+        if r.app.over { return true }
+        still = if r.c.is_quiet() && !r.app.stale && !r.app.unseen && r.app.ui.todo.is_empty() && !r.app.link.waits_for(.Settings) && !r.app.link.waits_for(.Outputs) && !r.app.link.waits_for(.Set) && !r.app.link.waits_for(.Keep) { still + 1 } else { 0 }
+        if still > 3 { return true }
+    }
+    false
+}
+
+fn Rig.click(mut r: Rig, what: scootsettings.ui.What) needs { std.sys.Host, std.sys.Clock, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scootui.shell.Lost, No } {
+    let .Some(i) = r.app.frame.spots.find_index({ s => s.what == what }) else { std.r#test.fail_msg("${what} is not there"); return }
+    let at = r.app.frame.spots[i].at
+    r.c.point(r.id, at.x + at.w / 2, at.y + at.h / 2)
+    r.c.button(0x110, true)
+    r.c.button(0x110, false)
+    assert r.rest()?
+}
+
+/// What was set since this was asked last.
+fn Rig.told(mut r: Rig) -> str { let out = std.text.join(r.scoot.told, " "); r.scoot.told.clear(); out }
+
+fn Rig.face(r: Rig) -> u64 { r.c.faces.find_index({ f => f.id == r.id }) ?? 0 }
+
+/// Whether all that is on screen is what a whole picture would have.
+fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, No } {
+    let (n, left) = (r.face(), r.app.left)
+    let (was, width, height) = (r.c.faces[n].picture.clone(), r.c.faces[n].width, r.c.faces[n].height)
+    r.app.painter.forget()
+    r.app.stale = true
+    if !r.rest()? { return "the whole picture does not come" }
+    if was.is_empty() { return "it shows nothing" }
+    if r.app.at is .Some((x, y)) && r.app.grip == Grip.Nothing && r.app.frame.at(x, y) != r.app.ui.hover { return "what is under the pointer is not lit" }
+    // A second that went by meanwhile shows.
+    if was == r.c.faces[n].picture || r.app.left != left { return "" }
+    scootui.pretend.keep_picture("settings-was", width, height, was)
+    r.c.faces[n].keep("settings-whole")
+    let at: u64 = 0
+    while at < was.len() && was[at] == r.c.faces[n].picture[at] { at += 1 }
+    "its picture is not as if painted whole, first at ${at / 4 % width.to_u64()}, ${at / 4 / width.to_u64()}"
+}
+
+test "clicks set what they are on, and what scoot says is shown" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Touchpad, 120)?
+                assert r.rest()? && r.app.ui.facts.known && r.app.ui.facts.screens.len() == 2
+                r.click(.Row(0))?
+                assert r.told() == "touchpad.tap=false"
+                let .Some(row) = r.app.ui.row(0) else { assert false; return }
+                assert row.control == .Switch { on: false }
+                // Take it back.
+                r.click(.Undo)?
+                assert r.told() == "touchpad.tap=-" && !r.app.frame.order.contains(.Undo)
+                // Let go elsewhere, a press is none.
+                let .Some(i) = r.app.frame.spots.find_index({ s => s.what == .Row(0) }) else { assert false; return }
+                let at = r.app.frame.spots[i].at
+                r.c.point(r.id, at.x + 5, at.y + 5)
+                r.c.button(0x110, true)
+                r.c.point(r.id, 300, 20)
+                r.c.button(0x110, false)
+                assert r.rest()? && r.told() == ""
+                // A click beside an open list closes it, and does nothing else.
+                r.click(.Row(1))?
+                assert r.app.ui.list is .Some(_)
+                r.c.point(r.id, 60, 300)
+                r.c.button(0x110, true)
+                r.c.button(0x110, false)
+                assert r.rest()? && r.app.ui.list is .None && r.told() == ""
+                // A refusal is said at the foot until the next change.
+                r.scoot.refusal = "no such thing"
+                r.click(.Row(0))?
+                assert r.app.ui.wrong == "no such thing" && r.told() == ""
+                r.click(.Row(0))?
+                assert r.app.ui.wrong == "" && r.c.wrong == ""
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a level is set where it is let go, and not on the way" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Mouse, 180)?
+                assert r.rest()?
+                let rail = r.app.frame.rails[0].1
+                r.c.point(r.id, rail.x, rail.y)
+                r.c.button(0x110, true)
+                for x in [0i64, 40, 80] { r.c.point(r.id, rail.x + x, rail.y); assert r.rest()? && r.told() == "" }
+                // Scoot is asked again meanwhile: the level stays in the hand.
+                r.app.call()
+                assert r.rest()? && r.app.ui.held is .Some(_)
+                r.c.point(r.id, rail.right() + 300, rail.y)
+                r.c.button(0x110, false)
+                assert r.rest()? && r.told() == "mouse.speed=1.0" && r.app.ui.held is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a screen is dragged to another side, and lies where scoot says" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Displays, 120)?
+                assert r.rest()?
+                let .Some(i) = r.app.frame.spots.find_index({ s => s.what == .Screen(1) }) else { assert false; return }
+                let at = r.app.frame.spots[i].at
+                r.c.point(r.id, at.x + 9, at.y + 9)
+                r.c.button(0x110, true)
+                r.c.point(r.id, at.x + 11, at.y + 9)
+                assert r.rest()? && r.app.ui.drag is .None && r.app.ui.screen == 1
+                r.c.point(r.id, at.x + 9 - 2 * at.w, at.y + 9)
+                assert r.rest()? && r.app.ui.drag is .Some(_) && r.compare()? == ""
+                r.c.button(0x110, false)
+                assert r.rest()? && r.told() == "outputs.DP-1.position=1600,0 outputs.eDP-1.position=0,0" && r.app.ui.drag is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a resolution is kept, taken back, or goes back by itself with the seconds counted" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Displays, 120)?
+                assert r.rest()?
+                for (end, said) in [(scootsettings.ui.What.Keep, "kept"), (.Back, "back")] {
+                    r.click(.Row(1))?
+                    r.click(.Choice(1))?
+                    assert r.told() == "outputs.DP-1.mode=1280x720" && r.app.left == Option<u64>.Some(15)
+                    r.click(end)?
+                    assert r.told() == said && r.app.ui.trial is .None && !r.app.frame.order.contains(.Keep)
+                }
+                r.click(.Row(1))?
+                r.click(.Choice(1))?
+                std.sys.Clock.Test.advance(std.time.millis(9000))
+                assert r.rest()? && r.app.left == Option<u64>.Some(6)
+                // Scoot has it back a moment before.
+                r.scoot.says.trial_ms = .None
+                std.sys.Clock.Test.advance(std.time.millis(6000))
+                assert r.rest()? && r.app.left is .None && r.app.ui.trial is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "without a scoot it says so, and goes on when there is one again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Keyboard, 120)?
+                assert r.rest()?
+                r.scoot.server.release()
+                assert r.rest()? && !r.app.ui.facts.known && r.app.ui.why == AWAY && r.app.frame.order.len() == 4
+                r.c.focus_on(r.id)
+                assert r.rest()? && !r.app.link.is_open()
+                r.scoot = Scoot.at(r.app.socket)?
+                r.c.focus_on(0)
+                r.c.focus_on(r.id)
+                assert r.rest()? && r.app.ui.facts.known && r.compare()? == ""
+                r.c.close(r.face())
+                assert r.rest()? && r.app.over
+                r.close()
+            }
+        }?
+    }
+}
+
+test "tab brings what it is on into sight, and a finger moves the page" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Touchpad, 120)?
+                assert r.rest()?
+                r.c.faces[r.face()].wish = scootui.pretend.Wish { width: 500, height: 360 }
+                r.c.faces[r.face()].owed = true
+                assert r.rest()? && r.app.frame.most > 0
+                r.c.focus_on(r.id)
+                for _ in 0..r.app.frame.order.len() {
+                    r.c.key(15)
+                    assert r.rest()?
+                    let .Some(i) = r.app.frame.spots.find_index({ s => s.what == r.app.ui.focus }) else { assert false; return }
+                    let at = r.app.frame.spots[i].at
+                    assert at.y >= 0 && at.bottom() <= 360
+                }
+                r.c.point(r.id, 300, 200)
+                r.c.wheel(-9600)
+                assert r.rest()? && r.app.ui.scroll == 0
+                // What comes under a pointer that rests is lit.
+                for _ in 0..5 { r.c.wheel(64); assert r.rest()? && r.compare()? == "" }
+                r.c.wheel(-9600)
+                assert r.rest()?
+                r.app.at = .Some((200, 300))
+                r.app.press(true)
+                r.app.at = .Some((200, 250))
+                r.app.moved(true)
+                r.app.at = .Some((200, 200))
+                r.app.moved(true)
+                r.app.let_go()
+                assert r.app.ui.scroll == 100 && r.rest()? && r.told() == "" && r.compare()? == ""
+                r.close()
+            }
+        }?
+    }
+}
+
+test "answers from before a change are not taken for what there is now" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Mouse, 120)?
+                assert r.rest()?
+                r.scoot.slow = true
+                r.app.call()
+                r.app.ui.press(.Row(2))
+                for _ in 0..3 { r.pass()? }
+                // What was asked before the change is answered with what was before it.
+                let old = r.scoot.says.clone()
+                r.app.told(.Settings(old))
+                assert r.app.ui.facts.value("mouse.natural_scroll") == "true"
+                r.scoot.slow = false
+                assert r.rest()? && r.app.ui.facts.value("mouse.natural_scroll") == "true" && r.told() == "mouse.natural_scroll=true"
+                // What is set elsewhere shows once the pointer is here.
+                let .Some(i) = r.scoot.says.settings.find_index({ x => x.key == "mouse.left_handed" }) else { assert false; return }
+                r.scoot.says.settings[i].value = .Some("true")
+                r.c.point(r.id, 300, 20)
+                assert r.rest()? && r.app.ui.facts.value("mouse.left_handed") == "true"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "control and q closes the window, and q with no other key does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Mouse, 120)?
+                assert r.rest()?
+                r.c.focus_on(r.id)
+                for (held, ends) in [(scootui.pretend.NONE, false), (scootui.pretend.ALT, false), (scootui.pretend.CTRL | scootui.pretend.ALT, false), (scootui.pretend.CTRL, true)] {
+                    r.c.hold(held)
+                    r.c.key(16)
+                    assert r.rest()? && r.app.over == ends
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a scoot that knows no settings is asked once, and the window says why it is empty" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Mouse, 120)?
+                r.scoot.old = true
+                for _ in 0..30 { r.pass()? }
+                assert r.rest()? && r.scoot.asked == 1 && r.app.ui.why == OLD && !r.app.ui.facts.known && r.app.frame.order.len() == 4
+                // After the next login it is another one.
+                r.scoot.old = false
+                r.c.focus_on(r.id)
+                assert r.rest()? && r.app.ui.facts.known && r.app.ui.why != OLD
+                r.close()
+            }
+        }?
+    }
+}

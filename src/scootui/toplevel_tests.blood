@@ -82,3 +82,35 @@ test "a layer surface is asked for as it is wished, and shown only then" {
         for fd in [ours, theirs] { scootkit.sys.close(fd) }
     }
 }
+
+test "a window among others has the size it likes until it is given one, and goes only when the app lets it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (ours, theirs) = scootkit.sys.pair()?
+        let c = scootui.pretend.Compositor.new(theirs, 180)
+        c.start()
+        let sh = Shell.new(ours, Wants { windowed: true }, scootui.keyboard.Keyboard.none())?
+        let id = sh.window("app", "Title", [300, 200], [100, 80])
+        let heard: Vec<News> = []
+        for turn in 0..6 {
+            sh.flush()?
+            c.obey()
+            c.serve()
+            sh.read()?
+            while sh.next()? is .Some(n) { if n is .Sized(_) | .CloseAsked(_) { heard.push(n) } }
+            if turn == 1 {
+                assert sh.size(id) == Option<Size>.Some(Size { width: 450, height: 300, scale120: 180 })
+                c.faces[0].wish = scootui.pretend.Wish { width: 120, height: 90 }
+                c.faces[0].owed = true
+            }
+            if turn == 3 { c.close(0) }
+        }
+        assert sh.size(id) == Option<Size>.Some(Size { width: 180, height: 135, scale120: 180 })
+        assert heard[heard.len() - 1] == News.CloseAsked(id) && sh.find(id) is .Some(_) && c.faces[0].dialog
+        sh.close(id)
+        sh.flush()?
+        c.obey()
+        assert c.wrong == ""
+        c.end()
+        for fd in [ours, theirs] { scootkit.sys.close(fd) }
+    }
+}

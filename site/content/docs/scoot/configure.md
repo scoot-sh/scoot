@@ -58,8 +58,9 @@ something usable and says what's wrong in the log.
 
 ## The settings file
 
-Settings you change while scoot runs go in a file of their own,
-`~/.config/scoot/settings.toml`, and take effect at once:
+Settings you change while scoot runs, in the
+[settings window](./settings-window.md) or with `scoot msg set`, go in a file
+of their own, `~/.config/scoot/settings.toml`, and take effect at once:
 
 ```sh
 scoot msg set touchpad.tap false mouse.speed 0.3
@@ -99,7 +100,8 @@ scoot msg set outputs.DP-1.mode 2560x1440 --try 15000   # milliseconds
 scoot msg set --keep                                    # or --undo
 ```
 
-A second `--try` replaces the first, and a reload ends it.
+A second `--try` joins the first and starts the time again, so both are kept or
+go back together. A reload ends it.
 
 ## Reloading the config
 

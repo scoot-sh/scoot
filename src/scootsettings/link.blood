@@ -1,0 +1,109 @@
+/// The window's end of scoot's socket: what was asked and is not answered yet, and a
+/// second connection on which scoot tells of what changed. Nothing here waits.
+namespace scootsettings.link
+
+@derive(Copy, Eq)
+pub enum Asked { Settings, Outputs, Set, Keep }
+
+pub enum Heard {
+    Settings(ipc.SettingsSnapshot)
+    Outputs(Vec<ipc.OutputSnapshot>)
+    /// It did what it was asked; why not, if it did not.
+    Done { asked: Asked, why: str }
+    /// Another look is worn.
+    Look
+    /// Screens came or went, or have another size.
+    Screens
+    Gone
+}
+
+pub struct Link {
+    priv call: Option<scootkit.control.Call> = .None
+    priv watch: Option<scootkit.control.Call> = .None
+    priv due: Vec<Asked> = []
+    /// Something came between a question and its answer, which may be older than that.
+    priv again: bool = false
+}
+
+pub fn Link.new() -> Link { Link {} }
+
+/// Whether there is a scoot at the other end.
+pub fn Link.is_open(l: Link) -> bool { l.call is .Some(_) }
+
+pub fn Link.open(mut l: Link, path: str) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    try {
+        l.watch = .Some(scootkit.control.Call.to(path, "${ipc.encode_request(.Subscribe { events: [.Look, .Output] })}")?)
+        l.call = .Some(scootkit.control.Call.to(path, "${ipc.encode_request(.Outputs)}${ipc.encode_request(.Settings)}")?)
+    } catch { std.os.Errno { code } => { l.close(); return std.os.Errno.message(std.os.Errno { code }) } }
+    l.due = [.Outputs, .Settings]
+    ""
+}
+
+pub fn Link.close(mut l: Link) needs { std.os.Libc } {
+    if l.call.take() is .Some(c) { c.close() }
+    if l.watch.take() is .Some(c) { c.close() }
+    l.due.clear()
+    l.again = false
+}
+
+pub fn Link.sockets(l: Link) -> (i32, i32) { (if l.call is .Some(c) { c.socket() } else { -1 }, if l.watch is .Some(c) { c.socket() } else { -1 }) }
+
+/// Whether it still owes an answer to one of these.
+pub fn Link.waits_for(l: Link, a: Asked) -> bool { l.due.contains(a) }
+
+/// Asks; false when scoot is gone.
+pub fn Link.ask(mut l: Link, a: Asked, q: ipc.Request) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(c) = l.call else { return false }
+    try { c.say(std.bytes.of_str("${ipc.encode_request(q)}"))? } catch { std.os.Errno { .. } => { l.close(); return false } }
+    l.due.push(a)
+    true
+}
+
+/// Asks for all there is to know, or once more when what is on its way is here. False
+/// when scoot is gone.
+pub fn Link.refresh(mut l: Link) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if l.waits_for(.Outputs) || l.waits_for(.Settings) { l.again = true; return l.is_open() }
+    l.ask(.Outputs, .Outputs) && l.ask(.Settings, .Settings)
+}
+
+/// Asks once more if that is due.
+pub fn Link.catch_up(mut l: Link) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if !l.again || l.waits_for(.Outputs) || l.waits_for(.Settings) { return true }
+    l.again = false
+    l.refresh()
+}
+
+/// The next thing that scoot said, if it is here.
+pub fn Link.hear(mut l: Link) -> Option<Heard> needs { std.os.Libc } {
+    loop {
+        let .Some(c) = l.watch.take() else { break }
+        let line = c.next_line(0) catch { std.os.Errno { code } => {
+            if code != std.os.ETIMEDOUT { c.close(); l.close(); return .Some(.Gone) }
+            l.watch = .Some(move c)
+            break
+        } }
+        let .Some(said) = line else { c.close(); l.close(); return .Some(.Gone) }
+        l.watch = .Some(move c)
+        match ipc.decode_response(std.bytes.of_str(said)) catch { ipc.Wrong { .. } => continue } {
+            .LookChanged { .. } => return .Some(.Look)
+            .OutputAdded(_) | .OutputRemoved(_) | .OutputRestored(_) | .OutputChanged(_) => return .Some(.Screens)
+            _ => {}
+        }
+    }
+    let .Some(c) = l.call.take() else { return .None }
+    let line = c.next_line(0) catch { std.os.Errno { code } => {
+        if code != std.os.ETIMEDOUT { c.close(); l.close(); return .Some(.Gone) }
+        l.call = .Some(move c)
+        return .None
+    } }
+    let .Some(said) = line else { c.close(); l.close(); return .Some(.Gone) }
+    l.call = .Some(move c)
+    let asked = if l.due.is_empty() { Asked.Keep } else { l.due.try_remove(0) ?? .Keep }
+    .Some(match ipc.decode_response(std.bytes.of_str(said)) catch { ipc.Wrong { why } => .Error { message: why } } {
+        .Settings(s) if asked == .Settings => .Settings(s.clone())
+        .Outputs { outputs } => .Outputs(outputs.clone())
+        .Error { message } => .Done { asked, why: message.clone() }
+        .Reloaded(r) if r.refused.len() > 0 => .Done { asked, why: r.refused[0].clone() }
+        _ => .Done { asked, why: "" }
+    })
+}

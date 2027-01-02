@@ -1,0 +1,76 @@
+namespace scootsettings.frame
+
+priv fn text() -> scootui.draw.text.Text needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scootui.draw.font.Unusable } { scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400, 700])? }
+
+test "nothing of a page leaves its card, at any size that the window can have" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = text()?
+        for page in scootsettings.model.PAGES {
+            let u = scootsettings.sample.ui(page)
+            for w in [LEAST[0], 500, 639, 640, 760, WIDTH, 1400, 3000] {
+                let f = lay(u, w, 500, mut t, .Some(9))
+                let side = if w < NARROW { NARROW_SIDE } else { SIDE }
+                for p in f.pieces {
+                    assert p.at.x >= 0 && p.at.right() <= w
+                    if p.shape is .Says { text: said, .. } && p.at.x > side { if p.at.w <= 20 { std.r#test.fail_msg("no room for ${said} at ${w}") } }
+                }
+                for s in f.spots { if s.what != .Nothing { assert s.at.x >= 0 && s.at.right() <= w && s.at.h >= 24 } }
+                for what in f.order { assert f.spots.any({ s => s.what == what }) }
+            }
+        }
+        t.close()
+    }
+}
+
+test "what has the pointer or the keyboard changes how pieces look, not which there are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = text()?
+        for page in scootsettings.model.PAGES {
+            let u = scootsettings.sample.ui(page)
+            let plain = lay(u, WIDTH, HEIGHT, mut t, .None)
+            u.ringed = true
+            for what in plain.order {
+                u.hover = what
+                u.focus = what
+                let f = lay(u, WIDTH, HEIGHT, mut t, .None)
+                assert f.pieces.len() == plain.pieces.len() && f.pieces != plain.pieces
+                for i in 0..f.pieces.len() { assert f.pieces[i].at == plain.pieces[i].at }
+            }
+        }
+        t.close()
+    }
+}
+
+test "what has scrolled under the foot is not there for the pointer, and an open list is there alone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = text()?
+        let u = scootsettings.sample.ui(.Touchpad)
+        let f = lay(u, WIDTH, 400, mut t, .None)
+        assert f.most > 0
+        let .Some(i) = f.spots.find_index({ s => s.what != .Nothing && s.what is .Row(_) && s.at.y > 400 }) else { assert false; return }
+        assert f.at(f.spots[i].at.x + 2, 395) == .Nothing
+        u.press(.Row(1))
+        let g = lay(u, WIDTH, 400, mut t, .None)
+        assert g.order.is_empty() && g.at(20, 80) == .Nothing
+        let rows = g.spots.filter({ s => s.what is .Choice(_) })
+        assert rows.len() == 3 && rows.all({ s => g.at(s.at.x + 1, s.at.y + 1) == s.what && s.at.bottom() <= 400 })
+        t.close()
+    }
+}
+
+test "a long list shows some lines, and how far down they are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = text()?
+        let u = scootsettings.sample.ui(.Keyboard)
+        u.facts.layouts.clear()
+        for i in 0..40 { u.facts.layouts.push(scootsettings.layouts.Layout { code: "l${i}", name: "Layout ${i}" }) }
+        u.renew()
+        u.press(.Row(scootsettings.sample.place(u, "Add a layout")))
+        let order: [scootsettings.ui.What; 1] = [.Nothing]
+        for _ in 0..2 { u.key(scootkit.keysyms.PAGE_DOWN, false, [], order) }
+        let f = lay(u, WIDTH, HEIGHT, mut t, .None)
+        let seen = f.spots.filter({ s => s.what is .Choice(_) })
+        assert seen.len() == scootsettings.ui.LINES && seen[seen.len() - 1].what == scootsettings.ui.What.Choice(16)
+        t.close()
+    }
+}

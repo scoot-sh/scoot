@@ -1,0 +1,366 @@
+/// The window on screen: its one loop, the pointer, and what goes to scoot.
+namespace scootsettings.app
+
+@derive(Copy, Eq)
+enum Source { Wire, Asked, Told, Repeat, Frame, Second, Asking }
+
+pub struct No { pub why: str }
+
+priv const PATIENCE_MS: i32 = 10_000
+priv const LEFT: u32 = 272
+priv const W: u32 = 'w'
+priv const Q: u32 = 'q'
+priv const SECOND: u64 = 1_000_000_000
+/// How far a press may wander and still be a click, in pixels.
+priv const WANDER: i64 = 4
+/// What a notch of the wheel moves, in pixels.
+priv const NOTCH: i64 = 60
+/// What is left of a small screen around the window.
+priv const ROOM: i64 = 64
+pub const AWAY: str = "scoot does not answer. This window sets what the scoot that it runs in does."
+
+const OLD: str = "The scoot that runs is older than this window. Log out and in again to use it."
+
+/// What is held down.
+@derive(Copy, Eq)
+enum Grip {
+    Nothing
+    Click(scootsettings.ui.What)
+    Level(u64)
+    Screen(u64)
+    /// A finger moves the page: where it was, and how far down the page was.
+    Page(i64, i64)
+}
+
+struct App {
+    ui: scootsettings.ui.Ui = scootsettings.ui.Ui {}
+    frame: scootsettings.frame.Frame = scootsettings.frame.Frame {}
+    painter: scootsettings.paint.Painter
+    link: scootsettings.link.Link = scootsettings.link.Link.new()
+    socket: str = ""
+    reach: scootkit.reach.Reach
+    grip: Grip = .Nothing
+    /// Where it was pressed, and where the pointer is; outside, nowhere.
+    from: (i64, i64)
+    at: Option<(i64, i64)> = .None
+    /// What the wheel moved and is not a whole pixel yet.
+    rest: i64 = 0
+    /// It is to be laid out again, and then painted.
+    stale: bool = true
+    unseen: bool = true
+    /// The seconds that the last picture says are left.
+    left: Option<u64> = .None
+    over: bool = false
+}
+
+pub fn open(page: scootsettings.model.Page) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+    let reach = scootkit.reach.patient(500)
+    let look = scootsettings.look.load(mut reach)
+    let socket = scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }
+    let sh = scootui.shell.Shell.new(socket, scootui.shell.Wants { windowed: true, pointer: true, touch: true, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
+    if !sh.can_draw() || !sh.can_window() { fail No { why: "the compositor offers no windows" } }
+    sh.round_trip()?
+    let id = sh.window("scootsettings", "Settings", fitting(sh.outputs), scootsettings.frame.LEAST)
+    sh.flush()?
+    let (text, note) = scootui.fonts.open(wish(look), mut reach)?
+    if note != "" { std.os.write_stderr(std.bytes.of_str("scootsettings: ${note}\n")) }
+    let a = App { painter: scootsettings.paint.Painter.new(move look, move text), reach: move reach, from: (0, 0) }
+    a.ui.page = page
+    a.ui.home = std.sys.Env.var("HOME") ?? ""
+    a.ui.facts.layouts = scootsettings.layouts.load()
+    a.socket = if ipc.socket_path() is .Some(p) { std.text.from_utf8_lossy(p.view_of()) } else { "" }
+    a.call()
+    a.drive(mut sh, id)?
+    a.link.close()
+    sh.close(id)
+    sh.flush() catch { scootui.shell.Lost { .. } => () }
+}
+
+/// The usual size, or what the smallest screen has room for: nobody says which screen it
+/// will be on.
+fn fitting(all: [scootui.shell.Output]) -> [i64; 2] {
+    let (w, h) = (scootsettings.frame.WIDTH, scootsettings.frame.HEIGHT)
+    for o in all {
+        if o.width <= 0 || o.height <= 0 { continue }
+        w = std.num.min(w, std.num.max(o.width / std.num.max(o.scale, 1) - ROOM, scootsettings.frame.LEAST[0]))
+        h = std.num.min(h, std.num.max(o.height / std.num.max(o.scale, 1) - ROOM, scootsettings.frame.LEAST[1]))
+    }
+    [w, h]
+}
+
+priv fn wish(l: scootsettings.look.Look) -> scootui.fonts.Wish { scootui.fonts.Wish { file: l.font_file.clone(), family: l.font_family.clone(), weight: l.weight, bold: true } }
+
+/// Asks scoot for all there is to know.
+fn App.call(mut a: App) needs { std.os.Libc, scootkit.sys.Sys } {
+    a.stale = true
+    if a.link.is_open() { a.refresh(); return }
+    let why = if a.socket == "" { "no scoot" } else { a.link.open(a.socket) }
+    if why != "" { a.lose() }
+}
+
+priv fn App.refresh(mut a: App) needs { std.os.Libc, scootkit.sys.Sys } { if !a.link.refresh() { a.lose() } }
+
+/// There is no scoot: nothing that is shown can be set.
+priv fn App.lose(mut a: App) {
+    a.ui.facts.known = false
+    a.ui.facts.rows.clear()
+    a.ui.facts.screens.clear()
+    a.ui.trial = .None
+    a.ui.trying = false
+    a.ui.returning = false
+    a.ui.todo.clear()
+    a.ui.why = AWAY
+    a.release()
+    a.ui.renew()
+    a.stale = true
+}
+
+priv fn App.release(mut a: App) {
+    a.grip = .Nothing
+    a.ui.gripped = false
+    a.ui.held = .None
+    a.ui.drag = .None
+}
+
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost } {
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
+    while !a.over {
+        a.before(mut sh, id, mut turn)?
+        turn.wait(std.sys.Clock.now())
+        a.after(mut sh, id, mut turn)?
+    }
+}
+
+/// Draws, and says in `turn` what to wait for.
+fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let now = std.sys.Clock.now()
+    a.send()
+    let left = a.seconds(now)
+    if left != a.left { a.left = left; a.stale = true }
+    if sh.size(id) is .Some(size) && (a.stale || a.unseen) && sh.may(id) {
+        if a.stale { a.lay(size) }
+        a.unseen = !a.painter.show(mut sh, id, size, a.frame)?
+    }
+    sh.flush()?
+    turn.clear()
+    turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+    let (call, watch) = a.link.sockets()
+    turn.on(call, scootkit.turn.IN, .Asked)
+    turn.on(watch, scootkit.turn.IN, .Told)
+    turn.expect(.Repeat, sh.wakes(), now)
+    // The next second begins when a whole number of them is left.
+    turn.expect(.Second, if a.ui.trial is .Some(end) && end > now { .Some(now + (end - now - 1) % SECOND + 1) } else { .None }, now)
+}
+
+fn App.seconds(a: App, now: u64) -> Option<u64> { if a.ui.trial is .Some(end) { .Some((end.saturating_sub(now) + SECOND - 1) / SECOND) } else { .None } }
+
+/// Lays the window out again; the page follows what has the keyboard, and never ends
+/// above the foot.
+fn App.lay(mut a: App, size: scootui.shell.Size) needs { std.os.Libc } {
+    let (w, h) = (size.width * 120 / size.scale120, size.height * 120 / size.scale120)
+    a.frame = scootsettings.frame.lay(a.ui, w, h, mut a.painter.text, a.left)
+    let was = a.ui.scroll
+    a.ui.scroll = std.num.clamp(was, 0, a.frame.most)
+    if a.ui.scroll != was { a.frame = scootsettings.frame.lay(a.ui, w, h, mut a.painter.text, a.left) }
+    a.stale = false
+    a.unseen = true
+    // What is under a pointer that rests is another thing now. While a button is down
+    // nothing else is lit.
+    if a.grip == .Nothing && a.point() { a.frame = scootsettings.frame.lay(a.ui, w, h, mut a.painter.text, a.left) }
+    a.stale = false
+}
+
+/// Scrolls so that what has the keyboard is in sight.
+fn App.reveal(mut a: App) {
+    if a.ui.list is .Some(_) { return }
+    match a.ui.focus { .Nothing | .Page(_) | .Keep | .Back => return, _ => {} }
+    let .Some(i) = a.frame.spots.find_index({ s => s.what == a.ui.focus }) else { return }
+    let r = a.frame.spots[i].at
+    if r.y < 12 { a.ui.scroll = std.num.max(a.ui.scroll + r.y - 60, 0) }
+    else if r.bottom() > a.frame.sight - 12 { a.ui.scroll += r.bottom() - a.frame.sight + 12 }
+}
+
+/// Notes what the pointer is on; true if that is another thing than before.
+fn App.point(mut a: App) -> bool {
+    let what: scootsettings.ui.What = if a.at is .Some((x, y)) { a.frame.at(x, y) } else { .Nothing }
+    if what == a.ui.hover { return false }
+    a.ui.hover = what
+    a.stale = true
+    true
+}
+
+/// Sends what is to be done, one change at a time: the next may take the place of one
+/// that scoot has not seen.
+fn App.send(mut a: App) needs { std.os.Libc, scootkit.sys.Sys } {
+    while !a.ui.todo.is_empty() && !a.link.waits_for(.Set) {
+        let .Some(todo) = a.ui.todo.try_remove(0) else { return }
+        let sent = match todo {
+            .Set { changes, tried } => a.link.ask(.Set, .Set { changes, for_ms: if tried { .Some(scootsettings.model.TRY_MS) } else { .None } })
+            .Keep { keep } => a.link.ask(.Keep, .SettingsKeep { keep })
+        }
+        if !sent { a.lose(); return }
+    }
+}
+
+fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost } {
+    while turn.next() is .Some((who, _)) { if who == .Wire { sh.read()? } }
+    while !a.over && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+    while a.link.hear() is .Some(h) { a.told(h) }
+    let now = std.sys.Clock.now()
+    while turn.due(now) is .Some(who) {
+        match who {
+            .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+            .Asking => if sh.size(id) is .None { fail No { why: "the window was never given a size" } }
+            // Scoot has gone back by itself.
+            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.expire(); a.call() }
+            _ => {}
+        }
+    }
+}
+
+fn App.told(mut a: App, h: scootsettings.link.Heard) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    a.stale = true
+    // What it says of a time before a change is old: it is asked again after the last one.
+    let old = !a.ui.todo.is_empty() || a.link.waits_for(.Set) || a.link.waits_for(.Keep)
+    match h {
+        .Settings(_) | .Outputs(_) if old => {}
+        .Settings(s) => a.ui.learn(s, std.sys.Clock.now())
+        .Outputs(all) => if a.ui.see(all) && a.grip is .Screen(_) { a.grip = .Nothing }
+        // It will not say: to ask again at once would never end.
+        .Done { asked: .Settings, why } | .Done { asked: .Outputs, why } => {
+            a.lose()
+            a.ui.why = if why.contains("unknown variant") { OLD } else { why.clone() }
+        }
+        .Done { why, .. } => {
+            a.ui.wrong = why.clone()
+            a.refresh()
+        }
+        .Screens => a.refresh()
+        .Look => {
+            a.painter.wear(scootsettings.look.load(mut a.reach))
+        }
+        .Gone => a.lose()
+    }
+    if a.link.is_open() && !a.link.catch_up() { a.lose() }
+}
+
+fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.os.Libc, scootkit.sys.Sys } {
+    match news {
+        .Sized(_) => { turn.still(.Asking); a.stale = true; a.painter.forget() }
+        .Closed(_) | .CloseAsked(_) => { a.over = true }
+        // What was set elsewhere meanwhile, or a scoot that is back.
+        .Focus(n) if n == id => a.call()
+        .Pointer { x, y, .. } => {
+            // Somebody may have set something elsewhere since it was here last.
+            if a.at is .None && a.link.is_open() { a.refresh() }
+            a.at = .Some((x / 256, y / 256))
+            a.moved(sh.touched())
+        }
+        .PointerLeft => {
+            a.at = .None
+            if a.grip is .Click(_) { a.grip = .Nothing }
+            let _ = a.point()
+        }
+        .Button { button: LEFT, down } => if down { a.press(sh.touched()) } else { a.let_go() }
+        .Wheel(by) => if a.grip == .Nothing {
+            let all = a.rest + by * NOTCH
+            a.rest = all % 120
+            a.scroll(all / 120)
+        }
+        .Key { keysym, held } => {
+            // Held down, Enter would turn a switch on and off.
+            if held && (keysym == scootkit.keysyms.RETURN || keysym == scootkit.keysyms.KP_ENTER || keysym == 32 && a.ui.list is .None) { return }
+            if sh.keyboard.ctrl() || sh.keyboard.chord() {
+                if !sh.keyboard.chord() && (keysym == W || keysym == Q) { a.over = true }
+                return
+            }
+            a.ui.key(keysym, sh.keyboard.shift(), sh.keyboard.typed(), a.frame.order)
+            a.reveal()
+            a.stale = true
+        }
+        _ => {}
+    }
+}
+
+fn App.scroll(mut a: App, by: i64) {
+    if by == 0 { return }
+    if a.ui.list.take() is .Some(l) {
+        // Three lines a notch.
+        l.roll(if by > 0 { std.num.max(by / 20, 1) } else { std.num.min(by / 20, -1) })
+        a.ui.list = .Some(move l)
+        a.stale = true
+        return
+    }
+    let to = std.num.clamp(a.ui.scroll + by, 0, a.frame.most)
+    if to != a.ui.scroll { a.ui.scroll = to; a.stale = true }
+}
+
+fn App.press(mut a: App, finger: bool) {
+    let .Some((x, y)) = a.at else { return }
+    let what = a.frame.at(x, y)
+    a.from = (x, y)
+    a.ui.ringed = false
+    // A click beside an open list closes it, and does nothing else.
+    if a.ui.list is .Some(_) {
+        match what { .Choice(_) => a.grip = .Click(what), .List => {}, _ => { a.ui.list = .None; a.stale = true } }
+        return
+    }
+    if what != .Nothing { a.ui.focus = what }
+    a.stale = true
+    match what {
+        .Level(row) => { a.grip = .Level(row); a.ui.gripped = true; a.slide(row, x) }
+        .Screen(i) => { a.ui.press(what); a.grip = if a.ui.can_move(i) { .Screen(i) } else { .Nothing } }
+        .Nothing => a.grip = if finger { .Page(y, a.ui.scroll) } else { .Nothing }
+        _ => a.grip = .Click(what)
+    }
+}
+
+priv fn App.slide(mut a: App, row: u64, x: i64) {
+    let .Some(i) = a.frame.rails.find_index({ r => r.0 == row }) else { return }
+    let steps = match a.ui.row(row) { .Some(r) => match r.control { .Level { steps, .. } => steps, _ => return }, .None => return }
+    let rail = a.frame.rails[i].1
+    let to = std.num.clamp((x - rail.x) * steps * 2 + rail.w, 0, rail.w * steps * 2) / (rail.w * 2)
+    if a.ui.held != Option<(u64, i64)>.Some((row, to)) { a.ui.held = .Some((row, to)); a.stale = true }
+}
+
+/// The pointer went on.
+fn App.moved(mut a: App, finger: bool) {
+    let .Some((x, y)) = a.at else { return }
+    let (dx, dy) = (x - a.from.0, y - a.from.1)
+    match a.grip {
+        .Level(row) => a.slide(row, x)
+        .Screen(i) => if a.ui.drag is .Some(_) || dx * dx + dy * dy > WANDER * WANDER { a.ui.drag = .Some(scootsettings.ui.Drag { screen: i, by: (dx, dy) }); a.stale = true }
+        .Page(from, scroll) => { let to = std.num.clamp(scroll + from - y, 0, a.frame.most); if to != a.ui.scroll { a.ui.scroll = to; a.stale = true } }
+        .Click(_) => if finger && (dy > 2 * WANDER || dy < -2 * WANDER) && a.ui.list is .None { a.grip = .Page(a.from.1, a.ui.scroll) }
+        .Nothing => {
+            if a.point() { a.ui.mark() }
+        }
+    }
+}
+
+fn App.let_go(mut a: App) {
+    let grip = a.grip
+    a.grip = .Nothing
+    a.ui.gripped = false
+    a.stale = true
+    match grip {
+        .Click(what) => if a.at is .Some((x, y)) { if a.frame.at(x, y) == what { a.ui.press(what) } }
+        .Level(row) => {
+            let to = if a.ui.held is .Some((n, to)) && n == row { to } else { return }
+            a.ui.level(row, to)
+        }
+        .Screen(i) => {
+            let .Some(d) = a.ui.drag else { return }
+            let all = a.ui.desk()
+            if i >= all.len() { a.ui.drag = .None; return }
+            let to = all[i]
+            to.x += a.frame.desk.far(d.by.0)
+            to.y += a.frame.desk.far(d.by.1)
+            let end = scootsettings.desk.settle(all, i, to)
+            a.ui.drag = .None
+            a.ui.move_screen(i, end)
+        }
+        _ => {}
+    }
+}

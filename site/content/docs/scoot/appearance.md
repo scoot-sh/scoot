@@ -3,7 +3,7 @@ title: Appearance
 description: "Focus ring, background, corners, cursor, and client decorations."
 url: /scoot/appearance/
 sidebar_label: "Appearance"
-order: 4
+order: 5
 ---
 
 scoot draws no titlebars. A focused window gets a colored ring drawn

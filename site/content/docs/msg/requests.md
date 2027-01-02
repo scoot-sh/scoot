@@ -239,6 +239,7 @@ means the server predates it (scoot's default is 12).
 | `scale` | This output's own scale; outputs need not share one (see [`[[outputs]]`](../scoot/outputs.md)). |
 | `powered` | `false` while `output-power` (or `wlopm`) has it switched off. A powered-off output takes no screenshots. |
 | `live` | `false` while a `--tty` session has lost the display (usually a VT switch that failed to come back; see [VT switching](../scoot/backends.md#hotplug-vt-switching-captures)); a screenshot of it is stale. Always `true` off `--tty`. |
+| `modes` | The resolutions `outputs.NAME.mode` can be set to, each with its `width` and `height`, `current` on the one in use and `preferred` on the monitor's own choice. Under `--headless`, common sizes and the one in use. Empty under `--nested`, where the host decides. |
 | `gap` | The layout gap in logical pixels (`[layout] gap`): what scootbar's `margin = "gap"` and scootnotify's unset `margin_px` read, so a third-party bar can sit on the same grid. `0` means no gaps. |
 
 **`windows`**, one entry per window, in layout order:

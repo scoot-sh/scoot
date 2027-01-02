@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=Scoot settings
+Comment=Set displays, touchpad, mouse and keyboard
+Exec=scootsettings
+TryExec=scootsettings
+Icon=preferences-system
+Categories=Settings;
+Keywords=preferences;display;monitor;screen;resolution;scale;touchpad;mouse;keyboard;layout;
+OnlyShowIn=scoot;

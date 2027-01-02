@@ -1,0 +1,29 @@
+namespace scootsettings
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.os.Libc } {
+    scootkit.base.keep_std()
+    let words: Vec<str> = []
+    for a in std.os.args_bytes() { words.push(std.text.from_utf8_lossy(a.view_of())) }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(words) } is .Some(code) { return code }
+    match args.read(words) {
+        .Help => say("${help.HELP}\n")
+        .Version => say("scootsettings ${scootkit.version.VERSION}\n")
+        .Wrong(why) => { warn(why); 2 }
+        .Open(page) => provide { scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+            scootkit.sys.small_pages()
+            try { app.open(page)?; 0 } catch {
+                app.No { why } => { warn(why); 1 }
+                scootui.shell.Lost { why } => { warn(why); 1 }
+                scootui.fonts.None { why } => { warn(why); 1 }
+            }
+        }
+    }
+}
+
+priv fn warn(why: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootsettings: ${why}\n")) }
+
+priv fn say(text: str) -> u8 needs { std.os.Libc } {
+    // A reader that has seen enough is no failure.
+    std.os.write_raw_all(1, std.bytes.of_str(text)) catch { std.os.Errno { code } => if code != std.os.EPIPE { warn("cannot write output"); return 1 } }
+    0
+}

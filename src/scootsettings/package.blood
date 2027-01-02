@@ -1,0 +1,8 @@
+/// The settings window: displays, touchpad, mouse and keyboard with clicks. It shows
+/// what scoot says over its socket and asks it to set things; it writes no file itself.
+Package {
+    name: "scootsettings"
+    entry: "scootsettings.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../scoot-look" } }, Dep { name: "toml", source: .Blood }]
+}

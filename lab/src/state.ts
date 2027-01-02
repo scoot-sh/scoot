@@ -19,7 +19,7 @@ import type { LockOutput, LockState, LockVariant } from "./scene/lock/layout"
 
 export type FidelityMode = "native" | "aspirational"
 export type PopupKind = "volume" | "network" | "power" | "looks" | "tray" | "tooltip"
-export type ClientKind = "terminal" | "fastfetch" | "editor" | "browser" | "btop" | "gitlog" | "files" | "music" | "chat"
+export type ClientKind = "terminal" | "fastfetch" | "editor" | "browser" | "btop" | "gitlog" | "files" | "music" | "chat" | "settings"
 
 export interface WindowModel {
   id: string
@@ -90,9 +90,10 @@ const win = (kind: ClientKind, title: string, app = "foot"): WindowModel => ({ i
  * The scene's layout presets: what the first workspace holds.
  * `wallpaper-forward` (the default, and the desktop every look is reviewed
  * on) leaves about half the output to the wallpaper; `classic` is the
- * earlier hero, two columns over two thirds of it.
+ * earlier hero, two columns over two thirds of it; `settings` opens
+ * scootsettings over the default's windows.
  */
-export const LAYOUT_PRESETS = ["wallpaper-forward", "classic"] as const
+export const LAYOUT_PRESETS = ["wallpaper-forward", "classic", "settings"] as const
 export type LayoutPreset = (typeof LAYOUT_PRESETS)[number]
 export const isLayoutPreset = (v: unknown): v is LayoutPreset => typeof v === "string" && (LAYOUT_PRESETS as readonly string[]).includes(v)
 
@@ -108,6 +109,14 @@ function heroWorkspace(preset: LayoutPreset): WorkspaceModel {
         { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch"), win("music", "Music", "music")] },
         { width: 0, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox")] },
       ],
+    }
+  // The settings window where it opens: afloat in the middle, over what was there.
+  if (preset === "settings")
+    return {
+      focused: 0,
+      view: 0,
+      columns: [{ width: 1, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox"), win("music", "Music", "music")] }],
+      floating: [{ window: win("settings", "Settings", "scootsettings"), w: 900, h: 680, cx: 0.5, cy: 0.5 }],
     }
   // One half-width column (column_widths' 1/2: a browser over a music
   // player) and a floating terminal low beside it, one gap from its edge,

@@ -1,0 +1,60 @@
+namespace scootsettings.link
+
+priv fn says(text: str) -> str { ipc.encode_response(.Error { message: text.clone() }) }
+
+priv fn next(mut l: Link) -> str needs { std.os.Libc } {
+    match l.hear() {
+        .None => "nothing"
+        .Some(.Settings(s)) => "settings ${s.settings.len()}"
+        .Some(.Outputs(all)) => "outputs ${all.len()}"
+        .Some(.Done { asked, why }) => "${if asked == .Set { "set" } else if asked == .Keep { "keep" } else { "asked" }} ${why}"
+        .Some(.Look) => "look"
+        .Some(.Screens) => "screens"
+        .Some(.Gone) => "gone"
+    }
+}
+
+test "answers belong to what was asked first, and whatever else is said harms nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("l") { dir =>
+            let l = Link.new()
+            assert l.open("${dir}/none") != "" && !l.is_open() && next(mut l) == "nothing" && !l.ask(.Set, .Settings)
+            let server = scootkit.control.Server.claim("scoot", "${dir}/s")?
+            assert l.open("${dir}/s") == "" && l.is_open() && next(mut l) == "nothing"
+            server.accept()
+            server.accept()
+            assert server.len() == 2
+            let line: Vec<u8> = []
+            let call: u64 = 2
+            for i in 0..2 {
+                server.receive(i)
+                while server.next_line(i, mut line) { if std.text.from_utf8_lossy(line).contains("\"outputs\"") { call = i } }
+            }
+            assert call < 2
+            // Asked already: not twice.
+            l.refresh()
+            server.receive(call)
+            assert !server.next_line(call, mut line)
+            assert l.ask(.Set, .Set { changes: [], for_ms: .None }) && l.ask(.Keep, .SettingsKeep { keep: true })
+            for r in [ipc.encode_response(.Outputs { outputs: scootsettings.sample.screens() }), ipc.encode_response(.Settings(scootsettings.sample.settings())), says("no"), "{{{", says("who asked?")] {
+                server.reply(call, std.bytes.of_str("${r}${if r == "{{{" { "\n" } else { "" }}"))
+            }
+            server.flush(call)
+            server.reply(1 - call, std.bytes.of_str("nonsense\n"))
+            server.reply(1 - call, std.bytes.of_str(ipc.encode_response(.OutputRemoved(ipc.OutputRemoved { output: 1, name: "x", adopter: .None, adopted_start: 0, adopted_count: 0, adopter_prev_active: .None, adopter_active: .None, origin: .None }))))
+            server.flush(1 - call)
+            assert next(mut l) == "screens"
+            assert next(mut l) == "outputs 2" && !l.waits_for(.Outputs) && l.waits_for(.Settings)
+            assert l.catch_up() && !l.waits_for(.Outputs)
+            assert next(mut l).starts_with("settings ")
+            assert next(mut l) == "set no"
+            assert next(mut l).starts_with("keep ")
+            assert next(mut l) == "keep who asked?" && next(mut l) == "nothing" && l.is_open()
+            // Both were on their way when it was asked to refresh: once more.
+            assert l.catch_up() && l.waits_for(.Outputs) && l.waits_for(.Settings)
+            assert l.catch_up()
+            server.release()
+            assert next(mut l) == "gone" && !l.is_open() && next(mut l) == "nothing" && l.sockets() == (-1, -1)
+        }?
+    }
+}

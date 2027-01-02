@@ -1,0 +1,455 @@
+/// The window without a screen: which page is open, what has the keyboard, which list
+/// is open, and what is to be asked of scoot for what was clicked or typed.
+namespace scootsettings.ui
+
+/// Something that can be pointed at or reached with Tab.
+@derive(Copy, Eq, Show)
+pub enum What {
+    Nothing
+    Page(scootsettings.model.Page)
+    /// A row's switch, or the list that it opens.
+    Row(u64)
+    Step { row: u64, at: u64 }
+    Level(u64)
+    /// Puts a layout before the one above it, or takes it out.
+    Raise(u64)
+    Drop(u64)
+    Screen(u64)
+    /// Takes back all that was set on this page.
+    Undo
+    Keep
+    Back
+    /// A line of the open list, by its place among those that are shown.
+    Choice(u64)
+    /// The open list itself, where a click does nothing.
+    List
+}
+
+/// A list that is open.
+pub struct List {
+    pub row: u64
+    pub of: Vec<scootsettings.model.Choice>
+    /// What is in use, by its place in `of`.
+    pub now: Option<u64> = .None
+    /// Those that what is typed leaves, the one that is marked among them, and the
+    /// first in sight.
+    pub left: Vec<u64> = []
+    pub at: u64 = 0
+    pub first: u64 = 0
+    /// What is typed, where the list is long enough to look in.
+    pub sought: Option<str> = .None
+}
+
+/// Lines of a list that are in sight at most.
+pub const LINES: u64 = 8
+
+@derive(Copy, Eq)
+pub struct Drag { pub screen: u64, pub by: (i64, i64) }
+
+pub enum Do {
+    Set { changes: Vec<ipc.SettingChange>, tried: bool }
+    Keep { keep: bool }
+}
+
+pub struct Ui {
+    pub facts: scootsettings.model.Facts = scootsettings.model.Facts {}
+    pub page: scootsettings.model.Page = .Displays
+    pub screen: u64 = 0
+    pub cards: Vec<scootsettings.model.Card> = []
+    pub focus: What = .Nothing
+    pub hover: What = .Nothing
+    /// The keyboard was used last: what has it is ringed.
+    pub ringed: bool = false
+    pub scroll: i64 = 0
+    pub list: Option<List> = .None
+    /// The level that the pointer holds, and where that is now.
+    pub held: Option<(u64, i64)> = .None
+    /// It is held down now.
+    pub gripped: bool = false
+    pub drag: Option<Drag> = .None
+    /// Until when what is being tried stays.
+    pub trial: Option<u64> = .None
+    /// Something is tried, whether scoot has said so yet or not.
+    pub trying: bool = false
+    /// What was tried goes back, and scoot has yet to say how the screens are then: what
+    /// is changed about them now would begin with how they were.
+    pub returning: bool = false
+    /// Where what is set is saved, or why nowhere.
+    pub file: str = ""
+    /// The user's own folder.
+    pub home: str = ""
+    pub why: str = ""
+    /// What scoot refused last.
+    pub wrong: str = ""
+    pub todo: Vec<Do> = []
+}
+
+pub fn Ui.renew(mut u: Ui) {
+    if u.screen >= u.facts.screens.len() { u.screen = 0 }
+    let adds = if u.focus is .Row(n) { u.adds(n) } else { false }
+    u.cards = u.facts.cards(u.page, u.screen)
+    // One layout more or less, and the row that adds one is another.
+    if adds { u.focus = .Nothing; for n in 0..u.rows() { if u.adds(n) { u.focus = .Row(n) } } }
+    // A list of a row that is another now would set the wrong thing.
+    if u.list is .Some(l) { if !u.still_has(l) { u.list = .None } }
+}
+
+pub fn Ui.rows(u: Ui) -> u64 {
+    let n: u64 = 0
+    for c in u.cards { n += c.rows.len() }
+    n
+}
+
+priv fn Ui.adds(u: Ui, n: u64) -> bool { if u.row(n) is .Some(r) { r.control == .AddLayout } else { false } }
+
+priv fn Ui.still_has(u: Ui, l: List) -> bool {
+    let .Some(r) = u.row(l.row) else { return false }
+    match r.control { .Pick { of, .. } => of == l.of, .AddLayout => l.sought is .Some(_), _ => false }
+}
+
+/// The row with this place among all of the page.
+pub fn Ui.row(u: Ui, n: u64) -> Option<scootsettings.model.Row> {
+    let before: u64 = 0
+    for c in 0..u.cards.len() {
+        let here = u.cards[c].rows.len()
+        if n < before + here { return .Some(u.cards[c].rows[n - before].clone()) }
+        before += here
+    }
+    .None
+}
+
+pub fn Ui.open(mut u: Ui, page: scootsettings.model.Page) {
+    if u.page == page { return }
+    u.page = page
+    u.scroll = 0
+    u.list = .None
+    u.held = .None
+    u.drag = .None
+    u.wrong = ""
+    u.renew()
+}
+
+/// What scoot says is set, once it has heard of every change.
+pub fn Ui.learn(mut u: Ui, s: ipc.SettingsSnapshot, now: u64) {
+    if !u.gripped { u.held = .None }
+    u.facts.known = true
+    u.facts.rows = s.settings.clone()
+    u.facts.config = s.config.clone()
+    u.facts.nix = s.nix
+    u.file = if s.file is .Some(f) { short(f, u.home) } else { "" }
+    u.why = if s.why is .Some(w) { w.clone() } else { "" }
+    u.trial = if s.trial_ms is .Some(ms) { .Some(now + ms * 1_000_000) } else { .None }
+    u.trying = u.trial is .Some(_)
+    u.returning = false
+    u.renew()
+}
+
+/// A path as it is written by hand: `~` for the user's own folder.
+fn short(path: str, home: str) -> str { if home.len() > 1 && path.starts_with("${home}/") { "~${path[home.len()..]}" } else { path.clone() } }
+
+/// The screens there are. True if they lie otherwise than before, or are others: what is
+/// being dragged is let go then.
+pub fn Ui.see(mut u: Ui, screens: [ipc.OutputSnapshot]) -> bool {
+    let before = u.desk()
+    let same = screens.len() == u.facts.screens.len()
+    if same { for k in 0..screens.len() { if screens[k].name != u.facts.screens[k].name { same = false } } }
+    // The chosen one stays chosen when another came before it.
+    let name = if u.screen < u.facts.screens.len() { u.facts.screens[u.screen].name.clone() } else { "" }
+    let all: Vec<ipc.OutputSnapshot> = []
+    for s in screens { all.push(s.clone()) }
+    u.facts.screens = all
+    u.screen = u.facts.screens.find_index({ s => s.name == name }) ?? 0
+    let moved = !same || u.desk() != before
+    if moved { u.drag = .None }
+    u.renew()
+    moved
+}
+
+priv fn Ui.set(mut u: Ui, move changes: Vec<ipc.SettingChange>) {
+    if changes.is_empty() { return }
+    u.wrong = ""
+    let tried = scootsettings.model.are_tried(changes, u.trying)
+    u.trying = u.trying || tried
+    for c in changes { u.facts.take(c) }
+    // A key that is held changes one thing many times before scoot has answered once.
+    let last = u.todo.len()
+    if last > 0 {
+        let again = match u.todo[last - 1] { .Set { changes: old, .. } => old.len() == changes.len() && same_keys(old, changes), .Keep { .. } => false }
+        if again { let _ = u.todo.try_remove(last - 1) }
+    }
+    u.todo.push(.Set { changes, tried })
+    u.renew()
+}
+
+priv fn same_keys(a: [ipc.SettingChange], b: [ipc.SettingChange]) -> bool {
+    for i in 0..a.len() { if a[i].key != b[i].key { return false } }
+    true
+}
+
+priv fn Ui.put(mut u: Ui, key: str, value: str) {
+    let changes: Vec<ipc.SettingChange> = [ipc.SettingChange { key: key.clone(), value: .Some(value.clone()) }]
+    if key.starts_with("outputs.") && u.returning { return }
+    if key.starts_with("outputs.") { changes.append_move(u.follow(key, value)) }
+    u.set(move changes)
+}
+
+/// Has the screens lie like this until scoot says where they are.
+priv fn Ui.lie(mut u: Ui, all: [scootui.draw.geom.Rect]) {
+    for k in 0..all.len() { u.facts.screens[k].rect = ipc.Rect { x: small(all[k].x), y: small(all[k].y), width: small(all[k].w), height: small(all[k].h) } }
+}
+
+priv fn small(n: i64) -> i32 { std.num.clamp(n, i32.MIN.to_i64(), i32.MAX.to_i64()).to_i32() }
+
+/// The settings that have the screens lie like this.
+priv fn Ui.places(u: Ui, all: [scootui.draw.geom.Rect]) -> Vec<ipc.SettingChange> {
+    let out: Vec<ipc.SettingChange> = []
+    for k in 0..all.len() {
+        let key = "outputs.${u.facts.screens[k].name}.position"
+        if !u.facts.held(key) { out.push(ipc.SettingChange { key, value: .Some("${all[k].x},${all[k].y}") }) }
+    }
+    out
+}
+
+/// Gives the chosen screen another size, and says which places go with that. Screens of
+/// which none has a place of its own are put side by side by scoot.
+priv fn Ui.follow(mut u: Ui, key: str, value: str) -> Vec<ipc.SettingChange> {
+    if u.screen >= u.facts.screens.len() { return [] }
+    let s = u.facts.screens[u.screen].clone()
+    let (w, h) = scootsettings.model.pixels(s)
+    let scale = s.scale
+    if key == "outputs.${s.name}.scale" { scale = std.num.parse_f64(value) ?? scale }
+    if key == "outputs.${s.name}.mode" {
+        let parts = value.split("x")
+        if parts.len() == 2 { w = std.num.parse_i64(parts[0]) ?? w; h = std.num.parse_i64(parts[1]) ?? h }
+    }
+    if !(scale > 0.0) { return [] }
+    let all = scootsettings.desk.grown(u.desk(), u.screen, scootsettings.model.on_desk(w, scale), scootsettings.model.on_desk(h, scale), [ u.facts.held("outputs.${x.name}.position") for x in u.facts.screens ])
+    for m in 0..s.modes.len() { s.modes[m].current = s.modes[m].width.to_i64() == w && s.modes[m].height.to_i64() == h }
+    s.scale = scale
+    u.facts.screens[u.screen] = s
+    u.lie(all)
+    if u.facts.screens.any({ x => u.facts.row("outputs.${x.name}.position") is .Some(i) && u.facts.rows[i].value is .Some(_) }) { u.places(all) } else { [] }
+}
+
+/// Uses what was clicked, or what has the keyboard.
+pub fn Ui.press(mut u: Ui, w: What) {
+    match w {
+        .Page(p) => u.open(p)
+        .Row(n) => u.use_row(n)
+        .Step { row, at } => {
+            let (key, value) = match u.row(row) { .Some(r) => match r.control { .Steps { of, .. } if at < of.len() && !r.held => (r.key.clone(), of[at].value.clone()), _ => return }, .None => return }
+            u.put(key, value)
+        }
+        .Raise(at) => u.move_layout(at, true)
+        .Drop(at) => u.move_layout(at, false)
+        .Screen(i) => { if i < u.facts.screens.len() && u.screen != i { u.screen = i; u.renew() } }
+        .Undo => u.set(u.facts.undone(u.page))
+        .Keep => u.end_trial(true)
+        .Back => u.end_trial(false)
+        .Choice(n) => u.choose(n)
+        .Level(_) | .Nothing | .List => {}
+    }
+}
+
+priv fn Ui.end_trial(mut u: Ui, keep: bool) {
+    if keep { u.trial = .None; u.trying = false } else { u.expire() }
+    u.todo.push(.Keep { keep })
+}
+
+/// What was tried goes back.
+pub fn Ui.expire(mut u: Ui) {
+    u.trial = .None
+    u.trying = false
+    u.returning = true
+}
+
+priv fn Ui.use_row(mut u: Ui, n: u64) {
+    let (key, next): (str, Option<str>) = match u.row(n) {
+        .Some(r) if !r.held => match r.control { .Switch { on } => (r.key.clone(), .Some("${!on}")), _ => ("", .None) }
+        _ => return
+    }
+    if next is .Some(value) { u.put(key, value); return }
+    let list: Option<List> = match u.row(n) {
+        .Some(r) => match r.control {
+            .Pick { of, at } => .Some(List { row: n, of: of.clone(), now: at, at: at ?? 0 })
+            .AddLayout => {
+                let all = [ scootsettings.model.Choice { label: l.name.clone(), value: l.spelled() } for l in u.facts.layouts ]
+                .Some(List { row: n, of: all.clone(), sought: .Some("") })
+            }
+            _ => .None
+        }
+        .None => .None
+    }
+    if list.take() is .Some(l) {
+        l.narrow()
+        l.at = l.now ?? 0
+        l.show()
+        u.list = .Some(move l)
+    }
+}
+
+/// Leaves what fits what is typed.
+priv fn List.narrow(mut l: List) {
+    l.left.clear()
+    let said = if l.sought is .Some(s) { std.text.lower(s) } else { "" }
+    let words = std.text.split_whitespace(said)
+    let (named, within): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in 0..l.of.len() {
+        if words.is_empty() { l.left.push(i); continue }
+        let of = std.text.lower(" ${l.of[i].label} (${l.of[i].value}")
+        // Who types "ger" means German before Algeria.
+        if words.all({ w => of.contains(" ${w}") || of.contains("(${w}") }) { named.push(i) } else if words.all({ w => of.contains(w) }) { within.push(i) }
+    }
+    l.left.append_move(named)
+    l.left.append_move(within)
+    l.at = 0
+    l.first = 0
+}
+
+/// Brings the marked line in sight.
+priv fn List.show(mut l: List) {
+    if l.at < l.first { l.first = l.at }
+    if l.at >= l.first + LINES { l.first = l.at + 1 - LINES }
+}
+
+/// Moves the list under the pointer.
+pub fn List.roll(mut l: List, by: i64) { l.first = std.num.clamp(l.first.to_i64() + by, 0, std.num.max(l.left.len().to_i64() - LINES.to_i64(), 0)).to_u64() }
+
+/// Marks the line that the pointer is on.
+pub fn Ui.mark(mut u: Ui) {
+    let .Choice(n) = u.hover else { return }
+    let .Some(l) = u.list.take() else { return }
+    l.at = n
+    u.list = .Some(move l)
+}
+
+priv fn Ui.choose(mut u: Ui, n: u64) {
+    let .Some(l) = u.list.take() else { return }
+    if n >= l.left.len() { u.list = .Some(move l); return }
+    let i = l.left[n]
+    if l.sought is .Some(_) {
+        if i >= u.facts.layouts.len() { return }
+        let all = u.facts.chosen()
+        let new = u.facts.layouts[i].clone()
+        if all.any({ x => x.code == new.code && x.variant == new.variant }) { return }
+        all.push(move new)
+        return u.set(scootsettings.model.layouts_to(all))
+    }
+    if l.now == Option<u64>.Some(i) { return }
+    let key = if u.row(l.row) is .Some(r) { r.key.clone() } else { return }
+    u.put(key, l.of[i].value)
+}
+
+priv fn Ui.move_layout(mut u: Ui, at: u64, up: bool) {
+    let all = u.facts.chosen()
+    if at >= all.len() || u.facts.held("keyboard.layout") || u.facts.held("keyboard.variant") { return }
+    if up {
+        if at == 0 { return }
+        all.swap(at, at - 1)
+        u.focus = .Raise(at - 1)
+    } else {
+        if all.len() < 2 { return }
+        let _ = all.try_remove(at)
+        u.focus = .Nothing
+    }
+    u.set(scootsettings.model.layouts_to(all))
+}
+
+/// Puts a level at a step, and sets it.
+pub fn Ui.level(mut u: Ui, row: u64, at: i64) {
+    let (key, now) = match u.row(row) { .Some(r) => match r.control { .Level { at, .. } if !r.held => (r.key.clone(), at), _ => return }, .None => return }
+    let .Some(s) = scootsettings.model.span(key) else { return }
+    let at = std.num.clamp(at, 0, s.steps)
+    if !u.gripped { u.held = .None }
+    if at != now { u.put(key, s.value(at)) }
+}
+
+/// The screens as they lie on the desk.
+pub fn Ui.desk(u: Ui) -> Vec<scootui.draw.geom.Rect> { [ scootui.draw.geom.Rect { x: s.rect.x.to_i64(), y: s.rect.y.to_i64(), w: s.rect.width.to_i64(), h: s.rect.height.to_i64() } for s in u.facts.screens ] }
+
+/// Whether screen `i` can go elsewhere.
+pub fn Ui.can_move(u: Ui, i: u64) -> bool {
+    u.facts.screens.len() > 1 && i < u.facts.screens.len() && !u.facts.screens[i].modes.is_empty() && !u.facts.held("outputs.${u.facts.screens[i].name}.position")
+}
+
+/// Puts screen `i` at a place, and says where all are: one that has no place of its own
+/// would go elsewhere for it.
+pub fn Ui.move_screen(mut u: Ui, i: u64, to: scootui.draw.geom.Rect) {
+    let now = u.desk()
+    if !u.can_move(i) || (now[i].x, now[i].y) == (to.x, to.y) { return }
+    if u.returning { return }
+    let held = u.facts.screens.any({ s => u.facts.held("outputs.${s.name}.position") })
+    let all = scootsettings.desk.placed(now, i, to, held)
+    u.lie(all)
+    u.set(u.places(all))
+}
+
+/// A key, with what it types. `order` is all that Tab goes through.
+pub fn Ui.key(mut u: Ui, keysym: u32, shift: bool, typed: [u8], order: [What]) {
+    if u.list is .Some(_) { return u.list_key(keysym, typed) }
+    u.ringed = true
+    let at = order.find_index({ w => w == u.focus })
+    match keysym {
+        scootkit.keysyms.TAB | scootkit.keysyms.LEFT_TAB => u.go(order, at, if shift || keysym == scootkit.keysyms.LEFT_TAB { -1 } else { 1 })
+        scootkit.keysyms.UP => if !u.nudge(.Above, shift) { u.go(order, at, -1) }
+        scootkit.keysyms.DOWN => if !u.nudge(.Below, shift) { u.go(order, at, 1) }
+        scootkit.keysyms.LEFT => if !u.nudge(.Left, shift) { u.aside(order, at, -1) }
+        scootkit.keysyms.RIGHT => if !u.nudge(.Right, shift) { u.aside(order, at, 1) }
+        scootkit.keysyms.RETURN | scootkit.keysyms.KP_ENTER | 32 => if at is .Some(_) { let what = u.focus; u.press(what) }
+        scootkit.keysyms.DELETE | scootkit.keysyms.BACKSPACE => if u.focus is .Raise(n) | .Drop(n) { u.press(.Drop(n)) }
+        scootkit.keysyms.ESCAPE => { u.ringed = false; u.focus = .Nothing; if u.trial is .Some(_) { u.press(.Back) } }
+        _ => {}
+    }
+}
+
+/// Shift and an arrow send a screen to that side of the others.
+priv fn Ui.nudge(mut u: Ui, side: scootsettings.desk.Side, shift: bool) -> bool {
+    let .Screen(i) = u.focus else { return false }
+    if !shift { return false }
+    if u.can_move(i) { u.move_screen(i, scootsettings.desk.beside(u.desk(), i, side)) }
+    true
+}
+
+priv fn Ui.go(mut u: Ui, order: [What], at: Option<u64>, by: i64) {
+    if order.is_empty() { return }
+    let n = order.len().to_i64()
+    let to = if at is .Some(i) { (i.to_i64() + by + n) % n } else if by > 0 { 0 } else { n - 1 }
+    u.focus = order[to.to_u64()]
+}
+
+/// Left and right: along a level or a row of steps, and else to what is next.
+priv fn Ui.aside(mut u: Ui, order: [What], at: Option<u64>, by: i64) {
+    if u.focus is .Level(row) {
+        let now = match u.row(row) { .Some(r) => match r.control { .Level { at, .. } => at, _ => return }, .None => return }
+        return u.level(row, now + by)
+    }
+    u.go(order, at, by)
+}
+
+priv fn Ui.list_key(mut u: Ui, keysym: u32, typed: [u8]) {
+    let .Some(l) = u.list.take() else { return }
+    let last = l.left.len().saturating_sub(1)
+    match keysym {
+        scootkit.keysyms.ESCAPE | scootkit.keysyms.TAB | scootkit.keysyms.LEFT_TAB => return
+        scootkit.keysyms.UP => l.at = l.at.saturating_sub(1)
+        scootkit.keysyms.DOWN => l.at = std.num.min(l.at + 1, last)
+        scootkit.keysyms.PAGE_UP => l.at = l.at.saturating_sub(LINES)
+        scootkit.keysyms.PAGE_DOWN => l.at = std.num.min(l.at + LINES, last)
+        scootkit.keysyms.HOME => l.at = 0
+        scootkit.keysyms.END => l.at = last
+        scootkit.keysyms.RETURN | scootkit.keysyms.KP_ENTER => { let n = l.at; u.list = .Some(move l); return u.choose(n) }
+        _ => {
+            let .Some(said) = l.sought else {
+                if keysym == 32 { let n = l.at; u.list = .Some(move l); return u.choose(n) }
+                u.list = .Some(move l)
+                return
+            }
+            let now = said.clone()
+            if keysym == scootkit.keysyms.BACKSPACE { let cut = if now.is_empty() { 0 } else { now.floor_char_boundary(now.len() - 1) }; now = now[..cut].clone() }
+            else if typed.len() > 0 && typed[0] >= 32 && typed[0] != 127 && now.len() < 64 { now.push(std.text.from_utf8_lossy(typed)) }
+            if now != said { l.sought = .Some(now); l.narrow() }
+        }
+    }
+    l.show()
+    u.list = .Some(move l)
+}

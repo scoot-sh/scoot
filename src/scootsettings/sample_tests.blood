@@ -1,0 +1,56 @@
+/// What scoot says, for tests: two screens, and a few settings.
+namespace scootsettings.sample
+
+pub fn row(key: str, value: str, source: ipc.SettingSource = .Default) -> ipc.SettingRow { ipc.SettingRow { key: key.clone(), kind: .Text, value: if value == "" { .None } else { .Some(value.clone()) }, source } }
+
+pub fn settings() -> ipc.SettingsSnapshot {
+    ipc.SettingsSnapshot { file: .Some("/home/me/.config/scoot/settings.toml"), config: .Some("/home/me/.config/scoot/config.toml"), settings: [
+        row("touchpad.tap", "true"), row("touchpad.click_method", "default"), row("touchpad.left_handed", "false"), row("touchpad.disable_while_typing", "true")
+        row("touchpad.speed", "0.0"), row("touchpad.acceleration", "default"), row("touchpad.natural_scroll", "true", .Config)
+        row("gestures.swipe_fingers", "3"), row("gestures.vertical", "focus-workspace"), row("gestures.horizontal", "focus-column")
+        row("mouse.speed", "0.0"), row("mouse.acceleration", "flat"), row("mouse.natural_scroll", "false"), row("mouse.left_handed", "false")
+        row("keyboard.layout", ""), row("keyboard.variant", ""), row("keyboard.repeat_rate", "25"), row("keyboard.repeat_delay", "600")
+        row("outputs.DP-1.scale", ""), row("outputs.DP-1.mode", ""), row("outputs.DP-1.position", "")
+        row("outputs.eDP-1.scale", ""), row("outputs.eDP-1.mode", ""), row("outputs.eDP-1.position", "")
+    ] }
+}
+
+pub fn screen(name: str, x: i64, width: u32, height: u32) -> ipc.OutputSnapshot {
+    ipc.OutputSnapshot { id: 1, name: name.clone(), rect: ipc.Rect { x: x.to_i32(), y: 0, width: width.to_i32(), height: height.to_i32() }, modes: [ipc.ScreenMode { width: 1280, height: 720 }, ipc.ScreenMode { width, height, current: true }] }
+}
+
+pub fn screens() -> Vec<ipc.OutputSnapshot> { [screen("DP-1", 0, 1600, 1000), screen("eDP-1", 1600, 1600, 900)] }
+
+pub fn layouts() -> Vec<scootsettings.layouts.Layout> {
+    [scootsettings.layouts.Layout { code: "us", name: "English (US)" }, scootsettings.layouts.Layout { code: "dz", name: "Arabic (Algeria)" }, scootsettings.layouts.Layout { code: "de", name: "German" }, scootsettings.layouts.Layout { code: "de", variant: "neo", name: "German (Neo 2)" }]
+}
+
+pub fn ui(page: scootsettings.model.Page) -> scootsettings.ui.Ui {
+    let u = scootsettings.ui.Ui { page }
+    u.facts.layouts = layouts()
+    u.learn(settings(), 0)
+    u.see(screens())
+    u
+}
+
+/// What is to be asked of scoot, as one text, and then no more.
+pub fn todo(mut u: scootsettings.ui.Ui) -> str {
+    let out = ""
+    for d in u.todo {
+        match d {
+            .Keep { keep } => out.push("keep=${keep} ")
+            .Set { changes, tried } => {
+                if tried { out.push("try ") }
+                for c in changes { out.push("${c.key}=${if c.value is .Some(v) { v.clone() } else { "-" }} ") }
+            }
+        }
+    }
+    u.todo.clear()
+    out.trim()
+}
+
+/// The place of the row with this name on the open page.
+pub fn place(u: scootsettings.ui.Ui, name: str) -> u64 {
+    for n in 0..u.rows() { if u.row(n) is .Some(r) { if r.name == name { return n } } }
+    99
+}

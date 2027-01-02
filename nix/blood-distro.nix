@@ -256,6 +256,8 @@ let
         xwayland
         compose
         foot
+        # The settings window's.
+        font
         (ours "scootlaunch")
         (ours "scootlock")
       ];
@@ -267,6 +269,7 @@ let
         [
           (program "/usr/bin/scoot-session" "${resources}/scoot-session")
           (text "/usr/share/wayland-sessions/scoot.desktop" "${packaging}/deb/scoot.desktop")
+          (text "/usr/share/applications/scootsettings.desktop" "${resources}/scootsettings.desktop")
           (unit "${resources}/systemd/user/scoot-session.target")
           (unit "${resources}/systemd/user/scoot-shutdown.target")
           (text "/usr/lib/systemd/user/scoot.service" "made/scoot.service")

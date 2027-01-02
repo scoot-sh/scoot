@@ -239,7 +239,13 @@ fn Server.set(mut s: Server, changes: Vec<ipc.SettingChange>, for_ms: Option<u64
     let text = now.clone()
     let trial: Option<scoot.saved.Trial> = .None
     try {
-        if for_ms is .Some(ms) { trial = .Some(scoot.saved.Trial { changes: changes.clone(), until_ns: std.sys.Clock.now() + ms * 1_000_000, asked: s.scales_before(changes) }) } else {
+        if for_ms is .Some(ms) {
+            // What is tried already is tried on with this: one may rest on the other.
+            let all: Vec<ipc.SettingChange> = []
+            if s.kept.trial is .Some(t) { for x in t.changes { if !changes.any({ c => c.key == x.key }) { all.push(x.clone()) } } }
+            for c in changes { all.push(c.clone()) }
+            trial = .Some(scoot.saved.Trial { changes: all, until_ns: std.sys.Clock.now() + ms * 1_000_000, asked: s.scales_before(changes) })
+        } else {
             text = scoot.saved.edited(now, changes)?
             // Something else may be tried meanwhile, and goes on.
             if s.kept.trial is .Some(t) {
@@ -303,7 +309,11 @@ fn Server.list_settings(mut s: Server) -> ipc.Response needs { Machine } {
     for i in 0..s.options.values.len() {
         let row: view scoot.settings.Row = scoot.settings.ROWS[i]
         if !scoot.saved.settable(row) { continue }
-        r.settings.push(described(row, s.options.values[i], s.usual[i], s.options.from[i]))
+        let d = described(row, s.options.values[i], s.usual[i], s.options.from[i])
+        // Of a session that began with them, these are what there is when nothing is set.
+        let named = match row.key { .KeyboardLayout => "XKB_DEFAULT_LAYOUT", .KeyboardVariant => "XKB_DEFAULT_VARIANT", _ => "" }
+        if named != "" && std.sys.Env.var(named) is .Some(v) && v != "" { d.default = .Some(v) }
+        r.settings.push(move d)
     }
     let names: Vec<str> = [ o.name.clone() for o in s.world.outputs ]
     for o in s.options.outputs { if !names.contains(o.name) { names.push(o.name.clone()) } }

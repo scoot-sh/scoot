@@ -19,6 +19,8 @@ pub struct Wants {
     pub layers: bool = false
     /// Windows of the usual kind (`toplevel`).
     pub toplevels: bool = false
+    /// Windows among those of other programs (`window`).
+    pub windowed: bool = false
     pub pointer: bool = false
     /// Whether outputs are on (`Output.lit`).
     pub power: bool = false
@@ -50,6 +52,8 @@ pub enum News {
     Sized(u32)
     /// A layer surface was ended by the compositor, and is gone here too.
     Closed(u32)
+    /// The user wants this window gone (`window`): it is there until the app closes it.
+    CloseAsked(u32)
     /// A surface was seen on its output, told once.
     Shown(u32)
     Locked
@@ -145,6 +149,7 @@ priv struct Globals {
     lock_manager: u32 = 0
     layer_shell: u32 = 0
     window_base: u32 = 0
+    dialogs: u32 = 0
     viewporter: u32 = 0
     fractions: u32 = 0
     presentation: u32 = 0
@@ -370,9 +375,10 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
         "wl_shm\0" => if have.shm == 0 { sh.have.shm = bind(mut sh, e, .Quiet, 1) }
         "ext_session_lock_manager_v1\0" => if sh.wants.lock && have.lock_manager == 0 { sh.have.lock_manager = bind(mut sh, e, .Quiet, 1) }
         "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 { sh.have.layer_shell = bind(mut sh, e, .Quiet, 4) }
-        "xdg_wm_base\0" => if sh.wants.toplevels && have.window_base == 0 { sh.have.window_base = bind(mut sh, e, .WindowBase, 1) }
-        "wp_viewporter\0" => if sh.wants.layers && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
-        "wp_fractional_scale_manager_v1\0" => if sh.wants.layers && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }
+        "xdg_wm_dialog_v1\0" => if sh.wants.windowed && have.dialogs == 0 { sh.have.dialogs = bind(mut sh, e, .Quiet, 1) }
+        "xdg_wm_base\0" => if (sh.wants.toplevels || sh.wants.windowed) && have.window_base == 0 { sh.have.window_base = bind(mut sh, e, .WindowBase, 1) }
+        "wp_viewporter\0" => if (sh.wants.layers || sh.wants.windowed) && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
+        "wp_fractional_scale_manager_v1\0" => if (sh.wants.layers || sh.wants.windowed) && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }
         "wp_presentation\0" => if sh.wants.shown && have.presentation == 0 { sh.have.presentation = bind(mut sh, e, .Quiet, 1) }
         "wp_cursor_shape_manager_v1\0" => if sh.wants.pointer && have.shapes == 0 { sh.have.shapes = bind(mut sh, e, .Quiet, 1) }
         "zwlr_output_power_manager_v1\0" => if sh.wants.power && have.power_manager == 0 {
