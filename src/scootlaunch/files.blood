@@ -195,7 +195,7 @@ fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.os.Lib
     been.push((root.dev, root.inode))
     let todo: Vec<Folder> = [Folder { path: top.clone(), id: "", depth: 0 }]
     while todo.try_pop() is .Some(at) {
-        let inside = std.os.list_dir(at.path) catch { std.os.Errno { code } => { ix.notes.push("${at.path}: cannot list directory: ${told(code)}"); continue } }
+        let inside = system.list_dir(at.path) catch { std.os.Errno { code } => { ix.notes.push("${at.path}: cannot list directory: ${told(code)}"); continue } }
         inside.sort_by { a, b => std.text.cmp(a.name, b.name) }
         for i in inside {
             let path = join(at.path, i.name)
@@ -220,7 +220,7 @@ fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.os.Lib
 /// What the entries hang on beside their files. Another build of this program may
 /// make others of them.
 priv fn about(t: scootlaunch.entry.Taste) -> str needs { std.os.Libc } {
-    let own = try { scootlaunch.kept.Mark.of(stat("/proc/self/exe")?) } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
+    let own = try { scootlaunch.kept.Mark.of(stat(system.SELF)?) } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
     "${own} ${t.locale.forms} ${t.desktops} ${t.lenient}"
 }
 

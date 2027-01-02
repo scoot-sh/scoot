@@ -21,7 +21,7 @@ const SLOW: u64 = 8_000_000
 /// many bytes into its file the picture is.
 pub fn player_words(e: Entrance, size: Size, from: str, to: str, now: u64) -> Vec<str> {
     let spot = if e.spot is .Some(at) { "${at.x},${at.y}" } else { "" }
-    ["/proc/self/exe", PLAY, "${size.w}x${size.h}", from.clone(), to.clone(), "${now}", e.kind.name(), "${e.ms}", e.easing.name(), "${e.angle}", spot, if e.feather is .Some(px) { "${px}" } else { "" }, if e.glow is .Some(c) { c.text() } else { "" }]
+    [system.SELF, PLAY, "${size.w}x${size.h}", from.clone(), to.clone(), "${now}", e.kind.name(), "${e.ms}", e.easing.name(), "${e.angle}", spot, if e.feather is .Some(px) { "${px}" } else { "" }, if e.glow is .Some(c) { c.text() } else { "" }]
 }
 
 pub fn play_as_told(w: [str]) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootkit.sys.Straight } {
@@ -59,11 +59,11 @@ priv fn open_rows(word: str, file: i32, size: Size) -> std.ReadMap needs { std.o
         let made = scootkit.sys.memfd(row.len())?
         defer std.os.close_quiet(move made)
         let _ = scootkit.sys.pwrite(made.borrow().raw_fd(), row, 0)?
-        return std.os.mmap_ro_fd(made.borrow(), row.len())?
+        return system.mmap_ro_fd(made.borrow(), row.len())?
     }
     let given = std.os.from_raw(file)
     defer std.os.close_quiet(move given)
-    std.os.mmap_ro_fd_at(given.borrow(), std.num.parse_u64(word) ?? 0, pixels_of(size) ?? 0)?
+    system.mmap_ro_fd_at(given.borrow(), std.num.parse_u64(word) ?? 0, pixels_of(size) ?? 0)?
 }
 
 priv fn rows_in(word: str, px: [u8], size: Size) -> Rows { Rows { px, skip: if word.starts_with("#") { 0 } else { size.w.to_u64() * 4 } } }

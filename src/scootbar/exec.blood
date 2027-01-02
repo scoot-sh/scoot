@@ -180,7 +180,7 @@ pub fn Exec.ready(mut e: Exec, now: u64) -> bool needs { std.sys.Env, std.os.Lib
 
 priv fn Exec.start(mut e: Exec, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let argv: Vec<str> = []
-    if e.guarded { argv = ["/proc/self/exe", scootkit.proc.GUARD.clone(), "${scootkit.sys.Sys.getpid()}"] }
+    if e.guarded { argv = [system.SELF, scootkit.proc.GUARD.clone(), "${scootkit.sys.Sys.getpid()}"] }
     for word in e.command { argv.push(word.clone()) }
     let failed: Option<i32> = try {
         e.child = scootkit.proc.start(argv, [], true)?

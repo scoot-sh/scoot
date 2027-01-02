@@ -3,6 +3,6 @@
 Package {
     name: "scoot_ipc"
     ffi: Ffi { symbols: ["send"] }
-    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
+    deps: [Dep { name: "scoot_system", source: .Path { path: "../scoot-system" } }, Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
     test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

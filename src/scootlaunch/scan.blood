@@ -83,7 +83,7 @@ pub fn Finds.step(mut f: Finds) needs { std.os.Libc, std.sys.Fs } {
     let at = f.next
     f.next += 1
     if at > 0 && !f.far && f.mounts.may_hang(path) { return }
-    let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
+    let inside = system.list_dir(path) catch { std.os.Errno { .. } => return }
     for i in inside {
         // Whoever makes a cache says so (bford.info/cachedir), cargo for one.
         if i.name == "CACHEDIR.TAG" { return }
@@ -272,7 +272,7 @@ pub struct Hit { pub path: str, pub is_folder: bool }
 /// One that finds nothing.
 pub fn none() -> Search { Search {} }
 
-pub fn below(home: str, program: str = "/proc/self/exe") -> Search { Search { home: if home == "/" { "" } else { home.clone() }, program: program.clone() } }
+pub fn below(home: str, program: str = system.SELF) -> Search { Search { home: if home == "/" { "" } else { home.clone() }, program: program.clone() } }
 
 /// One whose process is whoever holds the other end of `socket`, for tests.
 pub fn over(home: str, socket: i32) -> Search { Search { home: home.clone(), child: scootkit.proc.Child { out: socket }, got: Vec.zeroed_u8(MAX_ANSWER + 4) } }

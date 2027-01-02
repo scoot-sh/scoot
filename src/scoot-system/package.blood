@@ -1,0 +1,3 @@
+/// What scoot asks of the system under it that is not the same on every one: sockets by name,
+/// locks, folders, mapped files, the command line. To bring scoot to another, change it here.
+Package { name: "scoot_system" }

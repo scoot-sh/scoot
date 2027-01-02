@@ -8,7 +8,7 @@ pub struct Call {
 }
 
 pub fn Call.to(path: str, line: str) -> Call needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
-    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(path)?)
+    let fd = std.os.into_raw(system.unix_connect_nonblocking(path)?)
     let c = Call { fd, have: [] }
     c.say(std.bytes.of_str(line))?
     c
@@ -65,7 +65,7 @@ pub fn scoot_path() -> Option<str> needs { std.sys.Env } {
 
 /// Whether the process that listens at `path` is the one at the other end of `socket`.
 pub fn same_process(path: str, socket: i32) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let fd = std.os.unix_connect_nonblocking(path) catch { std.os.Errno { .. } => return false }
+    let fd = system.unix_connect_nonblocking(path) catch { std.os.Errno { .. } => return false }
     let raw = std.os.into_raw(move fd)
     let there = scootkit.sys.peer(raw)
     std.os.close_quiet(std.os.from_raw(raw))

@@ -402,7 +402,7 @@ priv fn Locker.reader_key(mut l: Locker, now: u64) needs { std.sys.Env, std.os.L
 }
 
 priv fn Locker.start_reader(mut l: Locker, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    try { l.reader = [scootkit.proc.stage(["/proc/self/exe", scootlock.stage.NAME])?] } catch {
+    try { l.reader = [scootkit.proc.stage([system.SELF, scootlock.stage.NAME])?] } catch {
         std.os.Errno { code } => {
             warn("screen reader: cannot start /proc/self/exe: ${std.os.Errno.message(std.os.Errno { code })} (os error ${code})")
             let _ = l.aid.over(now)

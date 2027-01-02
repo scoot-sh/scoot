@@ -94,7 +94,7 @@ priv fn clear(folder: str) needs { std.sys.Fs, std.os.Libc } fails { Refused } {
     }
     if !(there is .Dir) { fail no("refusing to seed ${folder}: not a directory") }
     let owner = try { std.sys.stat_uid(std.os.lstat(folder)?) } catch { std.os.Errno { code } => fail no("cannot inspect ${folder}: ${spoken(code)}") }
-    if std.os.current_euid() != .Some(owner) { fail no("refusing to seed ${folder}: owned by uid ${owner}, not us") }
+    if system.current_euid() != .Some(owner) { fail no("refusing to seed ${folder}: owned by uid ${owner}, not us") }
     try { std.sys.Fs.remove_tree(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${folder}: ${kind.message()}") }
 }
 

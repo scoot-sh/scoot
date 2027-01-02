@@ -27,7 +27,7 @@ fn slides_in(dir: str, mut words: Vec<str>) -> Vec<str> needs { std.os.Libc } fa
     let shown = scootkit.words.debug(dir)
     let none = "; nothing was changed"
     if !is_folder(dir) { fail refuse("${shown} is not a directory any more${none}") }
-    let listed = std.os.list_dir_lossless(dir) catch { _ => fail refuse("${shown} is not a directory any more${none}") }
+    let listed = system.list_dir_lossless(dir) catch { _ => fail refuse("${shown} is not a directory any more${none}") }
     let files: Vec<str> = []
     let nameless: u64 = 0
     let start = if dir.ends_with("/") { dir.clone() } else { "${dir}/" }

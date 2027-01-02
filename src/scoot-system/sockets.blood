@@ -1,0 +1,22 @@
+/// Sockets that lie in a folder, and pairs of them.
+namespace system
+
+pub fn unix_connect(path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } { std.os.unix_connect(path)? }
+
+pub fn unix_connect_nonblocking(path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } { std.os.unix_connect_nonblocking(path)? }
+
+/// `most` is how many may wait to be let in.
+pub fn unix_listen(path: str, most: i32) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } { std.os.unix_listen(path, most)? }
+
+/// The next one who waits at the raw descriptor `listener`, which stays open.
+pub fn unix_accept(listener: i32) -> i32 needs { std.os.Libc } fails { std.os.Errno } {
+    let door = std.os.from_raw(listener)
+    let came: Result<i32, i32> = try { .Ok(std.os.into_raw(std.os.unix_accept(door)?)) } catch { std.os.Errno { code } => .Err(code) }
+    let _ = std.os.into_raw(move door)
+    match came { .Ok(fd) => fd, .Err(code) => fail std.os.Errno { code } }
+}
+
+pub fn unix_pair() -> (std.os.Fd, std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } { std.os.unix_pair()? }
+
+/// Who is at the other end.
+pub fn unix_peer(fd: std.os.Fd) -> std.os.UnixPeer needs { std.os.Libc } fails { std.os.Errno } { std.os.unix_peer(fd)? }

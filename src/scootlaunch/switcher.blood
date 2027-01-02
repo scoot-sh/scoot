@@ -101,7 +101,7 @@ fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
     let name: Vec<u8> = []
     for c in std.bytes.of_str(std.os.env("WAYLAND_DISPLAY") ?? "wayland-0") { name.push(if std.text.is_ascii_alnum(c) { c } else { '-' }) }
     let path = scootlaunch.files.join(if dir == "" { "/tmp" } else { dir }, "scootlaunch-switcher-${std.text.from_utf8_lossy(name)}.lock")
-    try { let _ = std.os.into_raw(std.os.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
+    try { let _ = std.os.into_raw(system.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
 }
 
 fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {

@@ -8,7 +8,7 @@ pub fn read_targets(config: Option<str>) -> Vec<Target> needs { std.sys.Fs } fai
     let out: Vec<Target> = []
     let .Some(home) = config else { return out }
     let root = std.path.join(home, "scoot/look-targets")
-    let names = try { std.sys.Fs.list(root)? } catch {
+    let names = try { system.list(root)? } catch {
         std.sys.IoError { kind: .NotFound, .. } => return out
         std.sys.IoError { kind, .. } => fail no("cannot list ${root}: ${kind.message()}")
     }

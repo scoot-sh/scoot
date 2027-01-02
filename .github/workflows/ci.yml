@@ -330,7 +330,7 @@ jobs:
                 # The packages the lab's tests read numbers from
                 # (lab/tests/native.ts), and those its parity binary,
                 # scoot-look, is built from.
-                src/scootui/draw/*.blood | src/scootbar/*.blood | src/scootlaunch/*.blood | src/scootnotify/*.blood | src/scoot-greet/*.blood | src/scoot-look/* | src/scoot-common/* | src/scootkit/*.blood | src/scoot/settings_table.blood | src/scoot/switcher.blood | src/scoot/question.blood)
+                src/scootui/draw/*.blood | src/scootbar/*.blood | src/scootlaunch/*.blood | src/scootnotify/*.blood | src/scoot-greet/*.blood | src/scoot-look/* | src/scoot-common/* | src/scoot-system/* | src/scootkit/*.blood | src/scoot/settings_table.blood | src/scoot/switcher.blood | src/scoot/question.blood)
                   blood=true
                   lab=true ;;
                 # And what the tests of blood-test and blood-build build with.

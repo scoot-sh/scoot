@@ -542,9 +542,7 @@ priv fn Server.let_in(mut s: Server, expects: bool) -> bool needs { Machine, std
     if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 0 { return false }
     let had = s.spare.left()
     if expects { s.spare.lend() }
-    let listener = std.os.from_raw(s.listener)
-    let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
-    let _ = std.os.into_raw(move listener)
+    let fd = system.unix_accept(s.listener) catch { std.os.Errno { .. } => -1 }
     let locker = expects && fd >= 0 && descends(scoot.sys.pid_of(fd), s.locker_pid)
     s.spare.hold()
     if locker { let _ = s.seat(fd, true); return false }

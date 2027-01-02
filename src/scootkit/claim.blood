@@ -98,11 +98,11 @@ pub fn lock_path(path: str) -> str { if path.ends_with(".sock") { "${path[..path
 pub fn Held.act(mut h: Held, step: Step) -> Met needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     match step {
         .Lock => {
-            h.lock = try { std.os.into_raw(std.os.lock_file(lock_path(h.path))?) } catch { std.os.Errno { code } => return if code == std.os.EAGAIN { .Held } else { .Failed(code) } }
+            h.lock = try { std.os.into_raw(system.lock_file(lock_path(h.path))?) } catch { std.os.Errno { code } => return if code == std.os.EAGAIN { .Held } else { .Failed(code) } }
             .Done
         }
         .Ask => {
-            let fd: i32 = try { std.os.into_raw(std.os.unix_connect_nonblocking(h.path)?) } catch { std.os.Errno { code } =>
+            let fd: i32 = try { std.os.into_raw(system.unix_connect_nonblocking(h.path)?) } catch { std.os.Errno { code } =>
                 return if code == std.os.ENOENT || code == std.os.ECONNREFUSED { .Nobody } else if code == std.os.EAGAIN || code == std.os.EINPROGRESS { .Somebody } else { .Failed(code) }
             }
             if h.say != "" { let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str(h.say), scootkit.sys.MSG_NOSIGNAL) ?? 0 }

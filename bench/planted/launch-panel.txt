@@ -70,9 +70,9 @@ fail No { why: message.clone() }
 >>>>
 
 <<<< scootlaunch/toggle.blood
-std.os.current_euid() is .Some(me) && me == who
+system.current_euid() is .Some(me) && me == who
 ====
-std.os.current_euid() is .Some(me) && me != who
+system.current_euid() is .Some(me) && me != who
 >>>>
 
 <<<< scootlaunch/toggle.blood

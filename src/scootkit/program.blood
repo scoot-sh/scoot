@@ -21,7 +21,7 @@ pub fn Program.start(p: Program) -> i32 needs { std.sys.Env, std.os.Libc, scootk
     if p.argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
     for a in p.argv { if a.contains("\0") { fail std.os.Errno { code: std.os.EINVAL } } }
     let env = Words {}
-    for e in std.os.environ_bytes() { if !p.without.any({ name => named(e, name) }) { env.add(e) } }
+    for e in system.environ_bytes() { if !p.without.any({ name => named(e, name) }) { env.add(e) } }
     for e in p.with { env.add(std.bytes.of_str(e)) }
     env.seal()
     let args = words(p.argv)

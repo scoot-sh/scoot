@@ -132,7 +132,7 @@ pub fn remember(path: str, news: News) -> str needs { std.sys.Fs, std.sys.Clock,
     defer std.os.close_quiet(move lock)
     // Another's change takes milliseconds. One that hangs is not waited for.
     let tries: u64 = 0
-    while (try std.os.flock(lock, .ExclusiveNonBlocking)).err() is .Some(_) {
+    while (try system.flock(lock, .ExclusiveNonBlocking)).err() is .Some(_) {
         tries += 1
         if tries == 100 { fail Useless { why: "${dir}: another screen is writing there and does not end" } }
         std.sys.Clock.sleep(std.time.millis(10))

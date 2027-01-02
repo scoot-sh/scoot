@@ -35,7 +35,7 @@ priv fn Reader.start(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc
     r.ends = []
     if scootkit.proc.crowded(mut r.leaving) { return warn("screen reader: not started: too many of before cannot end") }
     let argv: Vec<str> = []
-    for word in ["/proc/self/exe", READER, "${scootkit.sys.Sys.getpid()}"] { argv.push(word.clone()) }
+    for word in [system.SELF, READER, "${scootkit.sys.Sys.getpid()}"] { argv.push(word.clone()) }
     for word in r.command { argv.push(word.clone()) }
     try {
         r.runs = [scootkit.proc.attend(argv, NOT_ITS)?]

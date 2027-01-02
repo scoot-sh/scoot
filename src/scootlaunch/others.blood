@@ -9,7 +9,7 @@ pub fn commands(folders: [str]) -> Vec<scootlaunch.entry.Entry> needs { std.os.L
     let out: Vec<scootlaunch.entry.Entry> = []
     let seen: Map<str, bool> = Map.new()
     for d in folders {
-        let inside = std.os.list_dir(d) catch { std.os.Errno { .. } => continue }
+        let inside = system.list_dir(d) catch { std.os.Errno { .. } => continue }
         for i in inside {
             if out.len() >= MAX_COMMANDS { return out }
             if i.kind == .Dir || seen.contains(i.name) { continue }

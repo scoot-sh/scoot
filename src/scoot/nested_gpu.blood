@@ -63,7 +63,7 @@ pub fn Nested.cards(n: Nested) -> Vec<str> needs { std.sys.Fs } {
     let all: Vec<str> = []
     let folder = "/sys/dev/char/${scoot.offer.spelled(s.offer.device)}"
     if scoot.offer.node(std.sys.Fs.read_text("${folder}/uevent") ?? "") is .Some(path) { all.push(path) }
-    for entry in std.sys.Fs.list("${folder}/device/drm") ?? [] {
+    for entry in system.list("${folder}/device/drm") ?? [] {
         let name = entry.name
         let path = "/dev/dri/${name}"
         if (name.starts_with("card") || name.starts_with("renderD")) && !all.contains(path) { all.push(path) }

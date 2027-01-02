@@ -22,7 +22,7 @@ priv const MOST: u64 = 67_108_864
 pub struct Reach {
     priv mounts: scootkit.mounts.Mounts
     priv dead: Vec<str> = []
-    priv program: str = "/proc/self/exe"
+    priv program: str = system.SELF
     priv ms: u64 = PATIENCE_MS
     /// Of a test: the mounts stay as they were given.
     priv fixed: bool = false
@@ -195,7 +195,7 @@ priv fn watch(args: [str], out: i32) -> u8 needs { std.sys.Clock, std.sys.Env, s
 /// Has the whole of a file, or the names in a folder, come from its disk.
 priv fn read_through(path: str) needs { std.os.Libc } {
     let kind = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind } catch { std.os.Errno { .. } => return }
-    if kind == .Dir { let _ = std.os.list_dir(path) ?? []; return }
+    if kind == .Dir { let _ = system.list_dir(path) ?? []; return }
     if kind != .File { return }
     let fd = try { std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => return }
     let part = std.Vec.zeroed_u8(65536)
