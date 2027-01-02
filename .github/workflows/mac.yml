@@ -18,8 +18,12 @@ concurrency:
 
 jobs:
   live:
-    name: live
-    runs-on: macos-26
+    name: live (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-27]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -27,10 +31,17 @@ jobs:
           persist-credentials: false
       - run: scripts/mac-build /tmp/out
       - run: SCOOT_LIVE=yes python3 src/scoot-mac/live/live.py /tmp/out/Scoot.app/Contents/MacOS/scoot-mac /tmp/pictures
+      - name: what private calls would do (temporary)
+        if: ${{ !cancelled() }}
+        run: |
+          sw_vers -productVersion; csrutil status
+          clang -fobjc-arc src/scoot-mac/live/private.m -framework AppKit -framework ApplicationServices -o /tmp/private
+          /tmp/pictures/hands panes red 1 < <(sleep 30) & sleep 2
+          /tmp/private $! || true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: mac-pictures
+          name: mac-pictures-${{ matrix.os }}
           path: |
             /tmp/pictures/*.png
             /tmp/out

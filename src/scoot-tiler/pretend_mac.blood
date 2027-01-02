@@ -85,9 +85,11 @@ fn Mac.click(mut m: Mac, n: u64) {
     m.later(.Focused(id))
 }
 
-/// As macOS: a window that shows nothing is put 40 points inside.
+/// As macOS: a window that shows nothing is put 40 points inside, and a title bar of 32 stays above the Dock.
 priv fn pulled_back(screens: Vec<Screen>, r: scoot_core.Rect) -> scoot_core.Rect {
-    if screens.is_empty() || shown_on(screens, r, .None) > 0 { return r }
+    if screens.is_empty() { return r }
+    for s in screens { if shown_on([s], r, .None) > 0 && r.y >= s.area.y { return scoot_core.Rect { y: std.num.min(r.y, s.usable.bottom() - 32), ..r } } }
+    if shown_on(screens, r, .None) > 0 { return r }
     let u = screens[0].usable
     scoot_core.Rect { x: std.num.clamp(r.x, u.x - r.w + 40, u.right() - 40), y: std.num.clamp(r.y, u.y, u.bottom() - 32), ..r }
 }
