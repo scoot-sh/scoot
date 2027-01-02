@@ -844,7 +844,7 @@ class WorkflowJobsTest(unittest.TestCase):
         # Only the outputs a job-level if: names are forced, so a step that
         # reads another output sees it unset. Here it would skip the step,
         # ci-ok would pass, and main would go red.
-        run_the_tests = "      - name: Site look tokens (fresh, AA, site.css uses only tokens)\n"
+        tests_step = "      - name: Site look tokens (fresh, AA, site.css uses only tokens)\n"
         esc = chr(92) + "x6e"
         steps = {
             "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
@@ -863,7 +863,7 @@ class WorkflowJobsTest(unittest.TestCase):
         }
         for what, step in steps.items():
             with self.subTest(what):
-                head = lambda t, step=step: self.in_site(t, run_the_tests, step)
+                head = lambda t, step=step: self.in_site(t, tests_step, step)
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
         with self.subTest("a matrix"):
             matrix = ("    strategy:\n      matrix:\n"
@@ -1274,6 +1274,11 @@ class BloodJobsTest(unittest.TestCase):
                          ["${{ github.event_name == 'pull_request' }}",
                           "${{ !cancelled() && github.event_name == 'merge_group' && steps.tests.outcome == 'failure' }}"])
         self.assertIn("        id: picks\n", asks[0])
+        # A pull request's run is of its merge, whose first parent is the base.
+        self.assertIn("          fetch-depth: 2\n", steps[1])
+        self.assertIn(""" ask 'HEAD^1' "$RUNNER_TEMP/bloodtest"\n""", asks[0])
+        self.assertIn(' ask "$BASE" "$RUNNER_TEMP/bloodtest" || ', asks[1])
+        self.assertNotRegex(jobs()["blood"], r"(?m)^    continue-on-error")
         for step in asks:
             self.assertRegex(step, r"\n        continue-on-error: true\n        timeout-minutes: \d\n")
         tests = next(s for s in steps if "scripts/blood-test --half" in s)

@@ -1314,9 +1314,10 @@ jobs:
           HALF: ${{ matrix.half }}
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE"
+          # bloodtest wants the commits between: a group of five has five at most.
+          git fetch --no-tags --depth=20 origin "$GITHUB_SHA"
           nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command \
-            scripts/bloodtest-picks ask "$BASE" "$RUNNER_TEMP/bloodtest"
+            scripts/bloodtest-picks ask "$BASE" "$RUNNER_TEMP/bloodtest" || echo "no answer: the report says so"
           scripts/bloodtest-picks report "$RUNNER_TEMP/bloodtest" "$RUNNER_TEMP/blood-test.txt" "$HALF"
 
       - name: Save Blood's downloads

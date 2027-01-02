@@ -208,7 +208,7 @@ main, and GitHub would skip CI there.
 ## What bloodtest picks
 
 On a pull request each half of `blood` asks [bloodtest](https://github.com/steveyackey/bloodtest)
-which packages' tests the change can reach (`scripts/bloodtest-picks ask`, two seconds), and
+which packages' tests the change can reach (`scripts/bloodtest-picks ask`, two seconds once it is fetched), and
 `scripts/blood-test --without` leaves out the others. The run's summary says what was picked, and why.
 
 - **All of it still compiles:** `blood check` takes the whole of `src/` and `bench/`, whatever was picked.

@@ -35,6 +35,7 @@ if [ "${1-}" = --half ]; then
 fi
 without=
 if [ "${1-}" = --without ]; then
+    [ "$(uname)" != Darwin ] || { echo "blood-test: --without is for CI, and not on a Mac" >&2; exit 2; }
     without=$(cat -- "${2:?blood-test: --without which file?}") || exit 2
     without=" $(echo "$without" | tr '\n' ' ') "
     shift 2
@@ -207,8 +208,8 @@ stale() {
     for p in "$@"; do if changed "$p" "$p"; then stale="$stale $p"; else some=1; fi; done
     if [ -n "$some" ]; then alone="$alone $stale"; stale=; fi
 }
-changed scoot-1 scoot || first=()
-changed scoot-2 scoot || second=()
+[ ${#first[@]} -eq 0 ] || changed scoot-1 scoot || first=()
+[ ${#second[@]} -eq 0 ] || changed scoot-2 scoot || second=()
 # shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
 {
     stale $(here $bar); bar=$stale

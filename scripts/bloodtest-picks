@@ -53,6 +53,8 @@ def picks(base, out):
     diff = subprocess.run(["git", "-C", TOP, "diff", "--name-only", "--no-renames", "-z", base], stdout=subprocess.PIPE, text=True)
     if diff.returncode: return 2
     changed = [f for f in diff.stdout.split("\0") if f]
+    # As the `changes` job: without a change it is the question that is wrong, such as a base that is no base.
+    if not changed: print(f"nothing changed since {base}", file=sys.stderr); return 2
     all = {k: x["path"] for k, x in ask("--all").items()}; asked = {k: x["why"] for k, x in ask("--since", base).items()}
     if not all or len(set(all.values())) != len(all) or not set(asked) <= set(all): print("bloodtest's answer makes no sense here", file=sys.stderr); return 2
     picked = choose(all, asked, changed); over = sorted(os.path.relpath(path, "src") for k, path in all.items() if k not in picked)

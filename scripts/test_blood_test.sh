@@ -53,6 +53,8 @@ without() { printf '%s\n' "${@:4}" >"$dir/without"; try "$1" "$2" "$3" --without
 without "without one package" 0 4 new
 without "without scoot, which is two groups" 0 2 scoot
 without "a name that only begins alike leaves nothing out" 0 5 scootb ne
+echo new >"$dir/without"
+try "a name that no test has, without one package" 1 0 --without "$dir/without" -k nobody
 without "an empty list leaves nothing out" 0 5
 without "without any it says so, and that is no failure" 0 0 scoot scootbar new
 grep -q '^not run, as --without names them: scoot scootbar new$' "$dir/out" || { bad=1; echo "FAILED: it does not say what it left out"; }

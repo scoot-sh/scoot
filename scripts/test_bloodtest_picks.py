@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,22 +91,52 @@ class Chosen(unittest.TestCase):
         self.assertEqual(self.choose("src/scootui-more/a.blood"), set())
 
     def test_what_decides_which_tests_run_runs_them_all(self):
-        for f in ("bloodtest.rules", ".github/workflows/ci.yml", "scripts/blood-test", "scripts/bloodtest-picks", "nix/blood-release.json", "flake.lock", "package.lock"):
+        for f in ("bloodtest.rules", ".github/workflows/ci.yml", ".github/actions/programs/action.yml", "scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim", "scripts/bloodtest-picks",
+                  "bench/beside.txt", "nix/blood-release.json", "nix/blood-apps.nix", "flake.nix", "flake.lock", "package.lock", "workspace.blood"):
             with self.subTest(f): self.assertEqual(self.choose("docs/a.md", f), set(self.ALL))
         for f in audit.EVERYTHING:
             if "*" not in f: self.assertTrue((SCRIPT.parent.parent / f).is_file(), f)
 
 
 class Commands(unittest.TestCase):
+    ALL = [{"key": f"blood test src/{n}", "path": f"src/{n}", "why": "changed"} for n in ("scoot-common", "scoot-look", "scoot")]
+
+    def ask(self, tmp, edit, all=ALL, since=(), end=0, base="HEAD^1"):
+        """(what `ask` ended with, the packages passed over or None), in a small repository whose last commit is that edit."""
+        top = Path(tmp, "repo")
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=top, check=True, capture_output=True)
+        for f in ("src/scoot-common/a.blood", "src/scoot-look/a.blood", "src/scoot/a.blood", "docs/a.md", "workspace.blood"):
+            Path(top, f).parent.mkdir(parents=True, exist_ok=True); Path(top, f).write_text(f"of {f}\n")
+        Path(top, "scripts").mkdir(); shutil.copy(SCRIPT, top / "scripts")
+        git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "base")
+        edit(top); git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", "change")
+        tool = Path(tmp, "bloodtest")
+        tool.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:3] == ['list', '--json'] and sys.argv[-2:] == ['src/', 'bench/'], sys.argv\n"
+                        f"print(json.dumps({{'run': {list(all)} if '--all' in sys.argv else {list(since)}}}))\nsys.exit({end})\n")
+        tool.chmod(0o755)
+        r = subprocess.run([sys.executable, str(top / "scripts/bloodtest-picks"), "ask", base, f"{tmp}/dir"], capture_output=True, text=True, cwd=top,
+                           env={**os.environ, "BLOODTEST": str(tool), "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
+        over = Path(tmp, "dir/passed-over")
+        return r.returncode, over.read_text().split() if over.exists() else None
+
     def test_an_answer_that_makes_no_sense_leaves_nothing_out(self):
-        one = {"key": "blood test src/scoot", "path": "src/scoot", "why": ""}
-        for all, since, end in (([], [], 0), ([one], [{**one, "key": "blood test src/x"}], 0), ([one, {**one, "key": "b"}], [], 0), ([one], [], 3)):
-            with self.subTest(all=all, since=since, end=end), tempfile.TemporaryDirectory() as tmp:
-                tool = Path(tmp, "bloodtest")
-                tool.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps({{'run': {all} if '--all' in sys.argv else {since}}}))\nsys.exit({end})\n")
-                tool.chmod(0o755)
-                r = subprocess.run([sys.executable, str(SCRIPT), "ask", "HEAD", f"{tmp}/dir"], capture_output=True, text=True, cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool)})
-                self.assertEqual((r.returncode, Path(tmp, "dir/passed-over").exists()), (2, False), r.stdout + r.stderr)
+        page = lambda top: (top / "docs/a.md").write_text("more\n")
+        one = self.ALL[0]
+        for what in (dict(all=[]), dict(since=[{**one, "key": "blood test src/x"}]), dict(all=[one, {**one, "key": "b"}]), dict(end=3),
+                     dict(base="HEAD"), dict(base="nobody"), dict(edit=lambda top: None)):
+            with self.subTest(what), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.ask(tmp, **{"edit": page, **what}), (2, None))
+
+    def test_what_changed_is_read_from_the_commits(self):
+        every = ["scoot", "scoot-common", "scoot-look"]
+        for edit, over in ((lambda top: (top / "docs/a.md").write_text("more\n"), every),
+                           (lambda top: (top / "src/scoot/a.blood").write_text("more\n"), every[1:]),
+                           (lambda top: (top / "src/scoot/a.blood").unlink(), every[1:]),
+                           # From one package to another: both have changed.
+                           (lambda top: (top / "src/scoot/a.blood").rename(top / "src/scoot-look/b.blood"), ["scoot-common"]),
+                           (lambda top: (top / "workspace.blood").write_text("more\n"), [])):
+            with self.subTest(over=over), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.ask(tmp, edit), (0, over))
 
     def report(self, tmp, log, half="1"):
         Path(tmp, "log").write_text(log)
@@ -130,17 +161,8 @@ class Commands(unittest.TestCase):
 
     def test_from_the_question_to_the_report(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tool = Path(tmp, "bloodtest")
-            tool.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:3] == ['list', '--json'] and sys.argv[-2:] == ['src/', 'bench/'], sys.argv\n"
-                            "names = ['scoot-common', 'scoot-look'] if '--all' in sys.argv else ['scoot-look']\n"
-                            "print(json.dumps({'run': [{'key': 'blood test src/' + n, 'path': 'src/' + n, 'why': 'changed'} for n in names]}))\n")
-            tool.chmod(0o755)
-            r = subprocess.run([sys.executable, str(SCRIPT), "ask", "HEAD", f"{tmp}/dir"], capture_output=True, text=True,
-                               cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool), "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
-            self.assertEqual(r.returncode, 0, r.stderr)
-            if "changed, " in r.stdout and subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=SCRIPT.parent).returncode: self.skipTest("there are edits here, which count as the change")
+            self.assertEqual(self.ask(tmp, lambda top: (top / "docs/a.md").write_text("more\n"), all=self.ALL[:2], since=self.ALL[1:2]), (0, ["scoot-common"]))
             over = Path(tmp, "dir/passed-over")
-            self.assertEqual(over.read_text(), "scoot-common\n")
             left = subprocess.run([str(SCRIPT.with_name("blood-test")), "--without", str(over), "--list"], capture_output=True, text=True, check=True).stdout
             self.assertNotIn(" scoot-common", left)
             self.assertEqual(len(left.split()) + 1, sum(1 + len(ps.split()) for h in "12" for ps in self.groups(h).values()))
