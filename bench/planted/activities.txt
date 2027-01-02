@@ -136,6 +136,12 @@ pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.id > 
             if ring && !goes && v.hide {
 >>>>
 
+<<<< scootnotify/desk.blood  # a start and its end at once come up in spite of do-not-disturb
+            let ring = !d.cards[i].stands() || d.cards[i].stay == .Waiting && !d.cards[i].opened && d.cards[i].goes_on()
+====
+            let ring = !d.cards[i].stands()
+>>>>
+
 <<<< scootnotify/desk.blood  # do-not-disturb holds rings back
     let held = v.hide || waits && !silent
 ====

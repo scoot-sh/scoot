@@ -247,6 +247,15 @@ test "do-not-disturb holds what comes of work, and not its ring" {
     }
 }
 
+test "do-not-disturb holds what comes of work in the same moment as its start" {
+    let p = Pair {}
+    p.d.quiet = true
+    let id = p.d.notify(work("files", 10, 7777), ":1", ring_time(0))
+    assert p.d.notify(Arrival { note: Note { app: "files" }, replaces: 7777 }, ":1", ring_time(0)) == id
+    p.turn()
+    assert p.up() == [] && p.told == "" && p.d.past.len() == 1 && p.d.past[0].open()
+}
+
 test "what comes of work comes up in spite of do-not-disturb if it is let through, and is gone if it is not to be kept" {
     let p = Pair {}
     p.d.quiet = true
@@ -364,6 +373,12 @@ test "in any order of news, clicks, time and a bar that comes and goes, no work 
                 _ => p.at += [1u64, 700, 3000, 40_000][t.pick(4)]
             }
             p.d.expire(p.at)
+            for c in p.d.cards { if c.opened { before.push(c.id) } }
+            // More than one thing may come before the next look at the desk.
+            let n = p.d.cards.len()
+            if t.pick(3) == 0 && n > 0 && p.d.cards[n - 1].goes_on() {
+                let _ = p.d.notify(with_urgency(t.pick(2) == 0, Arrival { note: Note { app: p.d.cards[n - 1].note.app.clone() }, replaces: p.d.cards[n - 1].id }), ":1", ring_time(p.at))
+            }
             p.turn()
             if p.lost() != "" { return false }
             // Nothing comes up by itself that is to be held.

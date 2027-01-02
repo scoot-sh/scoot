@@ -208,7 +208,8 @@ pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
     if a.replaces != 0 && d.card(a.replaces) is .None && d.replaced(a, sender) is .None && d.cards.find_index({ c => c.asked == asked && c.goes_on() && c.note.app == a.note.app }) is .Some(i) { a.replaces = d.cards[i].id }
     if a.replaces != 0 {
         if d.card(a.replaces) is .Some(i) && (d.cards[i].sender == sender || d.cards[i].note.app == a.note.app) {
-            let ring = !d.cards[i].stands()
+            // It is in the bar, or came just now and would be.
+            let ring = !d.cards[i].stands() || d.cards[i].stay == .Waiting && !d.cards[i].opened && d.cards[i].goes_on()
             // In place: it keeps its age, its place and its time on screen anew.
             d.cards[i].note = a.note
             d.cards[i].sender = sender.clone()
