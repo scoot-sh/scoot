@@ -103,7 +103,7 @@ test "the process answers what was asked last, again once it has read more, and 
 
 test "garbage for an answer is no file, and a row says where a file is" {
     for (b, want) in [("", 0u64), ("f", 0), ("f\0", 0), ("f/a", 0), ("f/a\0", 1), ("f/a\0d/b\0f", 2), ("\0\0\0", 0)] { assert hits(std.bytes.of_str(b)).len() == want }
-    for (path, want) in [("/home/me/a.txt", "~"), ("/home/me/Documents/a.txt", "~/Documents"), ("/home/mean/a.txt", "/home/mean"), ("/home/me/one/twotwotwotwo/threethreethree/fourfour/a", "\u{2026}/threethreethree/fourfour"), ("/home/me/${"x".repeat(60)}/a", "\u{2026}/${"x".repeat(60)}")] { assert place_of(path, "/home/me") == want }
+    for (path, want) in [("/srv/me/a.txt", "~"), ("/srv/me/Documents/a.txt", "~/Documents"), ("/srv/mean/a.txt", "/srv/mean"), ("/srv/me/one/twotwotwotwo/threethreethree/fourfour/a", "\u{2026}/threethreethree/fourfour"), ("/srv/me/${"x".repeat(60)}/a", "\u{2026}/${"x".repeat(60)}")] { assert place_of(path, "/srv/me") == want }
     for (path, want) in [("/a/b.PNG", "image-x-generic"), ("/a/b.tar.gz", "package-x-generic"), ("/a/b", "text-x-generic"), ("/a.png/b", "text-x-generic"), ("/a/b.", "text-x-generic")] { assert icon(Hit { path: path.clone(), is_folder: false }) == want }
     assert icon(Hit { path: "/a/b.png", is_folder: true }) == "folder"
 }
