@@ -177,7 +177,18 @@ pub fn Service.blind() -> Service { Service {} }
 >>>>
 
 <<<< scootnotify/desk.blood  # a fullscreen window makes cards of the rings
-    for i in 0..d.cards.len() { if d.cards[i].stands() && d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+        if !d.cards[i].stands() || !d.holds_back(d.cards[i]) { continue }
 ====
-    for i in 0..d.cards.len() { if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+        if !d.holds_back(d.cards[i]) { continue }
+>>>>
+
+<<<< scootnotify/desk.blood  # one that was opened is nowhere once a window is fullscreen
+        if d.cards[i].goes_on() { d.cards[i].opened = false }
+====
+>>>>
+
+<<<< scootnotify/desk.blood  # a ring is opened behind a fullscreen window
+    if d.cards[i].stands() || d.holds_back(d.cards[i]) { return false }
+====
+    if d.cards[i].stands() { return false }
 >>>>

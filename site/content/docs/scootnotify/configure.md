@@ -364,10 +364,13 @@ first one that none followed. An `expire_timeout` the app sets counts
 instead, and with `0` the ring stays until the app closes it.
 
 Do-not-disturb does not hold rings back, as they interrupt nothing, but the
-result waits in the center. With `hold_while_fullscreen`, the result waits
-until you leave the fullscreen window. Progress of low urgency is the same, unless
+result waits in the center. Progress of low urgency is the same, unless
 `low_urgency = "popup"`. Without a bar to show the ring, both wait in the
 center from the start.
+
+With `hold_while_fullscreen`, a ring stays in the bar and its result comes up
+when you leave the fullscreen window. Until then a click on a ring does
+nothing.
 
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one

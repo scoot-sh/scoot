@@ -339,6 +339,18 @@ test "a fullscreen window holds back what comes of work, and leaves the ring whe
     assert p.d.due() == Option<u64>.Some(11_000)
 }
 
+test "a ring that is opened around a fullscreen window is in the bar all the while" {
+    let p = Pair {}
+    let id = p.say(work("files", 10))
+    assert p.d.take_out(id)
+    p.turn()
+    p.d.presented(id, ring_time(0))
+    assert p.up() == [id] && p.shows == "" && p.d.cover(true)
+    p.turn()
+    p.answer()
+    assert p.up() == [] && p.shows.contains("files") && !p.d.take_out(id) && p.up() == []
+}
+
 test "clearing the stack leaves the bar's alone" {
     let p = Pair {}
     let _ = p.say(work("files", 10))
@@ -400,6 +412,7 @@ test "in any order of news, clicks, time and a bar that comes and goes, no work 
             }
             p.turn()
             if p.lost() != "" { return false }
+            if p.d.cards.any({ c => p.d.covered && c.opened && c.goes_on() }) { return false }
             // Nothing comes up by itself that is to be held.
             for c in p.d.cards { if c.stands() && !before.contains(c.id) && !c.opened && (p.d.quiet || c.note.urgency == .Low) { return false } }
             for c in p.d.cards.clone() { if c.stands() && t.pick(2) == 0 { p.d.presented(c.id, ring_time(p.at)) } }

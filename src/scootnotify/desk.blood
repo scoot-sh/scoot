@@ -386,10 +386,10 @@ pub fn Desk.unring(mut d: Desk) {
     d.hush()
 }
 
-/// The user wants to see the card of a ring. False if it is none.
+/// The user wants to see the card of a ring. False if it is none, or the card could not come up.
 pub fn Desk.take_out(mut d: Desk, id: u32) -> bool {
     let .Some(i) = d.card(id) else { return false }
-    if d.cards[i].stands() { return false }
+    if d.cards[i].stands() || d.holds_back(d.cards[i]) { return false }
     d.cards[i].opened = true
     d.lift(i)
     d.out.push(.Moved(id))
@@ -592,7 +592,12 @@ pub fn Desk.presented(mut d: Desk, id: u32, now: Now) {
 pub fn Desk.cover(mut d: Desk, on: bool) -> bool {
     if d.covered == on { return false }
     d.covered = on
-    for i in 0..d.cards.len() { if d.cards[i].stands() && d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+    for i in 0..d.cards.len() {
+        if !d.cards[i].stands() || !d.holds_back(d.cards[i]) { continue }
+        d.cards[i].stay = .Waiting
+        // One that came out of the bar would be nowhere: it goes back.
+        if d.cards[i].goes_on() { d.cards[i].opened = false }
+    }
     true
 }
 

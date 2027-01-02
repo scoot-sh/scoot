@@ -1,10 +1,10 @@
 # Cards that wait while something is fullscreen (`hold_while_fullscreen`).
 
 <<<< scootnotify/desk.blood  # a card keeps running out behind the window
-    for i in 0..d.cards.len() { if d.cards[i].stands() && d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
-    true
+        d.cards[i].stay = .Waiting
+        // One that
 ====
-    true
+        // One that
 >>>>
 
 <<<< scootnotify/desk.blood  # critical cards wait too
