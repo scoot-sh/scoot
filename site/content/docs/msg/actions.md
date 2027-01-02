@@ -35,8 +35,8 @@ nothing asks back. Only the keybinding asks first
 with `scoot msg key` count as that keybinding, so send `scoot msg key
 Return` after them, or send this action instead. Until you answer, text
 from `scoot msg type` answers too: a line break quits, and any other first
-character is taken as "no". A question the user's own keys asked is only
-theirs to answer.
+character is taken as "no". Keys and text you send do not answer a
+question the user's own keys asked; a click does, and keeps the session.
 
 **Workspaces.** `focus-workspace-index N` and
 `move-window-to-workspace-index N` take a workspace index on the focused

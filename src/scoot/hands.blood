@@ -184,7 +184,7 @@ pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Whee
         let (by, clicks) = ((t.by ?? 0).to_f64() / 256.0, t.fine.to_i64())
         let bind: Option<u64> = if asked { .None } else { s.scroll_bind(axis, by, clicks) }
         let bound = asked || bind is .Some(_)
-        let ours = if fingers { s.hands.claims.take(axis, by != 0.0 || clicks != 0, t.stop, bound, now) } else { bound }
+        let ours = if fingers { s.hands.claims.take(axis, by != 0.0 || clicks != 0, t.stop, bound, now) } else { bind is .Some(_) }
         if ours {
             if bind is .Some(i) { s.step_bind(i, axis, by, clicks, now) }
             left.turns[1 - axis] = scoot.wheel.Turn {}

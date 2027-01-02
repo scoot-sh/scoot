@@ -313,12 +313,17 @@ test "fingers that scroll when the question comes are still lifted, and those th
         r.has_pointer()
         let moved = scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER), turns: [scoot.wheel.Turn { by: .Some(2560) }, scoot.wheel.Turn {}] }
         let over = scoot.wheel.Wheel { source: moved.source, turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] }
-        r.house.server.feel(.Wheel { wheel: moved })
-        r.asks()
-        // Told of the movement before it, and of the end.
-        r.house.server.feel(.Wheel { wheel: moved })
-        r.house.server.feel(.Wheel { wheel: over })
-        assert r.counts(13, [4, 7]) == [1, 1]
+        for source in [scoot.wl_pointer.AXIS_SOURCE_CONTINUOUS, scoot.wl_pointer.AXIS_SOURCE_FINGER] {
+            if r.house.server.world.asks_quit { r.tap(ESCAPE) }
+            moved.source = .Some(source)
+            over.source = .Some(source)
+            r.house.server.feel(.Wheel { wheel: moved })
+            r.asks()
+            // Told of the movement before it, and of the end.
+            r.house.server.feel(.Wheel { wheel: moved })
+            r.house.server.feel(.Wheel { wheel: over })
+            assert r.counts(13, [4, 7]) == [1, 1]
+        }
         r.house.server.feel(.Wheel { wheel: moved })
         r.tap(ESCAPE)
         r.house.server.feel(.Wheel { wheel: moved })

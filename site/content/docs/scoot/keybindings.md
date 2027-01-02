@@ -116,9 +116,9 @@ Quitting closes every open program, and unsaved work is lost, so
   session. The window below does not receive it, and your wheel does not scroll it.
 - A key that is itself a binding closes the question and does what it is
   bound to. Pressing the quit keys again leaves the question up.
-- Keys an agent sends do not answer a question that your keys asked. They run
-  their bindings or go to the focused window, as they would without it. An
-  agent's click does answer: it keeps the session.
+- Keys sent with `scoot msg` do not answer a question that your keys asked. They run
+  their bindings or go to the focused window, as they would without it. A
+  click sent that way does answer: it keeps the session.
 
 The question goes away if the session locks, the last screen turns off or
 you switch to another VT.
