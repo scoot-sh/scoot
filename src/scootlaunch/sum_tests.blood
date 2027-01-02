@@ -6,12 +6,12 @@ priv fn said(text: str) -> str {
 }
 
 test "sums are answered as people write them" {
-    let cases: [(str, str); 64] = [
+    let cases: [(str, str); 73] = [
         ("12*3.5", "42"), ("1+2*3", "7"), ("(1+2)*3", "9"), ("2^10", "1024"), ("2**10", "1024"), ("-2^2", "-4"), ("2^-1", "0.5"), ("2^3^2", "512")
         ("10/4", "2.5"), ("10/3", "3.3333333333"), ("1/3000", "0.0003333333333"), ("10 mod 3", "1"), ("10 % 3", "1"), ("-7 mod 3", "2")
         ("0.1+0.2", "0.3"), ("1.005*100", "100.5"), ("0.3-0.2-0.1", "0"), ("1,234 * 2", "2468"), ("1,2345 * 2", "-"), ("1,234,567+1", "1234568"), ("3 x 4", "12"), ("1920x1080", "2073600"), ("3 times 4", "12")
         ("6 × 7", "42"), ("84 ÷ 2", "42"), ("5 − 3", "2"), ("20% of 150", "30"), ("20% off 150", "120"), ("200 + 15%", "230"), ("200 - 15%", "170"), ("50%", "0.5"), ("200 * 15%", "30")
-        ("sqrt(16)", "4"), ("sqrt 16", "4"), ("√16", "4"), ("sqrt(16)^2", "16"), ("sin(pi)", "0"), ("cos(0)", "1"), ("2pi", "6.2831853072"), ("2π", "6.2831853072"), ("2(3+4)", "14"), ("(2)(3)", "6"), ("ln(e)", "1"), ("log 1000", "3"), ("round(2.5)", "3")
+        ("sqrt(16)", "4"), ("sqrt 16", "4"), ("√16", "4"), ("sqrt(16)^2", "16"), ("sin(pi)", "0"), ("cos(0)", "1"), ("2pi", "6.2831853072"), ("2π", "6.2831853072"), ("2(3+4)", "14"), ("(2)(3)", "6"), ("ln(e)", "1"), ("log 1000", "3"), ("log10(100)", "2"), ("log2(8)", "3"), ("log2 8", "3"), ("2log10(1000)", "6"), ("log10(100)^2", "4"), ("0.3 mod 0.1", "0"), ("10.5 mod 3", "1.5"), ("7 mod -3", "-2"), ("10^16 mod 3", "1"), ("round(2.5)", "3")
         ("2e3*2", "4000"), ("0xff", "255"), ("0xFF + 1", "256"), ("=5", "5"), ("12*3=", "36")
         // Not finished.
         ("12*3+", "36"), ("2*(3+4", "14"), ("12*3*", "36"), ("2*3^", "6")
@@ -21,17 +21,18 @@ test "sums are answered as people write them" {
 }
 
 test "units are changed for others of their kind" {
-    let cases: [(str, str); 24] = [
+    let cases: [(str, str); 29] = [
         ("5 km in miles", "3.106856 mi"), ("5km to mi", "3.106856 mi"), ("72 f to c", "22.222222 °C"), ("100 c in f", "212 °F"), ("-40 °C in °F", "-40 °F"), ("0 k in c", "-273.15 °C"), ("10 lb in kg", "4.535924 kg")
         ("3 cups in ml", "709.764709 mL"), ("8 fl oz in cups", "1 cups"), ("90 min in h", "1.5 h"), ("1.5 GB in MB", "1500 MB"), ("1 gib in mib", "1024 MiB"), ("100 km/h in mph", "62.137119 mph"), ("10 in in cm", "25.4 cm"), ("10 cm in in", "3.937008 in"), ("(2+3)*2 ft in in", "120 in")
         ("50 m2 in sqft", "538.195521 ft²"), ("1,500 m as km", "1.5 km"), ("255 in hex", "0xff"), ("10 in binary", "0b1010"), ("0 in hex", "0x0"), ("0x10 in bin", "0b10000")
+        ("1 byte in TiB", "9.094947017729e-13 TiB"), ("32 f in c", "0 °C"), ("100 Mb in MB", "12.5 MB"), ("100 mb in kB", "100000 kB"), ("1 Gb in Mbit", "1000 Mbit")
         ("5 km in kg", "-"), ("5 km in", "-")
     ]
     for (text, want) in cases { assert "${text} = ${said(text)}" == "${text} = ${want}" }
 }
 
 test "a name is no sum" {
-    for text in ["", " ", "firefox", "7-zip", "2048", "0 A.D.", "e", "pi", "-5", "(5)", "1 2", "3.5", "3,5*2", "12*", "*3", "x", "log", "4k video", "gtk4-demo", "a+b", "c in f", "km in miles", "text to speech", "2 in 1", "1.2.3", "10-key", "5)", "()", "sqrt(", "300x", "0x", "-1 in hex", "1.5 in hex", "1+1 apps", "\u{0}1+1", "1\u{0}+1", "ß+1"] { assert "${text}: ${said(text)}" == "${text}: -" }
+    for text in ["", " ", "firefox", "7-zip", "2048", "0 A.D.", "e", "pi", "-5", "(5)", "1 2", "3.5", "3,5*2", "12*", "*3", "x", "log", "log2", "log10", "log3(9)", "log100", "log2.5", "sin2", "sqrt4", "pi2", "e2*3", "4k video", "gtk4-demo", "a+b", "c in f", "km in miles", "text to speech", "2 in 1", "1.2.3", "10-key", "5)", "()", "sqrt(", "300x", "0x", "-1 in hex", "1.5 in hex", "1+1 apps", "\u{0}1+1", "1\u{0}+1", "ß+1"] { assert "${text}: ${said(text)}" == "${text}: -" }
 }
 
 /// Whatever is typed it is read to an end, and the answer is a number or none.
@@ -53,7 +54,7 @@ fn again(text: [u8], mut out: str) -> bool { answer(text, mut out) }
 
 test "an answer takes no memory" {
     let out = "room for all that an answer may take"
-    for text in ["12*3.5", "firefox", "5 km in miles", "20% off 150", "255 in hex"] { let _ = again(std.bytes.of_str(text), mut out) }
+    for text in ["12*3.5", "firefox", "5 km in miles", "20% off 150", "2^64", "1 b in gb", "1e-9*2", "log2(8)", "255 in hex"] { let _ = again(std.bytes.of_str(text), mut out) }
     assert out == "0xff"
 }
 

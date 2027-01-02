@@ -87,3 +87,29 @@ test "each who pastes gets the whole text, one who is gone or never reads stops 
         }
     }
 }
+
+test "every offer that it is told of is ended at once" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        // A stream, as a compositor's is: only that says when the other end goes.
+        let both: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+        let (a, b) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        defer std.os.close_quiet(std.os.from_raw(a))
+        defer std.os.close_quiet(std.os.from_raw(b))
+        let (w, c) = (scootkit.wire.Wire.new(a), scootkit.wire.Wire.new(b))
+        for id in [0xff000000u32, 0xff000001] { c.begin(DEVICE, 0); c.uint(id); c.end() }
+        done(mut c, FIRST)
+        c.begin(DEVICE, 0)
+        c.uint(0xff000002)
+        c.end()
+        c.flush()?
+        let have = Found {}
+        settle(mut w, FIRST, mut have) catch { No { why } => std.r#test.fail_msg(why), _ => ? }
+        // The compositor goes; what was asked before that is still there to read.
+        let _ = std.os.Libc.shutdown(b, 1)?
+        serve(mut w, b"")
+        let out = ""
+        while ready(c, 0) { c.fill()?; while c.next()? is .Some(e) { out.push("${e.object - 0xff000000}.${e.opcode} ") } }
+        assert out == "0.1 1.1 2.1 "
+    }
+}

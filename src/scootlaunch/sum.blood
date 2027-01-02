@@ -118,8 +118,14 @@ priv fn Reader.term(mut r: Reader, b: [u8]) -> Value fails { No } {
     }
 }
 
-/// What is left of `x`, with the sign of `y`.
-priv fn rest(x: f64, y: f64) -> f64 { x - y * std.f64.floor(x / y) }
+/// What is left of `x`, with the sign of `y`. 0.3 holds 0.1 three times, whatever rounding says.
+priv fn rest(x: f64, y: f64) -> f64 {
+    let times = x / y
+    let near = std.f64.round(times)
+    if (std.f64.fract(x) != 0.0 || std.f64.fract(y) != 0.0) && (times - near).abs() < 1e-15 * times.abs() { return 0.0 }
+    let left = x % y
+    if left != 0.0 && (left < 0.0) != (y < 0.0) { left + y } else { left }
+}
 
 priv fn Reader.power(mut r: Reader, b: [u8]) -> Value fails { No } {
     if r.deep == DEEPEST { fail No {} }
@@ -163,7 +169,7 @@ priv fn Reader.raised(mut r: Reader, b: [u8]) -> Value fails { No } {
 priv fn names_number(word: [u8]) -> bool { is(word, b"pi") || is(word, b"e") || named(word) is .Some(_) }
 
 @derive(Copy, Eq)
-priv enum Of { Sqrt, Cbrt, Abs, Round, Floor, Ceil, Sin, Cos, Tan, Asin, Acos, Atan, Ln, Log, Exp }
+priv enum Of { Sqrt, Cbrt, Abs, Round, Floor, Ceil, Sin, Cos, Tan, Asin, Acos, Atan, Ln, Log, Log2, Exp }
 
 priv fn named(word: [u8]) -> Option<Of> {
     let all: [([u8], Of); 15] = [(b"sqrt", .Sqrt), (b"cbrt", .Cbrt), (b"abs", .Abs), (b"round", .Round), (b"floor", .Floor), (b"ceil", .Ceil), (b"sin", .Sin), (b"cos", .Cos), (b"tan", .Tan), (b"asin", .Asin), (b"acos", .Acos), (b"atan", .Atan), (b"ln", .Ln), (b"log", .Log), (b"exp", .Exp)]
@@ -177,7 +183,7 @@ priv fn Of.at(f: Of, x: f64) -> f64 {
         .Round => std.f64.round(x), .Floor => std.f64.floor(x), .Ceil => std.f64.ceil(x)
         .Sin => std.f64.sin(x), .Cos => std.f64.cos(x), .Tan => std.f64.tan(x)
         .Asin => std.f64.asin(x), .Acos => std.f64.acos(x), .Atan => std.f64.atan(x)
-        .Ln => std.f64.ln(x), .Log => std.f64.log10(x), .Exp => std.f64.exp(x)
+        .Ln => std.f64.ln(x), .Log => std.f64.log10(x), .Log2 => std.f64.log2(x), .Exp => std.f64.exp(x)
     }
     // The sine of a half turn is nothing, though its number is not quite one.
     if (f == .Sin || f == .Cos || f == .Tan) && y.abs() < 1e-15 { 0.0 } else { y }
@@ -201,6 +207,16 @@ priv fn Reader.single(mut r: Reader, b: [u8]) -> f64 fails { No } {
     let f: Of = .Sqrt
     if c == 0x221a { r.step(b) } else {
         let word = r.word(b)
+        let to = r.at + word.len()
+        // `log2` and `log10` are names; any other with a digit on it is none.
+        let base = digits_at(b, to)
+        if base.len() > 0 {
+            if !is(word, b"log") || !(is(base, b"2") || is(base, b"10")) { fail No {} }
+            r.at = to + base.len()
+            let x = if r.see(b) == '(' { r.single(b)? } else { r.power(b)?.n }
+            r.did = true
+            return (if base.len() == 1 { Of.Log2 } else { Of.Log }).at(x)
+        }
         if is(word, b"pi") || is(word, b"e") { r.at += word.len(); return if word.len() == 2 { std.f64.PI } else { std.f64.E } }
         let .Some(g) = named(word) else { fail No {} }
         f = g
@@ -210,6 +226,13 @@ priv fn Reader.single(mut r: Reader, b: [u8]) -> f64 fails { No } {
     let x = if r.see(b) == '(' { r.single(b)? } else { r.power(b)?.n }
     r.did = true
     f.at(x)
+}
+
+/// The digits and points that are at `from`.
+priv fn digits_at(b: [u8], from: u64) -> [u8] from { b } {
+    let to = from
+    while to < b.len() && (digit(b[to].to_u32()) || b[to] == '.') { to += 1 }
+    b[from..to]
 }
 
 priv fn Reader.digits(mut r: Reader, b: [u8]) -> f64 fails { No } {
@@ -276,20 +299,23 @@ fn number(mut out: str, x: f64, places: i64) {
     std.text.push_f64_trimmed(mut out, x, std.num.clamp(std.num.min(14 - whole, if whole > 0 { places } else { places - whole }), 0, 18).to_u8())
 }
 
-/// Writes `x` with an exponent, which says that not all of it is there.
+/// Writes `x` with an exponent, which says that not all of it is there. `out` is empty.
 priv fn powered(mut out: str, x: f64) {
-    let said = ""
-    std.text.push_f64_sci(mut said, x, 12)
-    let b = std.bytes.of_str(said)
-    let e = b.view_of().find_byte(0, b.len(), 'e')
+    std.text.push_f64_sci(mut out, x, 12)
+    let kept: [u8; 32] = [0; 32]
+    let n = std.num.min(out.len(), 32)
+    for i in 0..n { kept[i] = out.byte(i) }
+    out.clear()
+    let b = kept[..n]
+    let e = b.find_byte(0, n, 'e')
     let to = e
     while to > 0 && b[to - 1] == '0' { to -= 1 }
     if to > 0 && b[to - 1] == '.' { to -= 1 }
-    out.push(said[..to])
+    for c in b[..to] { push_sign(mut out, c) }
     out.push(if b[e + 1] == '-' { "e-" } else { "e" })
     let from = e + 1
     while from + 1 < b.len() && !digit(b[from].to_u32()) || from + 1 < b.len() && b[from] == '0' { from += 1 }
-    out.push(said[from..])
+    for c in b[from..] { push_sign(mut out, c) }
 }
 
 @derive(Copy, Eq)
@@ -299,7 +325,7 @@ priv enum Kind { Length, Weight, Heat, Room, Time, Data, Speed, Ground }
 /// make of a number the same in the first unit of its kind.
 priv struct Unit { names: [u8], said: str, kind: Kind, size: f64, zero: f64 = 0.0 }
 
-priv const UNITS: [Unit; 50] = [
+priv const UNITS: [Unit; 53] = [
     Unit { names: b"m|meter|meters|metre|metres", said: "m", kind: .Length, size: 1.0 }
     Unit { names: b"km|kilometer|kilometers|kilometre|kilometres", said: "km", kind: .Length, size: 1000.0 }
     Unit { names: b"cm|centimeter|centimeters|centimetre|centimetres", said: "cm", kind: .Length, size: 0.01 }
@@ -343,7 +369,10 @@ priv const UNITS: [Unit; 50] = [
     Unit { names: b"mib", said: "MiB", kind: .Data, size: 1048576.0 }
     Unit { names: b"gib", said: "GiB", kind: .Data, size: 1073741824.0 }
     Unit { names: b"tib", said: "TiB", kind: .Data, size: 1099511627776.0 }
+    Unit { names: b"kbit|kilobit|kilobits", said: "kbit", kind: .Data, size: 125.0 }
     Unit { names: b"mbit|megabit|megabits", said: "Mbit", kind: .Data, size: 125000.0 }
+    Unit { names: b"gbit|gigabit|gigabits", said: "Gbit", kind: .Data, size: 125000000.0 }
+    Unit { names: b"tbit|terabit|terabits", said: "Tbit", kind: .Data, size: 125000000000.0 }
     Unit { names: b"m/s|mps", said: "m/s", kind: .Speed, size: 1.0 }
     Unit { names: b"km/h|kmh|kph", said: "km/h", kind: .Speed, size: 0.2777777777777778 }
     Unit { names: b"mph|mi/h", said: "mph", kind: .Speed, size: 0.44704 }
@@ -354,6 +383,10 @@ priv const UNITS: [Unit; 50] = [
 
 priv fn unit(name: [u8]) -> Option<u64> {
     if name.len() == 0 { return .None }
+    // `Mb` is megabits; `mb` and `MB` are megabytes.
+    if name.len() == 2 && name[1] == 'b' {
+        match name[0] { 'K' => { return unit(b"kbit") }, 'M' => { return unit(b"mbit") }, 'G' => { return unit(b"gbit") }, 'T' => { return unit(b"tbit") }, _ => {} }
+    }
     for i in 0..UNITS.len() {
         let all = UNITS[i].names
         let from: u64 = 0
@@ -396,7 +429,7 @@ priv fn converted(b: [u8], mut out: str) -> bool {
         let n = r.whole(left[..from]) catch { No {} => return false }
         let x = (n + UNITS[here].zero) * UNITS[here].size / UNITS[there].size - UNITS[there].zero
         if !std.f64.is_finite(x) { return false }
-        number(mut out, if x.abs() < 1e-12 { 0.0 } else { x }, 6)
+        number(mut out, if UNITS[there].kind == .Heat && x.abs() < 1e-12 { 0.0 } else { x }, 6)
         out.push(" ")
         out.push(UNITS[there].said)
         return true
@@ -421,4 +454,6 @@ priv fn based(left: [u8], base: u64, mut out: str) -> bool {
 }
 
 priv const SIGNS: str = "0123456789abcdef"
+/// One of those of a number.
+priv fn push_sign(mut out: str, c: u8) { if digit(c.to_u32()) { push_digit(mut out, (c - '0').to_u64()) } else { out.push(if c == '-' { "-" } else { "." }) } }
 priv fn push_digit(mut out: str, d: u64) { out.push(SIGNS[d..d + 1]) }

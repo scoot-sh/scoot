@@ -340,8 +340,10 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
 }
 
 /// Copies an answer; the panel stays to say so when that fails.
-fn App.hold(mut a: App, text: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    let why = scootlaunch.copy.start(a.copier, text)
+fn App.hold(mut a: App, text: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    // By its own name, where the file is still there, for whoever looks who holds the clipboard.
+    let named = if a.copier == "/proc/self/exe" { std.sys.Fs.read_link(a.copier) ?? "" } else { "" }
+    let why = scootlaunch.copy.start(if named == "" || named.ends_with(" (deleted)") { a.copier.clone() } else { named }, text)
     if why == "" { a.end = .Gone(0) } else { a.complain(why, mut turn) }
 }
 

@@ -102,10 +102,11 @@ below it.
 
 - Sums take `+ - * / ^`, `mod`, brackets, percentages, `pi` and `e`, and
   the functions `sqrt`, `cbrt`, `abs`, `round`, `floor`, `ceil`, `exp`,
-  `ln`, `log`, `sin`, `cos`, `tan`, `asin`, `acos` and `atan` (angles in
+  `ln`, `log` (the same as `log10`), `log2`, `sin`, `cos`, `tan`, `asin`, `acos` and `atan` (angles in
   radians).
 - Units are of length, weight, temperature, volume, time, data, speed and
   area, by symbol or by name. Write `in`, `to` or `as` between them.
+- `mb` and `MB` are megabytes; `Mb` and `mbit` are megabits.
 - A comma groups thousands (`1,250 * 3`); a point starts the decimals.
 - A number alone is not a sum, so `7` still finds 7-Zip.
 
@@ -120,8 +121,8 @@ Wayland whoever copied must answer each paste, so a small `scootlaunch
 most others do.
 
 > **Symptom:** the panel says `cannot copy` and stays open.
-> The compositor offers neither protocol. Run `scootlaunch --copy test` in
-> a terminal to see the reason.
+> Usually the compositor offers neither protocol. Run `scootlaunch --copy
+> test` in a terminal to see the reason.
 
 ## Config
 

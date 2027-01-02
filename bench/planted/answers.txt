@@ -76,3 +76,17 @@ e.object == SOURCE && e.opcode == 1 ||
     std.os.close_quiet(std.os.from_raw(fd))
 ====
 >>>>
+
+<<<< scootlaunch/copy.blood
+                drop_offer(mut w, e)
+                if e.object == SOURCE
+====
+                if e.object == SOURCE
+>>>>
+
+<<<< scootlaunch/copy.blood
+            w.flush()?
+            if !ready(w, -1) { return }
+====
+            if !ready(w, -1) { return }
+>>>>

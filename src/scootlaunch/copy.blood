@@ -8,14 +8,15 @@ pub const DONE: str = "copied\n"
 /// The most of a text: so much a pipe takes whole or not at all, however small it is.
 pub const MAX: u64 = 4096
 
-/// How long the compositor may take to answer, and the panel to hear of it.
+/// How long the compositor may take for each of its two answers, and the panel waits for both.
 priv const PATIENCE_MS: i32 = 1000
+priv const PANEL_MS: u64 = 2200
 
 priv const MIMES: [[u8]; 5] = [b"text/plain;charset=utf-8", b"text/plain", b"UTF8_STRING", b"STRING", b"TEXT"]
 
 priv struct No { why: str }
 
-// The objects, by number. None is ever ended.
+// The objects, by number. Only the offers that the compositor makes are ever ended.
 priv const DISPLAY: u32 = 1
 priv const REGISTRY: u32 = 2
 priv const FIRST: u32 = 3
@@ -96,6 +97,7 @@ priv fn settle(mut w: scootkit.wire.Wire, mark: u32, mut have: Found) needs { st
         while w.next()? is .Some(e) {
             if e.object == mark { return }
             if e.object == DISPLAY && e.opcode == 0 { fail No { why: "the compositor refused: ${std.text.from_utf8_lossy(w.bytes(e, 2))}" } }
+            drop_offer(mut w, e)
             if e.object != REGISTRY || e.opcode != 0 { continue }
             let name = w.word(e, 0)
             match std.text.from_utf8_lossy(w.bytes(e, 1)) {
@@ -110,6 +112,9 @@ priv fn settle(mut w: scootkit.wire.Wire, mark: u32, mut have: Found) needs { st
     }
 }
 
+/// Whoever copies or selects anything, the compositor makes an offer of it, and keeps each until it is ended.
+priv fn drop_offer(mut w: scootkit.wire.Wire, e: scootkit.wire.Event) { if e.object == DEVICE && e.opcode == 0 { let id = w.word(e, 0); w.call(id, 1) } }
+
 priv fn ready(w: scootkit.wire.Wire, ms: i32) -> bool needs { std.os.Libc } {
     let fds = std.os.poll_batch(w.socket, 1)
     let n: i32 = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ms) catch { std.os.Errno { code } => if code == std.os.EINTR { 1 } else { 0 } }
@@ -122,8 +127,10 @@ priv fn serve(mut w: scootkit.wire.Wire, text: [u8]) needs { std.os.Libc, scootk
         loop {
             while w.next()? is .Some(e) {
                 if e.object == DISPLAY && e.opcode == 0 || e.object == SOURCE && e.opcode == 1 || e.object == DEVICE && e.opcode == 2 { return }
+                drop_offer(mut w, e)
                 if e.object == SOURCE && e.opcode == 0 { give(w.descriptor(), text) }
             }
+            w.flush()?
             if !ready(w, -1) { return }
             w.fill()?
         }
@@ -141,18 +148,21 @@ priv fn give(fd: i32, text: [u8]) needs { std.os.Libc } {
 /// Has `program`, which is this one, hold `text` on the clipboard: why it does not, or "".
 pub fn start(program: str, text: str) -> str needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let c = scootkit.proc.stage([program.clone(), "--copy", text.clone()]) catch { std.os.Errno { code } => return "cannot copy: ${scootlaunch.files.told(code)}" }
-    let end = std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000
+    let now = std.sys.Clock.now()
+    let end = now + PANEL_MS * 1_000_000
     let said: [u8; 16] = [0; 16]
-    let got: i64 = 0
-    while std.sys.Clock.now() < end {
+    let (got, heard): (i64, bool) = (0, false)
+    while now < end {
         let fds = std.os.poll_batch(c.out, 1)
-        let n: i32 = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((end - std.sys.Clock.now()) / 1_000_000 + 1).to_i32()) catch { std.os.Errno { .. } => 0 }
+        let n: i32 = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((end - now) / 1_000_000 + 1).to_i32()) catch { std.os.Errno { .. } => 0 }
+        now = std.sys.Clock.now()
         if n == 0 { continue }
+        heard = true
         got = std.os.Libc.read(c.out, mut said) catch { std.os.Errno { .. } => 0 }
         break
     }
     let done = got > 0 && said[..got.to_u64()].starts_with(std.bytes.of_str(DONE))
     if !done { c.end() }
     c.shut()
-    if done { "" } else { "cannot copy: the compositor offers no clipboard to launchers" }
+    if done { "" } else if heard { "cannot copy: try scootlaunch --copy in a terminal to see why" } else { "cannot copy: the compositor did not answer in time" }
 }

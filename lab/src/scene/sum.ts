@@ -5,6 +5,7 @@
 
 /** The answer to `text`, or null where it is no sum. */
 export function sum(text: string): string | null {
+  if (/[\d.]\s+[\d.]/.test(text)) return null
   const src = text.replace(/\s+/g, "").replace(/^=|=$/g, "")
   if (!/\d/.test(src) || !/[-+*/^%]/.test(src.slice(1))) return null
   let at = 0
@@ -16,7 +17,9 @@ export function sum(text: string): string | null {
       const sign = src[at++] === "+" ? 1 : -1
       const from = at
       const y = product()
-      x += sign * (/^[\d.]+%$/.test(src.slice(from, at)) ? x * y : y)
+      const by = sign * (/^[\d.]+%$/.test(src.slice(from, at)) ? x * y : y)
+      // 0.3 - 0.2 - 0.1 is nothing, not what rounding left of it.
+      x = Math.abs(x + by) < 4e-16 * Math.max(Math.abs(x), Math.abs(by)) ? 0 : x + by
     }
     return x
   }
@@ -44,5 +47,20 @@ export function sum(text: string): string | null {
     return eat("%") ? x / 100 : x
   }
   const x = expression()
-  return at === src.length && Number.isFinite(x) ? String(Number(x.toPrecision(12))) : null
+  return at === src.length && Number.isFinite(x) ? number(x) : null
+}
+
+const trimmed = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s)
+
+/** `x` as sum.blood's `number` writes it: 14 digits, 10 after the point. */
+function number(x: number): string {
+  const size = Math.abs(x)
+  if (size === 0) return "0"
+  if (size >= 1e15 || size < 1e-6) {
+    if (size >= 1e15 && size < 2 ** 53 && Number.isInteger(x)) return String(x)
+    const [digits, power] = x.toExponential(12).split("e")
+    return `${trimmed(digits!)}e${power!.replace("+", "")}`
+  }
+  const whole = Math.floor(Math.log10(size)) + 1
+  return trimmed(x.toFixed(Math.min(18, Math.max(0, Math.min(14 - whole, whole > 0 ? 10 : 10 - whole)))))
 }
