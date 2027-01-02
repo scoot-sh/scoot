@@ -210,3 +210,91 @@ s.turn_cycle(true, false, by)
 ====
 .Step { next: next }
 >>>>
+
+<<<< scoot/layouts.blood  # layout-while-held
+s.boards.is_empty() || !s.hands.grips.is_empty()
+====
+s.boards.is_empty()
+>>>>
+
+<<<< scoot/layouts.blood  # layout-in-use-forgotten
+k.named(s.keyboard.in_use().name) ?? 0
+====
+0
+>>>>
+
+<<<< scoot/layouts.blood  # layout-prev-below-none
+(at + n - 1) % n
+====
+if at == 0 { 0 } else { at - 1 }
+>>>>
+
+<<<< scoot/layouts.blood  # layout-untold
+s.world.set_mods(s.keyboard.mods())
+    if s.desk.wanted
+====
+if s.desk.wanted
+>>>>
+
+<<<< scoot/hands.blood  # layout-not-behind-lock
+.SwitchKeyboardLayout | .SwitchKeyboardLayoutIndex => true
+====
+.SwitchKeyboardLayout | .SwitchKeyboardLayoutIndex => false
+>>>>
+
+<<<< scoot/names.blood  # layout-drops-latched
+Xkb.mods(k.state, 4), 0, 0, n)
+====
+0, 0, 0, n)
+>>>>
+
+<<<< scoot/pointing.blood  # pad-is-a-mouse
+if pad { p.touchpad } else { p.mouse }
+====
+p.mouse
+>>>>
+
+<<<< scoot/pointing.blood  # point-only-new-ones
+for d in s.pointers { s.tune(d) }
+====
+>>>>
+
+<<<< scoot/devices.blood  # point-not-what-comes
+            s.tune(d)
+====
+>>>>
+
+<<<< scoot/devices.blood  # pointer-kept-when-gone
+let _ = s.pointers.try_remove(i)
+====
+>>>>
+
+<<<< scoot/hands.blood  # repeat-off-goes-on
+if s.world.repeat.rate > 0 { s.hands.again
+====
+if s.world.repeat.rate >= 0 { s.hands.again
+>>>>
+
+<<<< scoot/remote.blood  # bound-key-tells-old-layout
+if ours { s.keyboard.mods() } else { told }
+====
+told
+>>>>
+
+<<<< scoot/keys.blood  # lock-without-a-key
+locked & bit != 0 && k.unlocks(bit)
+====
+locked & bit != 0
+>>>>
+
+<<<< scoot/keys.blood  # lock-behind-shift-lost
+for held in [0u32, 1]
+====
+for held in [0u32]
+>>>>
+
+<<<< scoot/layouts.blood  # silent-disk-takes-keyboard
+else if s.began {
+====
+else if false {
+>>>>

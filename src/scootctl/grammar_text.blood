@@ -98,6 +98,7 @@ pub const ACTION_GRAMMAR: str = """
         toggle-fullscreen
         set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off
         close | spawn COMMAND... | show-keymap | lock | quit
+        switch-keyboard-layout next|prev | switch-keyboard-layout-index N
         toggle-floating | set-floating ID on|off | toggle-floating-focus
         move-floating ID X Y | resize-floating ID WIDTH HEIGHT
     """

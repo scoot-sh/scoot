@@ -9,7 +9,8 @@ pub enum Deed {
     MoveWindowToOutput, FocusOutputIndex, MoveWindowToOutputIndex, FocusOutputLeft, FocusOutputRight,
     MoveWindowToOutputLeft, MoveWindowToOutputRight, CycleColumnWidth, SetColumnWidth, ScrollViewToColumn,
     ToggleFullscreen, SetFullscreen, ToggleMaximize, SetMaximized, ToggleFloating, SetFloating,
-    ToggleFloatingFocus, MoveFloating, ResizeFloating, Close, Spawn, ShowKeymap, Lock, Quit
+    ToggleFloatingFocus, MoveFloating, ResizeFloating, Close, Spawn, ShowKeymap,
+    SwitchKeyboardLayout, SwitchKeyboardLayoutIndex, Lock, Quit
 }
 
 pub struct ActionDoc { pub args: str, pub description: str }
@@ -51,6 +52,8 @@ pub fn Deed.doc(d: Deed) -> ActionDoc {
         .Close => ActionDoc { args: "(none)", description: "close the focused window" }
         .Spawn => ActionDoc { args: "COMMAND...", description: "run a program (the rest of the line is the command)" }
         .ShowKeymap => ActionDoc { args: "(none)", description: "open the live keymap in a terminal (a pager; follows Super+Return)" }
+        .SwitchKeyboardLayout => ActionDoc { args: "next|prev", description: "go to the keyboard's next or previous layout (see `keyboard`)" }
+        .SwitchKeyboardLayoutIndex => ActionDoc { args: "N", description: "go to keyboard layout N (0-based, as [keyboard] layout lists them)" }
         .Lock => ActionDoc { args: "(none)", description: "lock the session (the [lock] command); a no-op while locked" }
         .Quit => ActionDoc { args: "(none)", description: "quit the compositor at once (the keybinding asks first)" }
     }

@@ -21,7 +21,7 @@ test "every action can be written, read back and is the same" {
         "focus-workspace down", "focus-workspace-index 3", "focus-workspace-index 3 --output 2", "move-window-to-workspace up", "move-window-to-workspace-index 0", "move-window-to-output 2",
         "focus-output 1", "move-window-to-output-index 0", "focus-output-index 1", "focus-output-left", "move-window-to-output-right", "cycle-column-width", "set-column-width 2",
         "scroll-view-to-column 3", "toggle-fullscreen", "set-fullscreen 3 on", "toggle-maximize", "set-maximized 3 off", "toggle-floating", "set-floating 3 on", "toggle-floating-focus",
-        "move-floating 3 -5 10", "resize-floating 3 300 200", "close", "spawn foot -e top", "show-keymap", "lock", "quit",
+        "move-floating 3 -5 10", "resize-floating 3 300 200", "close", "spawn foot -e top", "show-keymap", "lock", "quit", "switch-keyboard-layout next", "switch-keyboard-layout prev", "switch-keyboard-layout-index 2",
     ]
     for a in all { assert written(action(a)?) == a }
 }

@@ -35,7 +35,8 @@ fn More.of(i: u64, u: u64) -> More needs { scoot_gl.Loader, std.Unsafe } fails {
     }
 }
 
-/// A device came or went. Keyboards are kept, for their lights.
+/// A device came or went. Keyboards are kept, for their lights, and what points, for its
+/// settings.
 fn Seat.met(mut s: Seat, e: u64, came: bool) -> Option<scoot.input.Input> needs { Libs, std.Unsafe } {
     let d = Libs.object(s.more.device, e)
     if d == 0 { return .None }
@@ -45,6 +46,15 @@ fn Seat.met(mut s: Seat, e: u64, came: bool) -> Option<scoot.input.Input> needs 
             let _ = Libs.number_of(s.more.lights, d, s.lit)
         } else if s.keyboards.find_index({ k => k == d }) is .Some(i) {
             let _ = s.keyboards.try_remove(i)
+            let _ = Libs.object(s.more.drop, d)
+        }
+    }
+    if Libs.number_of(s.more.has, d, POINTER) == 1 {
+        if came {
+            s.pointers.push(Libs.object(s.more.hold, d))
+            s.tune(d)
+        } else if s.pointers.find_index({ p => p == d }) is .Some(i) {
+            let _ = s.pointers.try_remove(i)
             let _ = Libs.object(s.more.drop, d)
         }
     }

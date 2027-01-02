@@ -5,7 +5,11 @@ namespace scootctl
 struct Case { given: str, answer: str }
 
 /// What is sent, where a picture goes, and the two flags.
-const LINES: [Case; 148] = [
+const LINES: [Case; 152] = [
+    Case { given: "action~switch-keyboard-layout~next", answer: "={\"type\":\"action\",\"action\":\"switch_keyboard_layout\",\"step\":\"next\"}||false|false" },
+    Case { given: "action~switch-keyboard-layout-index~2", answer: "={\"type\":\"action\",\"action\":\"switch_keyboard_layout_index\",\"index\":2}||false|false" },
+    Case { given: "action~switch-keyboard-layout", answer: "!missing next or prev (try --help)" },
+    Case { given: "action~switch-keyboard-layout~up", answer: "!invalid keyboard layout step (next or prev): `up`" },
     Case { given: "binds", answer: "={\"type\":\"binds\"}||false|false" },
     Case { given: "keyboard", answer: "={\"type\":\"keyboard\"}||false|false" },
     Case { given: "lock", answer: "={\"type\":\"action\",\"action\":\"lock\"}||false|false" },

@@ -263,9 +263,9 @@ means the server predates it (scoot's default is 12).
 | `index` | The active group, 0-based: the layout `type` resolves each character in. |
 | `name` | The keymap's name for that group (`us` reads `"English (US)"`, `ru` `"Russian"`): what a bar shows. |
 
-Nothing over IPC switches the layout: it moves only through the keymap's
-own toggle keys (from the `XKB_DEFAULT_OPTIONS` the session started
-with, such as `grp:caps_toggle`).
+The layouts are those of [`[keyboard]`](../scoot/configure.md#keyboard).
+[`switch-keyboard-layout`](./actions.md) goes from one to another, as do the
+keymap's own toggle keys (`options = "grp:caps_toggle"`).
 
 **`locked`**: `true` while the session is locked, `false` otherwise.
 `scoot msg lock` (the `lock` action) locks it by running the
@@ -302,7 +302,7 @@ nothing. A scoot too old for these requests answers with an `error`.
 | `action` | The action string, in the grammar `scoot msg action` and `[binds]` use (`focus-column left`, `spawn foot`; `change-vt 3` for the VT-switch binds, which have no config spelling). |
 | `source` | `default` (a built-in bind), `config` (a combo the defaults leave unbound), `config (replaces default: <old action>)`, `config (unbinds default: <old action>)` (`action` names what was removed), or `session (VT switch)` (the `--tty` recovery binds). |
 | `repeat` | Whether the bind re-fires while its key is held. Never true on a `default` row. |
-| `allow_when_locked` | Whether a `spawn` bind fires while the session is locked. |
+| `allow_when_locked` | Whether the bind fires while the session is locked: a `spawn` that says so, or a keyboard layout switch. |
 
 Built-ins come first, then config binds sorted by combo, then
 session rows, then one row per default a config unbind removed, so

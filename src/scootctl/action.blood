@@ -45,6 +45,8 @@ pub fn action(mut w: Words) -> ipc.Action fails { Usage } {
             .Spawn { command }
         }
         .ShowKeymap => .ShowKeymap
+        .SwitchKeyboardLayout => .SwitchKeyboardLayout { step: layout_step(mut w)? }
+        .SwitchKeyboardLayoutIndex => .SwitchKeyboardLayoutIndex { index: w.whole("a keyboard layout index")? }
         .Lock => .Lock
         .Quit => .Quit
     }
@@ -58,6 +60,11 @@ priv fn across(mut w: Words) -> ipc.Horizontal fails { Usage } {
 priv fn along(mut w: Words) -> ipc.Vertical fails { Usage } {
     let word = w.need("up or down")?
     match word { "up" => .Up, "down" => .Down, _ => fail invalid("direction", word) }
+}
+
+priv fn layout_step(mut w: Words) -> ipc.LayoutStep fails { Usage } {
+    let word = w.need("next or prev")?
+    spoken<ipc.LayoutStep>(word) ?? fail invalid("keyboard layout step (next or prev)", word)
 }
 
 /// Only `commit` takes a window, and need not.

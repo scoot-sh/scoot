@@ -3,9 +3,9 @@ program: scoot
 by: timeout 100 $PYTHON bench/hostile/stuck-desktop.py $PROGRAM
 
 <<<< scoot/server.blood  # the keymap is looked for in a home folder that does not answer @desktop
-if away { scoot.keys.Keyboard.open_away()? }
+if away { scoot.keys.Keyboard.open_away(scoot.keys.Names {})? }
 ====
-if false { scoot.keys.Keyboard.open_away()? }
+if false { scoot.keys.Keyboard.open_away(scoot.keys.Names {})? }
 >>>>
 
 <<<< scoot/main.blood  # scoot does not know its own helper @desktop

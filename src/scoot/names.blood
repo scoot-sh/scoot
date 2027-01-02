@@ -1,0 +1,57 @@
+/// The keyboard layouts a user asks for, by the names libxkbcommon has for them.
+namespace scoot.keys
+
+/// What is not said comes from `XKB_DEFAULT_LAYOUT` and its kin, or else from the
+/// library. A layout that is said has its own variant, and not theirs.
+@derive(Eq)
+pub struct Names {
+    pub model: Option<str> = .None
+    /// One or more, with commas between, and a variant for each.
+    pub layout: Option<str> = .None
+    pub variant: Option<str> = .None
+    /// None at all is `.Some("")`.
+    pub options: Option<str> = .None
+}
+
+/// The library reads no more than four layouts of a keymap as clients get it.
+pub const MOST_LAYOUTS: u64 = 4
+
+/// The keymap, or 0.
+fn Names.map(n: Names, context: u64) -> u64 needs { Xkb } {
+    if n == (Names {}) { return Xkb.keymap(context, 0, 0) }
+    provide { std.mem.Arena } {
+        // Rules, model, layout, variant, options.
+        try { Xkb.keymap_named(context, [0, at(n.model)?, at(n.layout)?, at(n.variant)?, at(n.options)?], 0) } catch { std.Malformed { .. } => 0 }
+    }
+}
+
+priv fn at(name: Option<str>) -> u64 needs { std.mem.Arena } fails { std.Malformed } { if name is .Some(s) { std.ffi.CStr.from_str(s)?.as_ptr() } else { 0 } }
+
+/// Says what was asked for, for a message.
+pub fn Names.shown(n: Names) -> str {
+    let all: Vec<str> = []
+    for (key, value) in [("model", n.model.clone()), ("layout", n.layout.clone()), ("variant", n.variant.clone()), ("options", n.options.clone())] { if value is .Some(v) { all.push("${key} `${v}`") } }
+    scootctl.joined(all, ", ")
+}
+
+/// Goes to layout `n`, whatever is held or locked. Bounded: `n` is one of them.
+pub fn Keyboard.turn_to(mut k: Keyboard, n: u32) needs { Xkb } {
+    let _ = Xkb.update_mask(k.state, Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), 0, 0, n)
+    k.layout = n
+}
+
+/// How many there are to go to.
+pub fn Keyboard.choices(k: Keyboard) -> u32 { k.sheets.len().to_u32() }
+
+/// Where the layout of that name is.
+pub fn Keyboard.named(k: Keyboard, name: str) -> Option<u32> { if k.sheets.find_index({ s => s.name == name }) is .Some(i) { .Some(i.to_u32()) } else { .None } }
+
+const NUM_LOCK: u32 = 0xff7f
+
+/// Num Lock is on, if the layout has a key for it.
+pub fn Keyboard.lock_numbers(mut k: Keyboard) needs { Xkb } {
+    if k.lights() & 1 != 0 { return }
+    let .Some(key) = k.sheets[k.layout].plain.find_index({ s => s == NUM_LOCK }) else { return }
+    let _ = k.press(key.to_u32(), true)
+    let _ = k.press(key.to_u32(), false)
+}

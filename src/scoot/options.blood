@@ -50,6 +50,11 @@ pub struct Options {
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     /// How far to scroll for one step, where a device has no steps.
     pub step: f64 = 60.0
+    pub pointing: scoot.seatd.Pointing = scoot.seatd.Pointing {}
+    pub keyboard: scoot.keys.Names = scoot.keys.Names {}
+    pub repeat: scoot.world.Repeat = scoot.world.Repeat {}
+    /// Num Lock is on when the session begins.
+    pub num_lock: bool = false
     pub scope: Scope = .All
     pub switcher: Vec<str> = []
     pub lock: Vec<str> = []
@@ -146,6 +151,8 @@ priv fn Options.settle(mut o: Options, usual: [scoot.settings.Value]) {
         o.motion.on = false
         o.fade = .None
     }
+    if (o.keyboard.variant ?? "") != "" && (o.keyboard.layout ?? "") == "" { o.notes.push("keyboard.variant says nothing without keyboard.layout; ignoring it") }
+    if (o.keyboard.layout ?? "").split(",").len() > scoot.keys.MOST_LAYOUTS { o.notes.push("keyboard.layout has more than ${scoot.keys.MOST_LAYOUTS} layouts; those after them are left out") }
     // The layout has the last word on what it can use.
     let layout = scoot_core.World.new(o.layout.clone())
     let c = layout.config()
@@ -223,6 +230,24 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .ToastBrightness => { o.toasts.sources[5] = v.on() }
         .ToastMicrophone => { o.toasts.sources[6] = v.on() }
         .ScrollStep => { o.step = v.real() }
+        .TouchpadTap => { o.pointing.tap = v.on() }
+        .TouchpadNatural => { o.pointing.touchpad.natural = v.on() }
+        .TouchpadSpeed => { o.pointing.touchpad.speed = v.real() }
+        .TouchpadAcceleration => { o.pointing.touchpad.speedup = speedup(v.word()) }
+        .TouchpadClick => { o.pointing.click = match v.word() { "button-areas" => .Areas, "clickfinger" => .Fingers, _ => .Own } }
+        .TouchpadTyping => { o.pointing.guarded = v.on() }
+        .TouchpadLeft => { o.pointing.touchpad.left_handed = v.on() }
+        .MouseNatural => { o.pointing.mouse.natural = v.on() }
+        .MouseSpeed => { o.pointing.mouse.speed = v.real() }
+        .MouseAcceleration => { o.pointing.mouse.speedup = speedup(v.word()) }
+        .MouseLeft => { o.pointing.mouse.left_handed = v.on() }
+        .KeyboardLayout => { o.keyboard.layout = o.at_start(.KeyboardLayout) }
+        .KeyboardVariant => { o.keyboard.variant = o.at_start(.KeyboardVariant) }
+        .KeyboardOptions => { o.keyboard.options = o.at_start(.KeyboardOptions) }
+        .KeyboardModel => { o.keyboard.model = o.at_start(.KeyboardModel) }
+        .RepeatRate => { o.repeat.rate = v.whole().to_i32() }
+        .RepeatDelay => { o.repeat.delay = v.whole().to_i32() }
+        .NumLock => { o.num_lock = v.on() }
         .SwitcherScope => { o.scope = match v.word() { "workspace" => .Workspace, "output" => .Output, _ => .All } }
         .SwitcherCommand => { o.switcher = v.words() }
         .LockCommand => { o.lock = v.words() }
@@ -245,6 +270,8 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .VirtualInputBinds => { o.remote.binds = v.on() }
     }
 }
+
+priv fn speedup(word: str) -> scoot.seatd.Speedup { match word { "adaptive" => .Adaptive, "flat" => .Flat, _ => .Own } }
 
 priv fn Options.begin_with(mut o: Options, lines: [str]) {
     o.autostart.clear()

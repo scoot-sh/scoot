@@ -21,9 +21,6 @@ pub struct Hands {
 
 pub fn Hands.new() -> Hands { Hands {} }
 
-const DELAY_NS: u64 = 200_000_000
-const EVERY_NS: u64 = 40_000_000
-
 pub fn Hands.due(h: Hands) -> Option<u64> { if h.again is .Some(a) { .Some(a.due) } else { .None } }
 
 /// Nothing goes on after the bindings changed.
@@ -57,7 +54,7 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
     if s.cycle.is_open() && s.steer(symbol, mods, now) is .Some(step) {
         s.hands.kept.push(key)
         // A held Tab goes on, whatever its binding says.
-        if lasts && step is .Step { next } && s.cycle.is_open() { s.hands.again = .Some(Again { by, key, due: now + DELAY_NS, action: .Switcher { step: if next { .Next } else { .Prev }, window: .None } }) }
+        if lasts && step is .Step { next } && s.cycle.is_open() { s.hold_on(by, key, .Switcher { step: if next { .Next } else { .Prev }, window: .None }, now) }
         return true
     }
     if s.binds.find(mods, .Key { symbol }) is .Some(i) {
@@ -66,7 +63,7 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
         s.hands.kept.push(key)
         s.perform(action, mods)
         let goes_on = if action is .Switcher { step, .. } { step.onward() is .Some(_) && s.cycle.is_open() } else { repeat && scoot.bind.repeats(action) }
-        if lasts && goes_on { s.hands.again = .Some(Again { by, key, action, due: now + DELAY_NS }) }
+        if lasts && goes_on { s.hold_on(by, key, move action, now) }
         return true
     }
     if s.world.guard.is_shut() { return false }
@@ -81,13 +78,19 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
     true
 }
 
+/// Holding the key does it again, as often as it would type a letter.
+priv fn Server.hold_on(mut s: Server, by: scoot.grip.Source, key: u32, move action: ipc.Action, now: u64) {
+    if s.world.repeat.rate > 0 { s.hands.again = .Some(Again { by, key, action, due: now + s.world.repeat.delay.to_u64() * 1_000_000 }) }
+}
+
 /// Behind a lock only commands that say so are run, and another locker once
-/// the first is gone. All other keys are the locker's.
+/// the first is gone, and a password may take another layout. All other keys are the locker's.
 fn Server.may_fire(s: Server, i: u64) -> bool {
     if !s.world.guard.is_shut() { return true }
     match s.binds.at(i).action {
         .Spawn => s.binds.at(i).when_locked
         .Lock => s.world.guard.is_abandoned()
+        .SwitchKeyboardLayout | .SwitchKeyboardLayoutIndex => true
         _ => false
     }
 }
@@ -99,14 +102,17 @@ fn Server.perform(mut s: Server, a: ipc.Action, mods: u32) needs { Machine, std.
 }
 
 /// The key that is held goes on with what it does.
+// Bounded: the rate is above 0, as asked in the function.
 fn Server.go_on(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(a) = std.mem.replace(mut s.hands.again, .None) else { return }
+    let rate = s.world.repeat.rate
+    if rate <= 0 { return }
     if a.action is .Switcher { step, .. } {
         if !s.cycle.is_open() { return }
         let by = s.cycle.by
         s.turn_cycle(step.onward() ?? true, false, by)
     } else { s.perform(a.action, 0) }
-    s.hands.again = .Some(Again { due: std.sys.Clock.now() + EVERY_NS, ..a })
+    s.hands.again = .Some(Again { due: std.sys.Clock.now() + 1_000_000_000 / rate.to_u64(), ..a })
 }
 
 /// A key while the switcher is open; nothing when it is not the switcher's.

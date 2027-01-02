@@ -1,0 +1,60 @@
+/// What the devices of touch_tests.blood are told of how to behave, and can be asked.
+namespace scoot.touch
+
+/// How many fingers can be tapped on a device: none on a mouse.
+pub const TAPS: u64 = 40
+/// The last that it was told: tap, natural, left, profile, speed in hundredths and
+/// 100 more, typing, click. One that was not told has `UNTOLD`.
+pub const TUNED: u64 = 41
+pub const TUNES: u64 = 7
+pub const UNTOLD: u64 = 99
+
+fn untuned(d: u64) needs { std.Unsafe } { for i in 0..TUNES { put(d, TUNED + i, UNTOLD) } }
+
+pub fn tunes(d: u64) -> [u64; 7] needs { std.Unsafe } {
+    let out: [u64; 7] = [0; 7]
+    for i in 0..TUNES { out[i] = of(d, TUNED + i) }
+    out
+}
+
+/// One that is no touchpad says that it cannot do what is a touchpad's.
+fn tune(d: u64, which: u64, x: u64) -> i32 needs { std.Unsafe } {
+    if !there(d, DEVICE) { return 1 }
+    if of(d, CAN) & 2 == 0 { fault("what does not point was told how to") }
+    if of(d, TAPS) == 0 && which is 0 | 5 | 6 { return 1 }
+    put(d, TUNED + which, x)
+    0
+}
+
+@c_fn("scoot_pretend_touch_tap_fingers")
+pub fn on_tap_fingers(d: u64) -> i32 { provide { std.Unsafe } { if there(d, DEVICE) { of(d, TAPS).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_is_natural")
+pub fn on_is_natural(d: u64) -> i32 { provide { std.Unsafe } { if there(d, DEVICE) { of(d, TUNED + 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_own_profile")
+pub fn on_own_profile(d: u64) -> i32 { provide { std.Unsafe } { let _ = there(d, DEVICE); 4 } }
+
+@c_fn("scoot_pretend_touch_own_click")
+pub fn on_own_click(d: u64) -> i32 { provide { std.Unsafe } { let _ = there(d, DEVICE); 4 } }
+
+@c_fn("scoot_pretend_touch_set_tap")
+pub fn on_set_tap(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 0, x.to_u32().to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_natural")
+pub fn on_set_natural(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 1, x.to_u32().to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_left")
+pub fn on_set_left(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 2, x.to_u32().to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_profile")
+pub fn on_set_profile(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 3, x.to_u32().to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_speed")
+pub fn on_set_speed(d: u64, x: f64) -> i32 { provide { std.Unsafe } { tune(d, 4, (x * 100.0 + 100.0).to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_typing")
+pub fn on_set_typing(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 5, x.to_u32().to_u64()) } }
+
+@c_fn("scoot_pretend_touch_set_click")
+pub fn on_set_click(d: u64, x: i32) -> i32 { provide { std.Unsafe } { tune(d, 6, x.to_u32().to_u64()) } }

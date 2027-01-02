@@ -800,9 +800,10 @@ session with the compositor enforcing it.
   the lock is requested, and any open menu's grab is dropped, so a password
   typed at the lock screen never reaches a window.
 - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
-  other VT has its own login) and `spawn` binds flagged `allow_when_locked`
+  other VT has its own login), `spawn` binds flagged `allow_when_locked`
   ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
-  brightness and media keys work. The `lock` bind (`Super+Escape`) fires
+  brightness and media keys work, and binds that
+  [switch the keyboard layout](./keybindings.md#switch-keyboard-layouts). The `lock` bind (`Super+Escape`) fires
   only over a dead locker's red screen, to start the locker again.
 - **`scoot msg action ...` is refused**, `spawn` included, except `lock`,
   which answers `ok`: it does nothing over a live locker, and over a dead
@@ -990,8 +991,8 @@ it. These buffers count against the 512-buffer limit but use no fds.
 
 Scrolls reach clients as their source sent them: a touchpad as finger
 scrolling with continuous values and a stop at the end of the gesture, a
-wheel with its detents, and the natural-scroll setting as the scroll's
-direction. Clients that treat wheel and touchpad differently (Chrome does)
+wheel with its detents, and [natural scrolling](./configure.md#touchpad) as the
+scroll's direction. Clients that treat wheel and touchpad differently (Chrome does)
 see what a bare compositor would send. Injected `pointer scroll` is a wheel;
 see [requests](../msg/requests.md#requests).
 

@@ -30,7 +30,8 @@ fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) -> boo
     let told = s.turn_key(key, true)
     let mods = s.keyboard.held()
     let ours = may && s.grabbed(by, key, s.known_as(key, mods), mods, now)
-    s.tell_key(now, key, true, ours, told)
+    // What was bound to it may have gone to another layout.
+    s.tell_key(now, key, true, ours, if ours { s.keyboard.mods() } else { told })
     ours
 }
 
@@ -65,7 +66,7 @@ priv fn Server.turn_key(mut s: Server, key: u32, down: bool) -> [u32; 4] needs {
     let was = s.world.seat.mods[3]
     let told = s.keyboard.press(key, down)
     if told[3] != was && s.desk.wanted(.Keyboard) { s.desk.publish(.Keyboard, .KeyboardChanged(s.keyboard.in_use())) }
-    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
+    s.show_locks()
     told
 }
 
