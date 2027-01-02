@@ -38,6 +38,9 @@ pub fn Letters.close(l: Letters) needs { std.os.Libc } { l.text.close() }
 
 priv fn Letters.run(l: Letters, em: f32, tabular: bool) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight: l.weight, tabular } }
 
+/// The same for the letter at `at` of `label`, which it steps past.
+pub fn Letters.step(mut l: Letters, label: [u8], mut at: u64, em: f32) -> f32 { l.text.step(label, mut at, l.run(em, false)) }
+
 pub fn Letters.advance(mut l: Letters, c: u32, em: f32) -> f32 { l.text.advance(c, l.run(em, false)) }
 
 /// The width of `label`, rounded up. `tabular` gives every digit the widest
@@ -60,10 +63,10 @@ pub fn Letters.cut(mut l: Letters, label: [u8], em: f32, available: i64, mut out
     let pen: f32 = 0.0
     let at: u64 = 0
     while at < label.len() {
-        let c = scootkit.text.next_char(label, mut at)
-        pen += l.advance(c, em)
-        if pen.round() > room || out.len() + 7 > scootkit.text.MAX_TEXT { break }
-        scootkit.text.push_char(mut out, c)
+        let from = at
+        pen += l.step(label, mut at, em)
+        if pen.round() > room || out.len() + at - from + 3 > scootkit.text.MAX_TEXT { break }
+        out.push_bytes(label[from..at])
     }
     scootkit.text.push_char(mut out, 0x2026)
 }

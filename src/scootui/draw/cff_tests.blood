@@ -231,6 +231,8 @@ test "a program that never gets anywhere is given up, and is no blank" {
             f.data.push_bytes(program.view_of())
             let pen = scootui.draw.outline.Pen.new()
             assert pen.read(f, 1, [], 0.03, 0.03) == .Refused
+            // Whoever draws many adds up what each took.
+            assert pen.toil() > 100_000
         }
     }
 }

@@ -1,0 +1,471 @@
+/// Small fonts in color, put together here.
+namespace scootui.draw.painted
+
+const RED: u32 = 0xffff0000
+const BLUE: u32 = 0xff0000ff
+
+/// A glyph that is one box.
+fn box(x0: u64, y0: u64, x1: u64, y1: u64) -> Vec<u8> {
+    let g: Vec<u8> = []
+    for v in [1u64, x0, y0, x1, y1, 3, 0] { scootui.draw.budget.u16(mut g, v) }
+    for _ in 0..4 { g.push(1) }
+    for v in [x0, 0, x1 - x0, 0] { scootui.draw.budget.u16(mut g, v) }
+    for v in [y0, y1 - y0, 0, (0x10000 - (y1 - y0)) & 0xffff] { scootui.draw.budget.u16(mut g, v) }
+    g
+}
+
+/// A font of 1,000 units with these glyphs, which `chars` are in turn from the second on, and
+/// more tables.
+fn font(glyphs: [Vec<u8>], chars: [u32], more: [(u32, Vec<u8>)]) -> Vec<u8> {
+    let all = scootui.draw.budget.font(glyphs, 0)
+    let tables: Vec<(u32, Vec<u8>)> = []
+    for i in 0..std.bytes.load_u16_be(all, 4).to_u64() {
+        let (tag, at, len) = (std.bytes.load_u32_be(all, 12 + i * 16), std.bytes.load_u32_be(all, 20 + i * 16).to_u64(), std.bytes.load_u32_be(all, 24 + i * 16).to_u64())
+        if tag != 0x636d6170 { tables.push((tag, all[at..at + len].to_vec())) }
+    }
+    let map: Vec<u8> = []
+    for v in [0u64, 1, 3, 10, 0, 12, 12, 0] { scootui.draw.budget.u16(mut map, v) }
+    for v in [16 + chars.len() * 12, 0, chars.len()] { scootui.draw.budget.u32(mut map, v) }
+    let order: Vec<(u32, u64)> = []
+    for i in 0..chars.len() { order.push((chars[i], i + 1)) }
+    order.sort()
+    for (c, id) in order { for v in [c.to_u64(), c.to_u64(), id] { scootui.draw.budget.u32(mut map, v) } }
+    tables.push((0x636d6170, move map))
+    for t in more { tables.push((t.0, t.1.clone())) }
+    let (out, body): (Vec<u8>, Vec<u8>) = ([], [])
+    scootui.draw.budget.u32(mut out, 0x10000)
+    for v in [tables.len(), 0, 0, 0] { scootui.draw.budget.u16(mut out, v) }
+    for t in tables {
+        for v in [t.0.to_u64(), 0, 12 + tables.len() * 16 + body.len(), t.1.len()] { scootui.draw.budget.u32(mut out, v) }
+        body.push_bytes(t.1)
+        while body.len() % 4 != 0 { body.push(0) }
+    }
+    out.push_bytes(body)
+    out
+}
+
+/// Red, blue, and green of which half is seen.
+fn palette() -> Vec<u8> {
+    let p: Vec<u8> = []
+    for v in [0u64, 3, 1, 3, 0, 14, 0] { scootui.draw.budget.u16(mut p, v) }
+    p.push_bytes(b"\x00\x00\xff\xff\xff\x00\x00\xff\x00\xff\x00\x80")
+    p
+}
+
+// The knots, each with what is below it right after it.
+fn knot(form: u64, numbers: [i64], below: [u8]) -> Vec<u8> {
+    let k: Vec<u8> = [form.to_u8()]
+    if below.len() > 0 { let size = 4 + numbers.len() * 2; k.push_bytes(b"\x00\x00"); k.push(size.to_u8()) }
+    for n in numbers { scootui.draw.budget.u16(mut k, (n & 0xffff).to_u64()) }
+    k.push_bytes(below)
+    k
+}
+fn solid(index: i64, alpha: i64) -> Vec<u8> { knot(2, [index, alpha], []) }
+fn through(id: i64, below: [u8]) -> Vec<u8> { knot(10, [id], below) }
+const ONE: i64 = 16384
+
+/// From red to blue.
+fn colors(way: u8, first: i64, last: i64) -> Vec<u8> {
+    let l: Vec<u8> = [way]
+    for v in [2i64, first, 0, ONE, last, 1, ONE] { scootui.draw.budget.u16(mut l, (v & 0xffff).to_u64()) }
+    l
+}
+
+fn mixture(mode: u8, source: [u8], under: [u8]) -> Vec<u8> {
+    let k: Vec<u8> = [32, 0, 0, 8, mode, 0, 0, (8 + source.len()).to_u8()]
+    k.push_bytes(source)
+    k.push_bytes(under)
+    k
+}
+
+/// The table of glyph 1 in color as `tree` says; `layers` are others that it may name.
+fn table(tree: [u8], layers: [Vec<u8>]) -> Vec<u8> {
+    let c: Vec<u8> = []
+    for v in [1u64, 0, 0, 0, 0, 0, 0] { scootui.draw.budget.u16(mut c, v) }
+    for v in [34u64, 34 + 10 + tree.len(), 0, 0, 0, 1] { scootui.draw.budget.u32(mut c, v) }
+    scootui.draw.budget.u16(mut c, 1)
+    scootui.draw.budget.u32(mut c, 10)
+    c.push_bytes(tree)
+    scootui.draw.budget.u32(mut c, layers.len())
+    let at = 4 + layers.len() * 4
+    for l in layers { scootui.draw.budget.u32(mut c, at); at += l.len() }
+    for l in layers { c.push_bytes(l) }
+    c
+}
+
+const COLR: u32 = 0x434f4c52
+const CPAL: u32 = 0x4350414c
+
+/// Glyph 1 is a whole em, 2 its left half.
+fn painted(colr: [u8]) -> Vec<u8> { font([[], box(0, 0, 1000, 1000), box(0, 0, 500, 1000)], [0x1f600], [(COLR, colr.to_vec()), (CPAL, palette())]) }
+
+/// What is drawn of a glyph, and its pixel `x`, `y` from the pen, `y` downwards.
+struct Seen { shape: scootui.draw.outline.Shape, pixels: Vec<u8> }
+
+fn Seen.at(s: Seen, x: i64, y: i64) -> u32 {
+    let .Drawn(b) = s.shape else { return 0 }
+    if x < b.left || y < b.top || x >= b.left + b.width || y >= b.top + b.height { return 0 }
+    std.bytes.load_u32_le(s.pixels, (((y - b.top) * b.width + x - b.left) * 4).to_u64())
+}
+
+/// Left, top, width and height.
+fn Seen.place(s: Seen) -> (i64, i64, i64, i64) { if s.shape is .Drawn(b) { (b.left, b.top, b.width, b.height) } else { (0, 0, 0, 0) } }
+
+fn seen(path: str, move data: Vec<u8>, id: u64, em: f32) -> Seen needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable, std.sys.IoError } {
+    std.sys.Fs.write(path, data)?
+    let f = scootui.draw.font.File.open_pictures(path, 0)?
+    let s = Seen { shape: .Blank, pixels: [] }
+    s.shape = f.color_in(id, em, mut s.pixels)
+    f.close()
+    s
+}
+
+/// Glyph 1 painted as `tree` says, 20 pixels large.
+fn grown(d: str, tree: [u8]) -> Seen needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable, std.sys.IoError } { seen("${d}/f.ttf", painted(table(tree, [])), 1, 20.0)? }
+
+fn apart(n: i64) -> i64 { if n < 0 { 0 - n } else { n } }
+
+fn is_near(a: u32, b: u32, by: i64) -> bool {
+    for k: u32 in 0..4 { if apart((a >> k * 8 & 255).to_i64() - (b >> k * 8 & 255).to_i64()) > by { return false } }
+    true
+}
+
+test "a glyph is filled, and one within another is where both are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("paint") { d =>
+            let s = grown(d, through(1, solid(0, ONE)))?
+            assert s.place() == (0, -20, 20, 20) && s.at(0, -20) == RED && s.at(19, -1) == RED
+            let s = grown(d, through(1, through(2, solid(1, ONE))))?
+            assert s.place() == (0, -20, 10, 20) && s.at(9, -1) == BLUE
+            assert grown(d, through(2, through(1, solid(1, ONE))))?.place() == (0, -20, 10, 20)
+            // What it was made of is not kept.
+            let f = scootui.draw.font.File.open_pictures("${d}/f.ttf", 0)?
+            let (held, out): (u64, Vec<u8>) = (f.data.len(), [])
+            assert f.color_in(1, 20.0, mut out) is .Drawn(_) && f.data.len() == held && f.have.len() == 0
+            f.close()
+            // Half of a color, and a color of which half is seen.
+            assert is_near(grown(d, through(1, solid(0, ONE / 2)))?.at(5, -5), 0x80800000, 1)
+            assert is_near(grown(d, through(1, solid(2, ONE)))?.at(5, -5), 0x80008000, 0)
+            // One that the palette has not is not seen; the text's own color is a gray.
+            assert grown(d, through(1, solid(3, ONE)))?.shape == .Blank
+            assert is_near(grown(d, through(1, solid(-1, ONE)))?.at(5, -5), 0xff808080, 0)
+        }?
+    }
+}
+
+test "what is below a turn is moved by it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("turn") { d =>
+            let half = through(2, solid(0, ONE))
+            let center = [500i64, 500]
+            for (form, numbers, place) in [
+                (14u64, [500i64, 250].to_vec(), (10i64, -25i64, 10i64, 20i64)),
+                (16, [ONE, ONE / 2].to_vec(), (0, -10, 10, 10)),
+                (18, [ONE / 2, ONE, center[0], center[1]].to_vec(), (5, -20, 5, 20)),
+                (20, [ONE / 2].to_vec(), (0, -10, 5, 10)),
+                (22, [ONE / 2, center[0], center[1]].to_vec(), (5, -15, 5, 10)),
+                // Half a turn about the middle, and a quarter against the clock.
+                (26, [ONE, center[0], center[1]].to_vec(), (10, -20, 10, 20)),
+                (26, [ONE / 2, center[0], center[1]].to_vec(), (0, -10, 20, 10)),
+                // To the left as it rises.
+                (28, [ONE / 4, 0].to_vec(), (-20, -20, 30, 20)),
+                (30, [ONE / 4, 0, 0, 1000].to_vec(), (0, -20, 30, 20)),
+            ] {
+                let s = grown(d, knot(form, numbers, half))?
+                // Cutting off begins half an em to the left; a hair of a pixel may be there or not.
+                let (x, y, w, h) = s.place()
+                let wanted = (std.num.max(place.0, -10), place.1, place.2 - std.num.max(-10 - place.0, 0), place.3)
+                if !(apart(x - wanted.0) <= 1 && apart(y - wanted.1) <= 1 && apart(w - wanted.2) <= 2 && apart(h - wanted.3) <= 2) { std.r#test.fail_msg("${form}: ${s.place()}, not ${wanted}") }
+                // One that axes would move is drawn as it is without them.
+                let other = grown(d, knot(form + 1, numbers, half))?
+                assert other.place() == s.place()
+            }
+            // What is below is made smaller first, and then moved.
+            assert grown(d, knot(14, [500, 0], knot(16, [ONE / 2, ONE / 2], half)))?.place() == (10, -10, 5, 10)
+            // Any turn at all: a mirror, and 250 to the right.
+            let t: Vec<u8> = [12, 0, 0, 7, 0, 0, 7 + half.len().to_u8()]
+            t.push_bytes(half)
+            for v in [0xffff0000u64, 0, 0, 0x10000, 750 << 16, 0] { scootui.draw.budget.u32(mut t, v) }
+            assert grown(d, t)?.place() == (5, -20, 10, 20)
+        }?
+    }
+}
+
+test "colors go along a line, out of a circle and around" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("line") { d =>
+            let s = grown(d, through(1, knot(4, [0, 0, 1000, 0, 0, 1000], colors(0, 0, ONE))))?
+            assert is_near(s.at(0, -5), RED, 8) && is_near(s.at(19, -15), BLUE, 8) && is_near(s.at(10, -10), 0xff7f0080, 8) && s.at(10, -3) == s.at(10, -17)
+            // Colors that end half way: the last goes on, or all begins again, or goes back.
+            let ends: Vec<u32> = []
+            for way: u8 in [0u8, 1, 2] { ends.push(grown(d, through(1, knot(4, [0, 0, 1000, 0, 0, 1000], colors(way, 0, ONE / 2))))?.at(19, -10)) }
+            assert is_near(ends[0], BLUE, 0) && is_near(ends[1], BLUE, 20) && is_near(ends[2], RED, 20)
+            // The third place leans the line: here it makes the colors rise.
+            let s = grown(d, through(1, knot(4, [0, 0, 1000, 1000, 1000, 0], colors(0, 0, ONE))))?
+            assert is_near(s.at(3, -1), RED, 8) && is_near(s.at(3, -20), BLUE, 8)
+            let s = grown(d, through(1, knot(6, [500, 500, 0, 500, 500, 500], colors(0, 0, ONE))))?
+            assert is_near(s.at(10, -10), RED, 20) && s.at(0, -20) == BLUE && is_near(s.at(10, -1), BLUE, 20) && is_near(s.at(15, -10), 0xff7f0080, 20)
+            // A cone that opens to the right does not reach to its left.
+            let s = grown(d, through(1, knot(6, [500, 500, 0, 1000, 500, 250], colors(0, 0, ONE))))?
+            assert s.at(2, -10) == 0 && s.at(18, -10) != 0
+            // From the right, against the clock, all the way.
+            let s = grown(d, through(1, knot(8, [500, 500, -ONE, ONE - 1], colors(0, 0, ONE))))?
+            assert is_near(s.at(19, -11), RED, 12) && is_near(s.at(19, -9), BLUE, 16) && is_near(s.at(0, -10), 0xff7f0080, 12)
+            // From the top on to the bottom, and the last color beyond.
+            let s = grown(d, through(1, knot(8, [500, 500, 0 - ONE / 2, ONE / 2], colors(0, 0, ONE))))?
+            assert is_near(s.at(9, -20), RED, 12) && is_near(s.at(0, -10), 0xff7f0080, 12) && is_near(s.at(9, -1), BLUE, 12) && s.at(19, -2) == BLUE && s.at(19, -18) == RED
+        }?
+    }
+}
+
+test "layers lie over each other, and one glyph may be in another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("layers") { d =>
+            let layers: [Vec<u8>; 3] = [through(1, solid(0, ONE)), through(2, solid(1, ONE)), through(1, solid(2, ONE))]
+            let s = seen("${d}/f.ttf", painted(table([1, 2, 0, 0, 0, 0], layers)), 1, 20.0)?
+            assert s.at(3, -3) == BLUE && s.at(15, -3) == RED
+            let s = seen("${d}/f.ttf", painted(table([1, 2, 0, 0, 0, 1], layers)), 1, 20.0)?
+            assert is_near(s.at(3, -3), 0xff00807f, 1) && is_near(s.at(15, -3), 0x80008000, 1)
+            // More than there are.
+            assert seen("${d}/f.ttf", painted(table([1, 200, 0, 0, 0, 1], layers)), 1, 20.0)?.at(3, -3) == s.at(3, -3)
+            // And no more than it says there are.
+            let two = table([1, 3, 0, 0, 0, 0], layers)
+            assert two[53] == 3
+            two[53] = 2
+            assert seen("${d}/f.ttf", painted(two), 1, 20.0)?.at(3, -3) == BLUE
+            // The flat ones of the older form.
+            let flat: Vec<u8> = []
+            for v in [0u64, 1, 0, 14, 0, 20, 2, 1, 0, 2, 1, 0, 2, 1] { scootui.draw.budget.u16(mut flat, v) }
+            let s = seen("${d}/f.ttf", painted(flat), 1, 20.0)?
+            assert s.at(3, -3) == BLUE && s.at(15, -3) == RED
+            assert seen("${d}/f.ttf", painted(flat), 2, 20.0)?.shape == .Blank
+        }?
+    }
+}
+
+test "two paintings are mixed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("mixed") { d =>
+            let (half, whole) = (through(2, solid(1, ONE)), through(1, solid(0, ONE)))
+            for (mode, left, right) in [(0u8, 0u32, 0u32), (1, BLUE, 0), (2, RED, RED), (3, BLUE, RED), (4, RED, RED), (5, BLUE, 0), (6, RED, 0), (7, 0, 0), (8, 0, RED), (9, BLUE, RED), (10, RED, 0), (11, 0, RED), (12, 0xffff00ff, RED), (13, 0xffff00ff, RED), (15, 0xff000000, RED), (21, 0xffff00ff, RED), (23, 0xff000000, RED), (99, BLUE, RED)] {
+                let s = grown(d, mixture(mode, half, whole))?
+                if !(is_near(s.at(3, -3), left, 1) && is_near(s.at(15, -3), right, 1)) { std.r#test.fail_msg("${mode}") }
+            }
+            // It is seen through the shape around it alone.
+            assert grown(d, through(2, mixture(3, half, whole)))?.place() == (0, -20, 10, 20)
+        }?
+    }
+}
+
+test "a channel is mixed as the format says" {
+    for (mode, s, d, want) in [(13u64, 0.5f32, 0.5f32, 0.75f32), (14, 0.25, 0.25, 0.125), (14, 0.25, 0.75, 0.625), (15, 0.2, 0.6, 0.2), (16, 0.2, 0.6, 0.6), (17, 0.5, 0.25, 0.5), (17, 1.0, 0.0, 0.0), (17, 1.0, 0.5, 1.0), (18, 0.5, 0.75, 0.5), (18, 0.0, 0.5, 0.0), (18, 0.0, 1.0, 1.0), (19, 0.25, 0.5, 0.25), (19, 0.75, 0.5, 0.75), (20, 0.5, 0.3, 0.3), (20, 0.25, 0.5, 0.375), (20, 1.0, 0.25, 0.5), (20, 1.0, 0.81, 0.9), (21, 0.2, 0.7, 0.5), (22, 0.5, 0.5, 0.5), (23, 0.5, 0.5, 0.25)] {
+        if !(std.f32.abs(tone(s, d, mode) - want) < 0.001) { std.r#test.fail_msg("${mode}: ${tone(s, d, mode)}") }
+    }
+    // No color is ever more than its alpha.
+    for sa in 0..256u32 { for da in 0..256u32 { for mode in 12..24u64 { let v = blended(sa << 24 | sa, da << 24 | da, mode); assert v & 255 <= v >> 24 } } }
+    let r = std.rand.seeded(7)
+    for _ in 0..4000 {
+        let pair: [u32; 2] = [0, 0]
+        for i in 0..2u64 { let a = (r.next() % 256).to_u32(); pair[i] = a << 24 | (r.next() % (a.to_u64() + 1)).to_u32() << 16 | (r.next() % (a.to_u64() + 1)).to_u32() << 8 | (r.next() % (a.to_u64() + 1)).to_u32() }
+        for mode in 0..29u64 { let v = blended(pair[0], pair[1], mode); for k: u32 in 0..3 { assert v >> k * 8 & 255 <= v >> 24 } }
+    }
+}
+
+test "one that goes on for ever, or costs too much, is a box" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bombs") { d =>
+            // Glyph 1 within glyph 1.
+            assert grown(d, knot(11, [1], []))?.shape == .Refused
+            for (deep, fits) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false)] {
+                let tree = through(1, solid(0, ONE))
+                for _ in 0..deep - 1 { tree = knot(14, [0, 0], tree) }
+                assert (grown(d, tree)?.shape is .Drawn(_)) == fits
+            }
+            // Mixtures of mixtures take a canvas each.
+            for (deep, fits) in [(7u64, true), (8, false)] {
+                let tree = through(1, solid(0, ONE))
+                for _ in 0..deep { tree = mixture(3, [], tree); tree[7] = 8; tree[3] = 8 }
+                assert (grown(d, tree)?.shape is .Refused) == !fits
+            }
+            // Layers that are all the layers, and as many again.
+            let all: Vec<u8> = [1, 255, 0, 0, 0, 0]
+            let layers: Vec<Vec<u8>> = []
+            for _ in 0..255u64 { layers.push(all.clone()) }
+            let from = std.perf.now_ns()
+            assert seen("${d}/f.ttf", painted(table(all, layers)), 1, 20.0)?.shape == .Refused
+            // Each layer of them is cheap to name and costly to paint.
+            let dear = through(1, knot(6, [500, 500, 0, 500, 500, 500], colors(0, 0, ONE)))
+            for i in 0..255u64 { layers[i] = if i % 2 == 0 { all.clone() } else { dear.clone() } }
+            assert seen("${d}/f.ttf", painted(table(all, layers)), 1, 200.0)?.shape == .Refused
+            // A row of them, each dear, and rows of rows of nothing.
+            for i in 0..255u64 { layers[i] = dear.clone() }
+            assert seen("${d}/f.ttf", painted(table([1, 20, 0, 0, 0, 0], layers)), 1, 200.0)?.shape is .Drawn(_)
+            assert seen("${d}/f.ttf", painted(table([1, 200, 0, 0, 0, 0], layers)), 1, 200.0)?.shape == .Refused
+            for i in 0..255u64 { layers[i] = if i < 200 { [1u8, 55, 0, 0, 0, 200].to_vec() } else { [1u8, 0, 0, 0, 0, 0].to_vec() } }
+            assert seen("${d}/f.ttf", painted(table([1, 200, 0, 0, 0, 0], layers)), 1, 20.0)?.shape == .Blank
+            for i in 0..255u64 { layers[i] = if i < 10 { [1u8, 90, 0, 0, 0, 10].to_vec() } else if i < 100 { [1u8, 100, 0, 0, 0, 100].to_vec() } else { [1u8, 0, 0, 0, 0, 0].to_vec() } }
+            assert seen("${d}/f.ttf", painted(table([1, 10, 0, 0, 0, 0], layers)), 1, 20.0)?.shape == .Refused
+            assert std.perf.now_ns() - from < 3_000_000_000
+            let whole = painted(table(through(1, solid(0, ONE)), []))
+            for (em, fits) in [(0.0f32, false), (-1.0, false), (256.0, true), (257.0, false)] { assert (seen("${d}/f.ttf", whole.clone(), 1, em)?.shape is .Drawn(_)) == fits }
+        }?
+    }
+}
+
+test "whatever a font says, nothing breaks" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("noise") { d =>
+            let line = colors(1, 0, ONE)
+            let layers: [Vec<u8>; 7] = [
+                through(1, knot(4, [0, 0, 1000, 0, 0, 1000], line)), through(2, knot(6, [500, 500, 0, 500, 500, 500], line)), through(1, knot(8, [500, 500, -ONE, ONE], line)),
+                knot(18, [ONE, ONE, 500, 500], through(1, solid(0, ONE))), knot(26, [ONE, 500, 500], through(2, solid(1, ONE))), knot(30, [ONE / 4, 0, 500, 500], through(1, solid(2, ONE))),
+                mixture(20, through(1, solid(0, ONE)), through(2, solid(1, ONE))),
+            ]
+            let data = painted(table([1, 7, 0, 0, 0, 0], layers))
+            let (r, drawn) = (std.rand.seeded(11), 0u64)
+            for _ in 0..1500 {
+                let bad = data.clone()
+                for _ in 0..1 + r.next() % 4 { let at = 140 + (r.next() % (bad.len() - 140)); bad[at] = ([0u8, 1, 127, 128, 255, (r.next() % 256).to_u8()])[r.next() % 6] }
+                let s = try { seen("${d}/f.ttf", bad, 1, 24.0)? } catch { scootui.draw.font.Unusable { .. } => continue, _ => ? }
+                let .Drawn(b) = s.shape else { continue }
+                drawn += 1
+                assert s.pixels.len() == (b.width * b.height * 4).to_u64()
+                for i in 0..s.pixels.len() / 4 { for k in 0..3u64 { assert s.pixels[i * 4 + k] <= s.pixels[i * 4 + 3] } }
+            }
+            assert drawn > 500
+        }?
+    }
+}
+
+/// A glyph of `points` points, each `x` to the right and `y` up from the one before it, or nearly so far back.
+priv fn zigzag(points: u64, x: i64, y: i64) -> Vec<u8> {
+    let g: Vec<u8> = []
+    for v in [1u64, 0, 0, 0, 0, points - 1, 0] { scootui.draw.budget.u16(mut g, v) }
+    for _ in 0..points { g.push(1) }
+    for step in [x, y] { for i in 0..points { scootui.draw.budget.u16(mut g, ((if i % 2 == 0 { step } else { step / 90 - step }) & 0xffff).to_u64()) } }
+    g
+}
+
+/// Flat layers that are glyphs 1 to `of` in turn.
+priv fn flat(count: u64, of: u64) -> Vec<u8> {
+    let c: Vec<u8> = []
+    for v in [0u64, 1, 0, 14, 0, 20, count, 1, 0, count] { scootui.draw.budget.u16(mut c, v) }
+    for i in 0..count { scootui.draw.budget.u16(mut c, 1 + i % of); scootui.draw.budget.u16(mut c, 0) }
+    c
+}
+
+/// A font of these glyphs from the second on, whose palette is `pad` bytes behind its layers.
+priv fn spread(glyphs: [Vec<u8>], colr: Vec<u8>, pad: u64) -> Vec<u8> {
+    let all: Vec<Vec<u8>> = [[]]
+    for g in glyphs { all.push(g.clone()) }
+    font(all, [0x1f600], [(COLR, colr.clone()), (0x7a7a7a7a, Vec.zeroed_u8(pad)), (CPAL, palette())])
+}
+
+/// What a square painted as `tree` says comes to.
+priv fn squares(path: str, layers: [Vec<u8>], pad: u64, tree: [u8]) -> scootui.draw.outline.Shape needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable, std.sys.IoError } {
+    seen(path, spread([box(0, 0, 1000, 1000)], table(tree, layers), pad), 1, 20.0)?.shape
+}
+
+test "what is not seen costs as well" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("unseen") { d =>
+            let path = "${d}/f.ttf"
+            let from = std.perf.now_ns()
+            // Shapes without width: a few are nothing, and so many are too much.
+            for (count, points, want) in [(8u64, 4u64, true), (65535, 4, false), (4, 8000, true), (60, 8000, false)] {
+                let shape = seen(path, spread([zigzag(points, 0, 80)], flat(count, 1), 0), 1, 20.0)?.shape
+                assert shape == (if want { scootui.draw.outline.Shape.Blank } else { .Refused })
+            }
+            // Many that are each got from the file, and say nothing.
+            let some: Vec<Vec<u8>> = []
+            for _ in 0..40u64 { let g = zigzag(4, 0, 80); while g.len() < 60_000 { g.push(0) }; some.push(move g) }
+            assert seen(path, spread(some[..8], flat(8, 8), 0), 1, 20.0)?.shape == .Blank
+            assert seen(path, spread(some, flat(40, 40), 0), 1, 20.0)?.shape == .Refused
+            // Lines that cross thousands of rows in a column or two.
+            let tall = through(1, solid(0, ONE))
+            let layers: Vec<Vec<u8>> = []
+            for _ in 0..100u64 { layers.push(knot(16, [2000, 32767], tall)) }
+            assert seen(path, spread([zigzag(200, 80, 900)], table([1, 2, 0, 0, 0, 0], layers), 0), 1, 90.0)?.shape is .Drawn(_)
+            assert seen(path, spread([zigzag(200, 80, 900)], table([1, 100, 0, 0, 0, 0], layers), 0), 1, 90.0)?.shape == .Refused
+            // Gradients on a line without length, whose colors and the palette push each other out.
+            let stops: Vec<u8> = [0, 1, 0]
+            for i in 0..256u64 { for v in [i * 60, 1, 16384] { scootui.draw.budget.u16(mut stops, v) } }
+            let nowhere = through(1, knot(4, [0, 0, 0, 0, 0, 1000], stops))
+            layers.clear()
+            // Rows of the same one, as what is empty takes no room before it.
+            for _ in 0..8u64 { layers.push([1, 255, 0, 0, 0, 8]) }
+            for _ in 0..254u64 { layers.push([]) }
+            layers.push(nowhere)
+            let (few, row): ([u8; 6], [u8; 6]) = ([1, 8, 0, 0, 0, 255], [1, 1, 0, 0, 0, 0])
+            assert squares(path, layers, 0, few)? == .Blank && squares(path, layers, 0, row)? == .Blank && squares(path, layers, 0, [1, 8, 0, 0, 0, 0])? == .Refused
+            let slow: u64 = 0
+            for k in 0..8u64 { let pad = 60_000 + k * 1024; assert squares(path, layers, pad, few)? == .Blank; if squares(path, layers, pad, row)? == .Refused { slow += 1 } }
+            assert slow > 0
+            // What one took is not counted against the next.
+            std.sys.Fs.write(path, spread([box(0, 0, 1000, 1000)], table(few, layers), 0))?
+            let f = scootui.draw.font.File.open_pictures(path, 0)?
+            let p = scootui.draw.paper.Paper.new(if f.shelf is .Some(s) { s.file } else { -1 })
+            for _ in 0..3u64 { for i in 0..3000u64 { let _ = p.u8(i % 2 * 65_536) }; assert !p.is_over(); p.rest() }
+            for i in 0..9000u64 { let _ = p.u8(i % 2 * 65_536) }
+            assert p.is_over()
+            f.close()
+            assert std.perf.now_ns() - from < 20_000_000_000
+        }?
+    }
+}
+
+// CFF fonts made here.
+priv fn index(all: [Vec<u8>]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    scootui.draw.budget.u16(mut b, all.len())
+    if all.len() == 0 { return b }
+    b.push(4)
+    let at: u64 = 1
+    scootui.draw.budget.u32(mut b, at)
+    for x in all { at += x.len(); scootui.draw.budget.u32(mut b, at) }
+    for x in all { b.push_bytes(x) }
+    b
+}
+priv fn cff(programs: [Vec<u8>], routines: [Vec<u8>]) -> Vec<u8> {
+    let b: Vec<u8> = [1, 0, 4, 1]
+    b.push_bytes(index([[65u8].to_vec()]))
+    // The dictionary is one number of five bytes and its operator: where the programs are.
+    let rest: Vec<u8> = index([])
+    rest.push_bytes(index(routines))
+    let top = index([[29u8, 0, 0, 0, 0, 17].to_vec()])
+    let at = b.len() + top.len() + rest.len()
+    let dict: Vec<u8> = [29]
+    scootui.draw.budget.u32(mut dict, at)
+    dict.push(17)
+    b.push_bytes(index([dict]))
+    b.push_bytes(rest)
+    b.push_bytes(index(programs))
+    b
+}
+/// The small font of before with such outlines.
+priv fn otf(programs: [Vec<u8>], routines: [Vec<u8>], colr: Vec<u8>) -> Vec<u8> {
+    let empty: Vec<Vec<u8>> = []
+    for _ in programs { empty.push([]) }
+    let old = font(empty, [0x1f600], [(COLR, colr.clone()), (CPAL, palette()), (0x43464620, cff(programs, routines))])
+    old[0] = 0x4f; old[1] = 0x54; old[2] = 0x54; old[3] = 0x4f
+    for i in 0..std.bytes.load_u16_be(old, 4).to_u64() { if std.bytes.load_u32_be(old, 12 + i * 16) == 0x676c7966 { old[12 + i * 16] = 'x' } }
+    old
+}
+
+test "outlines that are programs cost what they take, whatever they begin with" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("programs") { d =>
+            // The same square, that of a program whose first number is below 0 further left.
+            for first in [139u8, 60] {
+                let square: Vec<u8> = [first, 139, 21, 247, 100, 6, 247, 100, 7, 251, 100, 6, 14]
+                assert seen("${d}/f.ttf", otf([[14], square], [], flat(300, 1)), 1, 20.0)?.shape is .Drawn(_)
+            }
+            // One that goes on and on, and draws nothing.
+            let idle: Vec<u8> = []
+            for _ in 0..30_000u64 { idle.push(139); idle.push(1) }
+            idle.push(14)
+            assert seen("${d}/f.ttf", otf([[14], idle.clone()], [], flat(1, 1)), 1, 20.0)?.shape == .Blank
+            assert seen("${d}/f.ttf", otf([[14], idle], [], flat(300, 1)), 1, 20.0)?.shape == .Refused
+        }?
+    }
+}

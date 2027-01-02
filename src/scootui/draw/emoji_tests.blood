@@ -1,0 +1,121 @@
+/// Emoji within a text, from a font made for it.
+namespace scootui.draw.text
+
+priv const RUN: Run = Run { em: 20.0, weight: 400 }
+/// How wide each glyph of that font is.
+priv const WIDE: f32 = 12.0
+priv const FAMILY: str = "\u{1f468}\u{200d}\u{1f468}"
+
+/// A font of these characters and of one glyph more, which is that of a family. The first
+/// is red and the third glyph blue.
+fn font(chars: [u32]) -> Vec<u8> {
+    let tables = scootui.draw.pictures.sized([scootui.draw.pictures.Size { em: 20, index: 1, image: 17, one: scootui.draw.pictures.png(12, 12, scootui.draw.pictures.RED), three: columns() }])
+    tables.push((0x47535542, scootui.draw.joins.rules(scootui.draw.joins.CCMP, [(4u64, scootui.draw.joins.ligatures(1, [(3u64, [2u64, 1].to_vec())], false))], [0])))
+    scootui.draw.painted.font([[], [], [], []], chars, tables)
+}
+
+/// Blue, and its first columns each another one.
+priv fn columns() -> Vec<u8> {
+    let pixels: Vec<u8> = []
+    for _ in 0..12u64 { for x in 0..12u8 { pixels.push_bytes([0, if x < 3 { x * 20 + 20 } else { 0 }, 255, 255]) } }
+    image.png_encode(image.Image { w: 12, h: 12, pixels: move pixels }) catch { _ => [] }
+}
+
+priv fn text(path: str, chars: [u32]) -> Text needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scootui.draw.font.Unusable, std.sys.IoError } {
+    std.sys.Fs.write(path, font(chars))?
+    let t = Text.lean(scootui.test_fonts.dejavu(), [400])?
+    t.behind(path)?
+    t
+}
+
+/// The pixel in the middle of the letter at `x`, of `words` from 0 on.
+priv fn middle(mut t: Text, words: str, x: i64) -> u32 needs { std.os.Libc } {
+    let l = scootui.draw.layer.blank(100, 30)
+    t.draw(mut l, std.bytes.of_str(words), RUN, 0.0, 0, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+    std.bytes.load_u32_le(l.pixels, ((16 * 100 + x + 6) * 4).to_u64())
+}
+
+test "an emoji is drawn in its own colors, a family as one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("emoji") { d =>
+            let t = text("${d}/e.ttf", [0x1f468, 0x200d])?
+            assert t.span(b"\xf0\x9f\x91\xa8", RUN) == WIDE && t.span(std.bytes.of_str(FAMILY), RUN) == WIDE
+            assert count(std.bytes.of_str(FAMILY)) == 1 && count(std.bytes.of_str("a${FAMILY}\u{1f468}\u{fe0f}")) == 3
+            assert middle(mut t, "\u{1f468}", 0) == 0xffff0000 && middle(mut t, FAMILY, 0) == 0xff0000ff && middle(mut t, "\u{1f468}${FAMILY}", 12) == 0xff0000ff
+            // Asked again it is the same.
+            assert middle(mut t, FAMILY, 0) == 0xff0000ff && t.glyphs.len() == 2
+            // Of three the font has two together; what joins them to the third is not seen.
+            assert t.measure(std.bytes.of_str("\u{1f468}\u{200d}\u{1f468}\u{200d}\u{1f468}"), RUN) == 24
+            assert t.measure(b"a\xe2\x80\x8db", RUN) == t.measure(b"ab", RUN)
+            // Half of it where the words are half seen.
+            let l = scootui.draw.layer.blank(100, 30)
+            t.draw(mut l, b"\xf0\x9f\x91\xa8", RUN, 0.0, 0, 20, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: 128 }, l.all())
+            assert std.bytes.load_u32_le(l.pixels, (16 * 100 + 6) * 4) == 0x80800000
+            // Large ones are kept as long as there is room, and that is counted in bytes.
+            for em in 400..430i64 { t.draw(mut l, b"\xf0\x9f\x91\xa8", Run { em: em.to_f32(), weight: 400 }, 0.0, 0, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(0, 0, 0)), l.all()); assert t.coverage.len() <= MAX_COVERAGE }
+            assert t.coverage.len() > MAX_COVERAGE / 4
+            t.close()
+        }?
+    }
+}
+
+test "a sign that is a letter too is one, unless it is said to be a picture" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("signs") { d =>
+            let (t, plain) = (text("${d}/e.ttf", [0x2764, 0x200d, 0x1f600, 0x31])?, Text.lean(scootui.test_fonts.dejavu(), [400])?)
+            let heart = plain.advance(0x2764, RUN)
+            assert heart != WIDE && t.advance(0x2764, RUN) == heart && t.span(std.bytes.of_str("\u{2764}\u{fe0e}"), RUN) == heart && t.span(std.bytes.of_str("\u{2764}\u{fe0f}"), RUN) == WIDE
+            assert middle(mut t, "\u{2764}\u{fe0f}", 0) == 0xffff0000
+            // This one is a picture by itself, though the font of the text has it.
+            let smile = plain.advance(0x1f600, RUN)
+            assert smile != WIDE && t.advance(0x1f600, RUN) == WIDE && t.span(std.bytes.of_str("\u{1f600}\u{fe0e}"), RUN) == smile
+            // A digit is one, whatever follows, and where no picture is to be had a letter will do.
+            assert t.span(std.bytes.of_str("1\u{fe0f}"), RUN) == plain.advance('1', RUN) && t.advance('1', RUN) == plain.advance('1', RUN)
+            assert plain.span(std.bytes.of_str("\u{2764}\u{fe0f}"), RUN) == heart && plain.wants_pictures
+            t.close()
+        }?
+    }
+}
+
+test "text is cut between letters, never within one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("cut") { d =>
+            let t = text("${d}/e.ttf", [0x1f468, 0x200d])?
+            let words = "${FAMILY}${FAMILY}${FAMILY}"
+            assert t.measure(std.bytes.of_str("…"), RUN) == 20
+            for (room, want) in [(44i64, "${FAMILY}${FAMILY}…"), (43, "${FAMILY}…"), (32, "${FAMILY}…"), (31, "…")] {
+                let out: Vec<u8> = []
+                t.cut(std.bytes.of_str(words), RUN, room, mut out)
+                assert std.text.from_utf8_lossy(out) == want
+            }
+            t.close()
+        }?
+    }
+}
+
+priv fn tile(lo: i64, hi: i64) -> scootkit.tile.Tile {
+    let t = scootkit.tile.Tile.new()
+    t.aim(scootkit.tile.Span { lo, hi }, 30)
+    t.fill(0xff000000)
+    t
+}
+
+test "a bar's tile shows the same" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("tile") { d =>
+            let t = text("${d}/e.ttf", [0x1f468, 0x200d])?
+            let ink = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+            let words = std.bytes.of_str("\u{1f468}${FAMILY}")
+            let whole = tile(0, 40)
+            t.lay(mut whole, words, RUN, 2, 20, ink, scootkit.tile.Span { lo: 0, hi: 40 })
+            for (x, want) in [(8u64, 0xff0000u32), (20, 0x0000ff)] { assert std.bytes.load_u32_le(whole.pixels, (16 * 40 + x) * 4) & 0xffffff == want }
+            // In two halves it is the same.
+            for (lo, hi) in [(0i64, 17i64), (17, 40)] {
+                let part = tile(lo, hi)
+                t.lay(mut part, words, RUN, 2, 20, ink, scootkit.tile.Span { lo: 0, hi: 40 })
+                for y in 0..30i64 { for x in lo..hi { for k in 0..4i64 { assert part.pixels[((y * (hi - lo) + x - lo) * 4 + k).to_u64()] == whole.pixels[((y * 40 + x) * 4 + k).to_u64()] } } }
+            }
+            t.close()
+        }?
+    }
+}

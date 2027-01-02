@@ -128,6 +128,15 @@ pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink
     }
 }
 
+/// Lays pixels with colors of their own, `width` a row and four bytes each, where they are
+/// inside `clip`, `alpha` of 255 of them.
+pub fn Layer.stamp_colors(mut l: Layer, from: [u8], width: i64, x: i64, y: i64, alpha: u32, clip: scootui.draw.geom.Rect) {
+    if width <= 0 { return }
+    let box = scootui.draw.geom.Rect { x, y, w: width, h: from.len().to_i64() / 4 / width }
+    let seen = box.meet(clip).meet(l.all())
+    for py in seen.y..seen.bottom() { l.lay_row((py * l.width + seen.x) * 4, from, ((py - y) * width + seen.x - x) * 4, seen.w, alpha) }
+}
+
 /// How many columns are worked out at once.
 priv const PIECE: i64 = 64
 

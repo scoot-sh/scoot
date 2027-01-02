@@ -1,0 +1,96 @@
+/// Which one glyph a font of pictures has for several: a family for three people and
+/// what joins them. Of all that a font can say of its glyphs only this is read.
+namespace scootui.draw.joins
+
+priv const MAX_LOOKUPS: u64 = 64
+priv const MAX_TABLES: u64 = 64
+/// The most that are looked at of those that begin with one glyph.
+priv const MAX_JOINED: u64 = 4096
+/// The most that are looked at for one letter, in all tables together. OpenMoji's most is 1,273.
+priv const MAX_LOOKS: u64 = 32_768
+/// The features that are always on.
+priv const ON: [u64; 4] = [0x63636d70, 0x6c696761, 0x636c6967, 0x726c6967]
+
+/// Where the tables of such glyphs are, in the order they count, of a `GSUB`.
+pub fn tables(d: [u8]) -> Vec<Vec<u64>> {
+    let wanted: Vec<u64> = []
+    let features = scootui.draw.cmap.u16(d, 6)
+    for i in 0..std.num.min(scootui.draw.cmap.u16(d, features), 256) {
+        let tag = scootui.draw.cmap.u32(d, features + 2 + i * 6)
+        if !ON.any({ t => t == tag }) { continue }
+        let f = features + scootui.draw.cmap.u16(d, features + 6 + i * 6)
+        for k in 0..std.num.min(scootui.draw.cmap.u16(d, f + 2), MAX_LOOKUPS) {
+            let n = scootui.draw.cmap.u16(d, f + 4 + k * 2)
+            if !wanted.contains(n) && wanted.len() < MAX_LOOKUPS { wanted.push(n) }
+        }
+    }
+    wanted.sort()
+    let list = scootui.draw.cmap.u16(d, 8)
+    let (count, out): (u64, Vec<Vec<u64>>) = (scootui.draw.cmap.u16(d, list), [])
+    for n in wanted {
+        if n >= count { continue }
+        let lookup = list + scootui.draw.cmap.u16(d, list + 2 + n * 2)
+        let (kind, own): (u64, Vec<u64>) = (scootui.draw.cmap.u16(d, lookup), [])
+        for k in 0..std.num.min(scootui.draw.cmap.u16(d, lookup + 4), MAX_TABLES) {
+            let t = lookup + scootui.draw.cmap.u16(d, lookup + 6 + k * 2)
+            // One that is far away is named by another.
+            if kind == 7 && scootui.draw.cmap.u16(d, t + 2) == LIGATURE { own.push(t + scootui.draw.cmap.u32(d, t + 4)) } else if kind == LIGATURE { own.push(t) }
+        }
+        if own.len() > 0 { out.push(own) }
+    }
+    out
+}
+priv const LIGATURE: u64 = 4
+
+/// Puts one glyph for several wherever `tables` say so.
+pub fn join(d: [u8], tables: [Vec<u64>], mut glyphs: Vec<u64>) {
+    let looks: u64 = 0
+    for lookup in tables {
+        let i: u64 = 0
+        while i < glyphs.len() {
+            for t in lookup {
+                if looks > MAX_LOOKS { return }
+                if joined(d, t, glyphs, i, mut looks) is .Some((id, n)) {
+                    glyphs[i] = id
+                    for _ in 1..n { let _ = glyphs.try_remove(i + 1) }
+                    break
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+/// The glyph that table `t` has for those from `i` on, and how many it stands for.
+priv fn joined(d: [u8], t: u64, glyphs: [u64], i: u64, mut looks: u64) -> Option<(u64, u64)> {
+    // The search in the list of the glyphs that it is about.
+    looks += 16
+    let coverage = t + scootui.draw.cmap.u16(d, t + 2)
+    let .Some(k) = place(d, coverage, glyphs[i]) else { return .None }
+    if k >= scootui.draw.cmap.u16(d, t + 4) { return .None }
+    let set = t + scootui.draw.cmap.u16(d, t + 6 + k * 2)
+    for n in 0..std.num.min(scootui.draw.cmap.u16(d, set), MAX_JOINED) {
+        looks += 1
+        let one = set + scootui.draw.cmap.u16(d, set + 2 + n * 2)
+        let parts = scootui.draw.cmap.u16(d, one + 2)
+        if parts < 2 || i + parts > glyphs.len() { continue }
+        let same = true
+        for m in 1..parts { looks += 1; if scootui.draw.cmap.u16(d, one + 2 + m * 2) != glyphs[i + m] { same = false; break } }
+        if same { return .Some((scootui.draw.cmap.u16(d, one), parts)) }
+    }
+    .None
+}
+
+/// Which of the glyphs of a list `id` is.
+fn place(d: [u8], list: u64, id: u64) -> Option<u64> {
+    let ranges = scootui.draw.cmap.u16(d, list) == 2
+    let size: u64 = if ranges { 6 } else { 2 }
+    let (lo, hi) = (0u64, scootui.draw.cmap.u16(d, list + 2))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let at = list + 4 + mid * size
+        let first = scootui.draw.cmap.u16(d, at)
+        if id < first { hi = mid } else if id > (if ranges { scootui.draw.cmap.u16(d, at + 2) } else { first }) { lo = mid + 1 } else { return .Some(if ranges { scootui.draw.cmap.u16(d, at + 4) + id - first } else { mid }) }
+    }
+    .None
+}

@@ -50,8 +50,6 @@ export interface LabExt {
   "notify-card"?: "native" | "header"
   /** Notification stack (https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9): the Wash list (native default), the deck (native `stack = "deck"`), or tether (a column map under each card, not native). */
   "notify-direction"?: "wash" | "deck" | "tether"
-  /** Draw emoji in color in notification text. */
-  "color-emoji"?: boolean
   /** Wallpaper scroll factor relative to the strip, 0..0.5. */
   parallax?: number
   /** Strip glyph in notification headers pointing at the sender's column. */
@@ -111,7 +109,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   // https://linear.app/yackey-labs/issue/YAC-524). The tether draws on the
   // hovered card.
   { key: "notify-direction", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (native column map on hover)" },
-  { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },

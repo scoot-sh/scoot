@@ -1,0 +1,175 @@
+/// Fonts that hold pictures, in the forms that they come in.
+namespace scootui.draw.pictures
+
+/// A picture of one color, red, green, blue and alpha.
+fn png(w: u32, h: u32, color: [u8]) -> Vec<u8> {
+    let pixels: Vec<u8> = []
+    for _ in 0..w * h { pixels.push_bytes(color) }
+    image.png_encode(image.Image { w, h, pixels: move pixels }) catch { _ => [] }
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255]
+const BLUE: [u8; 4] = [0, 0, 255, 255]
+
+fn bytes(numbers: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in numbers { scootui.draw.budget.u16(mut out, n) }
+    out
+}
+
+/// What a font of sizes has of each: pixels to an em, which form its index has and which
+/// its pictures, and those of glyphs 1 and 3.
+struct Size { em: u8, index: u64, image: u64, one: Vec<u8>, three: Vec<u8> }
+
+/// The tables of these; each picture's corner is 2 to the right of the pen and 9 above it.
+fn sized(sizes: [Size]) -> Vec<(u32, Vec<u8>)> {
+    let (places, data, lists): (Vec<u8>, Vec<u8>, Vec<u8>) = ([0, 3, 0, 0], [0, 3, 0, 0], [])
+    scootui.draw.budget.u32(mut places, sizes.len())
+    for s in sizes {
+        // The glyphs one after another, with 2 that has none.
+        let start = data.len()
+        let (ends, pair): (Vec<u64>, [Vec<u8>; 2]) = ([0], [s.one.clone(), s.three.clone()])
+        let most = std.num.max(pair[0].len(), pair[1].len())
+        for p in pair {
+            if s.image == 17 { data.push_bytes(b"\x08\x08\x02\x09\x0a") }
+            if s.image == 18 { data.push_bytes(b"\x08\x08\x02\x09\x0a\x00\x00\x00") }
+            scootui.draw.budget.u32(mut data, p.len())
+            data.push_bytes(p)
+            // Where all are of one size the smaller is made up to it.
+            if s.index == 2 || s.index == 5 { for _ in p.len()..most { data.push(0) } } else if data.len() % 2 == 1 { data.push(0) }
+            ends.push(data.len() - start)
+        }
+        let at = 8 + sizes.len() * 48 + lists.len()
+        for v in [at, 0, 1, 0] { scootui.draw.budget.u32(mut places, v) }
+        for _ in 0..24 { places.push(0) }
+        for v in [1u64, 3] { scootui.draw.budget.u16(mut places, v) }
+        places.push_bytes([s.em, s.em, 32, 1])
+        for v in [1u64, 3, 0, 8, s.index, s.image] { scootui.draw.budget.u16(mut lists, v) }
+        scootui.draw.budget.u32(mut lists, start)
+        let shared = b"\x08\x08\x02\x09\x0a\x00\x00\x00"
+        match s.index {
+            1 => { for v in [ends[0], ends[1], ends[1], ends[2]] { scootui.draw.budget.u32(mut lists, v) } }
+            2 => { scootui.draw.budget.u32(mut lists, ends[1]); lists.push_bytes(shared) }
+            3 => { for v in [ends[0], ends[1], ends[1], ends[2]] { scootui.draw.budget.u16(mut lists, v) } }
+            4 => { scootui.draw.budget.u32(mut lists, 2); for v in [1u64, ends[0], 3, ends[1], 0, ends[2]] { scootui.draw.budget.u16(mut lists, v) } }
+            _ => { scootui.draw.budget.u32(mut lists, ends[1]); lists.push_bytes(shared); scootui.draw.budget.u32(mut lists, 2); for v in [1u64, 3] { scootui.draw.budget.u16(mut lists, v) } }
+        }
+    }
+    places.push_bytes(lists)
+    [(0x43424c43, move places), (0x43424454, move data)]
+}
+
+fn holding(tables: [(u32, Vec<u8>)]) -> Vec<u8> { scootui.draw.painted.font([[], [], [], []], [0x1f600, 0x1f601, 0x1f602], tables) }
+
+test "a picture is found whatever the form of the list" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("sizes") { d =>
+            for (index, image) in [(1u64, 17u64), (1, 18), (2, 19), (3, 17), (3, 18), (4, 17), (4, 18), (5, 19)] {
+                let all = sized([Size { em: 10, index, image, one: png(8, 8, RED), three: png(8, 8, BLUE) }])
+                let one = scootui.draw.painted.seen("${d}/f.ttf", holding(all), 1, 10.0)?
+                if !(one.place() == (2, -9, 8, 8) && one.at(2, -9) == scootui.draw.painted.RED && one.at(9, -2) == scootui.draw.painted.RED) { std.r#test.fail_msg("${index} ${image}: ${one.place()}") }
+                // Form 2 has one for each glyph in a row, and so one for the second too.
+                let (two, three) = (scootui.draw.painted.seen("${d}/f.ttf", holding(all), 2, 10.0)?, scootui.draw.painted.seen("${d}/f.ttf", holding(all), 3, 10.0)?)
+                if !(two.at(2, -9) == (if index == 2 { scootui.draw.painted.BLUE } else { 0 }) && (index == 2 || three.at(5, -5) == scootui.draw.painted.BLUE)) { std.r#test.fail_msg("${index} ${image}: 2 or 3") }
+                // Twice as large, all of it is.
+                assert scootui.draw.painted.seen("${d}/f.ttf", holding(all), 1, 20.0)?.place() == (4, -18, 16, 16)
+            }
+            // One that is not a picture, or has another form.
+            for (image, one) in [(17u64, b"no picture".to_vec()), (1, png(8, 8, RED)), (17, []), (17, png(513, 1, RED))] {
+                assert scootui.draw.painted.seen("${d}/f.ttf", holding(sized([Size { em: 10, index: 1, image, one: one.clone(), three: [] }])), 1, 5.0)?.shape == .Blank
+            }
+        }?
+    }
+}
+
+test "of several sizes the smallest that is enough is taken" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("best") { d =>
+            let colors: [[u8; 4]; 3] = [RED, BLUE, [0, 255, 0, 255]]
+            let sizes: Vec<Size> = []
+            for (em, color) in [(40u8, 0u64), (10, 1), (20, 2)] { sizes.push(Size { em, index: 1, image: 17, one: png(8, 8, colors[color]), three: [] }) }
+            for (em, want) in [(8.0f32, scootui.draw.painted.BLUE), (10.0, scootui.draw.painted.BLUE), (11.0, 0xff00ff00), (20.0, 0xff00ff00), (21.0, scootui.draw.painted.RED), (90.0, scootui.draw.painted.RED)] {
+                let s = scootui.draw.painted.seen("${d}/f.ttf", holding(sized(sizes)), 1, em)?
+                let (x, y, w, h) = s.place()
+                assert s.at(x + w / 2, y + h / 2) == want
+            }
+        }?
+    }
+}
+
+/// The other table of pictures, of one size of 10.
+priv fn lined(glyphs: [Vec<u8>]) -> Vec<(u32, Vec<u8>)> {
+    let t = bytes([1, 1, 0, 1, 0, 12, 10, 72])
+    let at = 4 + (glyphs.len() + 1) * 4
+    for g in glyphs { scootui.draw.budget.u32(mut t, at); at += g.len() }
+    scootui.draw.budget.u32(mut t, at)
+    for g in glyphs { t.push_bytes(g) }
+    [(0x73626978, move t)]
+}
+
+priv fn piece(x: u64, y: u64, kind: [u8], data: [u8]) -> Vec<u8> {
+    let g = bytes([x, y])
+    g.push_bytes(kind)
+    g.push_bytes(data)
+    g
+}
+
+test "the other form holds them too, and says that one is as another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("lined") { d =>
+            let all = lined([[], piece(1, 0xffff, b"png ", png(8, 6, RED)), piece(0, 0, b"dupe", b"\x00\x01"), piece(0, 0, b"dupe", b"\x00\x03")])
+            // Its corner below is 1 under the line.
+            let one = scootui.draw.painted.seen("${d}/f.ttf", holding(all), 1, 10.0)?
+            assert one.place() == (1, -5, 8, 6) && one.at(1, -5) == scootui.draw.painted.RED
+            assert scootui.draw.painted.seen("${d}/f.ttf", holding(all), 2, 10.0)?.place() == one.place()
+            // One that is as itself is none.
+            for id in [0u64, 3, 4, 900] { assert scootui.draw.painted.seen("${d}/f.ttf", holding(all), id, 10.0)?.shape == .Blank }
+            assert scootui.draw.painted.seen("${d}/f.ttf", holding(lined([[], piece(0, 0, b"jpg ", png(8, 6, RED)), [], []])), 1, 10.0)?.shape == .Blank
+        }?
+    }
+}
+
+test "a picture made smaller is the mean of what it was" {
+    // Columns of red, and of white that is not seen.
+    let from: Vec<u8> = []
+    for i in 0..16u64 { from.push_bytes(if i % 2 == 0 { RED } else { [255, 255, 255, 0] }) }
+    let out: Vec<u8> = []
+    assert shrunk(from, 4, 4, 0.5, 2, -4, mut out) == .Some(scootui.draw.outline.Bounds { left: 1, top: -2, width: 2, height: 2 })
+    assert out.len() == 16
+    for i in 0..4u64 { assert out[i * 4..i * 4 + 4] == [0u8, 0, 128, 128] }
+    // Three for four: the first has a third of the second column too, the last two thirds of the third.
+    out.clear()
+    let .Some(b) = shrunk(from, 4, 4, 0.75, 0, 0, mut out) else { assert false; return }
+    assert b.width == 3 && b.height == 3 && [out[3], out[7], out[11]] == [191u8, 127, 64]
+    // As it is, and larger.
+    out.clear()
+    let _ = shrunk(from, 4, 4, 1.0, 0, 0, mut out)
+    assert out[0..8] == [0u8, 0, 255, 255, 0, 0, 0, 0]
+    out.clear()
+    let _ = shrunk(from, 4, 4, 2.0, 0, 0, mut out)
+    assert out.len() == 256 && out[0..12] == [0u8, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0]
+    // Too small to see is a pixel, and too large is nothing.
+    out.clear()
+    assert shrunk(from, 4, 4, 0.01, 0, 0, mut out) is .Some(_) && out.len() == 4
+    assert shrunk(from, 4, 4, 129.0, 0, 0, mut out) is .None && shrunk(from[..8], 4, 4, 1.0, 0, 0, mut out) is .None && out.len() == 4
+}
+
+test "whatever a font of pictures says, nothing breaks" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("noise") { d =>
+            let all: Vec<Vec<u8>> = []
+            for (index, image) in [(1u64, 17u64), (2, 19), (3, 18), (4, 17), (5, 19)] { all.push(holding(sized([Size { em: 10, index, image, one: png(8, 8, RED), three: png(8, 8, BLUE) }]))) }
+            all.push(holding(lined([[], piece(1, 0xffff, b"png ", png(8, 6, RED)), piece(0, 0, b"dupe", b"\x00\x01"), []])))
+            let (r, drawn) = (std.rand.seeded(3), 0u64)
+            for n in 0..1500u64 {
+                let bad = all[n % all.len()].clone()
+                for _ in 0..1 + r.next() % 4 { let at = 140 + r.next() % (bad.len() - 140); bad[at] = ([0u8, 1, 127, 128, 255, (r.next() % 256).to_u8()])[r.next() % 6] }
+                let s = try { scootui.draw.painted.seen("${d}/f.ttf", bad, 1 + r.next() % 3, 24.0)? } catch { scootui.draw.font.Unusable { .. } => continue, _ => ? }
+                let .Drawn(b) = s.shape else { continue }
+                drawn += 1
+                assert s.pixels.len() == (b.width * b.height * 4).to_u64()
+            }
+            assert drawn > 300
+        }?
+    }
+}

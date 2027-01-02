@@ -14,8 +14,6 @@ const MAX_FILES: u64 = 1024
 const MAX_MAP: u64 = 1 << 20
 
 const CMAP: u32 = 0x636d6170
-/// Fonts of pictures in color, which are no use here.
-const COLORED: [u32; 3] = [0x434f4c52, 0x43424454, 0x73626978]
 const OUTLINES: [u32; 3] = [0x676c7966, 0x43464620, 0x43464632]
 
 /// Whether a box for `c` is worth a search: not for what is never seen, nor for the
@@ -55,17 +53,58 @@ priv fn has(name: [u8], what: str) -> bool { std.bytes.find(name, 0, name.len(),
 /// is one more: what was measured or drawn with `t` is to be done anew. Nothing to
 /// find costs nothing.
 pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    if t.wanting.len() == 0 { return false }
-    let again = recall(mut t)
+    if t.wanting.len() == 0 { return t.wants_pictures && illustrate(mut t) }
+    // First the pictures: what an emoji is made of has no other font.
+    let again = illustrate(mut t)
+    if again {
+        let left = std.mem.take(mut t.wanting)
+        left.retain({ c => !draws(t, c) })
+        t.wanting = move left
+    }
+    if t.wanting.len() > 0 && recall(mut t) { again = true }
     if t.wanting.len() == 0 { return again }
     renew(mut t, std.perf.now_ns())
-    if t.searches >= MAX_SEARCHES || t.spares >= MAX_SPARES { t.wanting.clear(); return again }
+    if t.searches >= MAX_SEARCHES || t.spares >= MAX_SPARES { t.wanting.clear(); return illustrate(mut t) || again }
     // What was read of other files is given back: a search is seldom.
     defer { let _ = std.mem.trim_heap() }
     let locale = ""
     for name in ["LC_ALL", "LC_CTYPE", "LANG"] { if locale == "" { locale = std.os.env(name) ?? "" } }
-    search(mut t, scootui.fonts.every(), tongue(locale)) || again
+    let found = search(mut t, scootui.fonts.every(), tongue(locale))
+    illustrate(mut t) || found || again
 }
+
+/// Whether an open font of pictures has `c`, and that is no letter that others may have.
+priv fn draws(t: scootui.draw.text.Text, c: u32) -> bool {
+    (scootui.draw.cluster.is_picture(c) || !scootui.draw.cluster.may_be_picture(c)) && t.files.any({ f => f.pictures is .Some(_) && f.glyph(c) != 0 })
+}
+
+priv fn has_pictures(t: scootui.draw.text.Text) -> bool { t.files.any({ f => f.pictures is .Some(_) }) }
+
+/// Opens a font of pictures if an emoji is to be drawn and none is open: the first one that
+/// is called after emoji, else any that has a smile.
+priv fn illustrate(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if !t.wants_pictures { return false }
+    t.wants_pictures = false
+    for s in t.found.clone() { if s.colored { try { t.behind_pictures(s.path, s.start)? } catch { scootui.draw.font.Unusable { .. } => continue }; return true } }
+    illustrate_from(mut t, scootui.fonts.every())
+}
+
+/// The same among `files`.
+fn illustrate_from(mut t: scootui.draw.text.Text, files: Vec<str>) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    for named in [true, false] {
+        for i in 0..std.num.min(files.len(), MAX_FILES) {
+            let path = files[i].clone()
+            if (has(scootui.fonts.squash(std.bytes.of_str(path)), "emoji") != named) || !is_colored(path) { continue }
+            try { t.behind_pictures(path, 0)? } catch { scootui.draw.font.Unusable { .. } => continue }
+            if t.files[t.files.len() - 1].glyph(SMILE) != 0 { return true }
+            // It has pictures of something else.
+            t.drop_last()
+        }
+    }
+    t.no_pictures = true
+    false
+}
+priv const SMILE: u32 = 0x1f600
 
 /// Has a program that runs for weeks look again: a font may have come since, and what
 /// one title asked for in vain must not keep the next from its letters.
@@ -74,6 +113,7 @@ fn renew(mut t: scootui.draw.text.Text, now: u64) {
     t.since = now
     t.searches = 0
     t.lost.clear()
+    t.no_pictures = false
 }
 
 /// Opens again what was found before and has a letter that is wanted.
@@ -81,7 +121,7 @@ fn recall(mut t: scootui.draw.text.Text) -> bool needs { std.os.Libc, scootkit.s
     let more = false
     for s in t.found.clone() {
         if t.wanting.len() == 0 || t.spares >= MAX_SPARES { break }
-        if t.files.any({ f => f.path == s.path }) { continue }
+        if s.colored || t.files.any({ f => f.path == s.path }) { continue }
         t.behind_too(s.path, s.start) catch { scootui.draw.font.Unusable { .. } => continue }
         let left = std.mem.take(mut t.wanting)
         left.retain({ c => t.stand_in(c, 0).id == 0 })
@@ -114,6 +154,8 @@ fn search(mut t: scootui.draw.text.Text, files: Vec<str>, tongue: str) -> bool n
             more = true
         }
         if more { found = true } else { t.searches += 1 }
+        // Better a picture than a box.
+        if !t.no_pictures && !has_pictures(t) && left.any({ c => scootui.draw.cluster.may_be_picture(c) }) { t.wants_pictures = true }
         for c in left { if t.lost.len() < MAX_LOST { t.lost.push(c) } }
     }
     found
@@ -135,23 +177,18 @@ priv fn map_of(path: str, tongue: str) -> Option<(u64, Vec<u8>)> needs { std.os.
 pub fn is_colored(path: str) -> bool needs { std.os.Libc } {
     let file = try { std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => return false }
     defer std.os.close_quiet(std.os.from_raw(file))
-    has_pictures(scootui.draw.collection.tables(|at, len| {
+    scootui.draw.pictures.are_in(scootui.draw.collection.tables(|at, len| {
         let part: Vec<u8> = []
         let _ = part.read_at(file, at, len) ?? 0
         part
     }, 0))
 }
 
-fn has_pictures(entries: [u8]) -> bool {
-    for i in 0..entries.len() / 16 { if COLORED.any({ c => c == std.bytes.load_u32_be(entries, i * 16) }) { return true } }
-    false
-}
-
 /// The same, where `read` gives a piece of the file, less at its end.
 fn within(tongue: str, read: |u64, u64| -> Vec<u8>) -> Option<(u64, Vec<u8>)> {
     let place = scootui.draw.collection.ending(read, if tongue == "" { "" } else { " ${tongue}" })
     let entries = scootui.draw.collection.tables(read, place)
-    if has_pictures(entries) || !is_of_use(entries) { return .None }
+    if scootui.draw.pictures.are_in(entries) || !is_of_use(entries) { return .None }
     let maps = scootui.draw.collection.table(read, entries, CMAP, MAX_MAP)
     .Some((place, maps))
 }

@@ -1,0 +1,87 @@
+/// What a font says of several glyphs in a row.
+namespace scootui.draw.joins
+
+/// A table that has one glyph for each of these rows, which all begin with `first`.
+fn ligatures(first: u64, all: [(u64, Vec<u64>)], ranges: bool) -> Vec<u8> {
+    let t: Vec<u8> = []
+    let of = if ranges { 10u64 } else { 6 }
+    for v in [1u64, 8, 1, 8 + of] { scootui.draw.budget.u16(mut t, v) }
+    let list: Vec<u64> = if ranges { [2, 1, first, first, 0] } else { [1, 1, first] }
+    for v in list { scootui.draw.budget.u16(mut t, v) }
+    scootui.draw.budget.u16(mut t, all.len())
+    let at = 2 + all.len() * 2
+    for a in all { scootui.draw.budget.u16(mut t, at); at += 4 + a.1.len() * 2 }
+    for a in all { scootui.draw.budget.u16(mut t, a.0); scootui.draw.budget.u16(mut t, a.1.len() + 1); for g in a.1 { scootui.draw.budget.u16(mut t, g) } }
+    t
+}
+
+/// The font's table with these lookups, each of a kind, that a feature names in turn.
+fn rules(tag: u64, lookups: [(u64, Vec<u8>)], order: [u64]) -> Vec<u8> {
+    let g: Vec<u8> = []
+    let features = 10u64
+    for v in [1u64, 0, 0, features, features + 8 + 4 + order.len() * 2, 1] { scootui.draw.budget.u16(mut g, v) }
+    scootui.draw.budget.u32(mut g, tag)
+    for v in [8u64, 0, order.len()] { scootui.draw.budget.u16(mut g, v) }
+    for o in order { scootui.draw.budget.u16(mut g, o) }
+    scootui.draw.budget.u16(mut g, lookups.len())
+    let at = 2 + lookups.len() * 2
+    for l in lookups { scootui.draw.budget.u16(mut g, at); at += 8 + l.1.len() + (if l.0 == 7 { 8 } else { 0 }) }
+    for l in lookups {
+        for v in [l.0, 0, 1, 8] { scootui.draw.budget.u16(mut g, v) }
+        if l.0 == 7 { for v in [1u64, 4, 0, 8] { scootui.draw.budget.u16(mut g, v) } }
+        g.push_bytes(l.1)
+    }
+    g
+}
+
+const CCMP: u64 = 0x63636d70
+
+priv fn after(d: [u8], glyphs: [u64]) -> Vec<u64> {
+    let all = glyphs.to_vec()
+    join(d, tables(d), mut all)
+    all
+}
+
+test "one glyph stands for several, the first that fits" {
+    for (kind, ranges) in [(4u64, false), (4, true), (7, false)] {
+        let d = rules(CCMP, [(kind, ligatures(5, [(90u64, [6u64, 7].to_vec()), (91, [6u64].to_vec())], ranges))], [0])
+        assert after(d, [5, 6, 7]) == [90u64] && after(d, [5, 6, 8]) == [91u64, 8] && after(d, [5, 6]) == [91u64] && after(d, [5]) == [5u64]
+        assert after(d, [4, 5, 6, 7, 5, 6]) == [4u64, 90, 91] && after(d, [6, 5]) == [6u64, 5] && after(d, []).len() == 0
+    }
+}
+
+test "one table goes on with what the one before it made, in the order that they stand in" {
+    let lookups: [(u64, Vec<u8>); 2] = [(4u64, ligatures(5, [(50u64, [6u64].to_vec())], false)), (4, ligatures(50, [(60u64, [7u64].to_vec())], false))]
+    assert after(rules(CCMP, lookups, [1, 0]), [5, 6, 7]) == [60u64]
+    // One that no feature names, a feature that is not on by itself, and one of another kind.
+    assert after(rules(CCMP, lookups, [0]), [5, 6, 7]) == [50u64, 7]
+    assert after(rules(0x736d6370, lookups, [0, 1]), [5, 6, 7]) == [5u64, 6, 7]
+    assert after(rules(CCMP, [(1u64, ligatures(5, [(50u64, [6u64].to_vec())], false))], [0]), [5, 6]) == [5u64, 6]
+    assert after(rules(CCMP, lookups, [0, 1, 9]), [5, 6, 7]) == [60u64]
+}
+
+test "a table that is cut off or wrong joins something or nothing" {
+    let d = rules(CCMP, [(7u64, ligatures(5, [(90u64, [6u64, 7].to_vec())], true)), (4, ligatures(90, [(91u64, [8u64].to_vec())], false))], [0, 1])
+    for n in 0..d.len() { assert after(d[..n], [5, 6, 7, 8]).len() <= 4 }
+    for i in 0..d.len() { for v: u8 in [0u8, 1, 127, 255] {
+        let bad = d.clone()
+        bad[i] = v
+        assert after(bad, [5, 6, 7, 8]).len() <= 4
+    } }
+}
+
+test "a font made to be looked through for ever is soon given up" {
+    let many: Vec<(u64, Vec<u64>)> = []
+    for _ in 0..1500u64 { many.push((90, [7u64, 7].to_vec())) }
+    let (lookups, order): (Vec<(u64, Vec<u8>)>, Vec<u64>) = ([], [])
+    // The last one is right, and too late where there are as many before it.
+    for i in 0..2u64 { lookups.push((4, ligatures(5, many, false))); order.push(i) }
+    lookups.push((4, ligatures(5, [(91u64, [6u64].to_vec())], false)))
+    order.push(2)
+    let d = rules(CCMP, lookups, order)
+    assert after(d, [5, 6, 6]) == [91u64, 6]
+    let crowd: Vec<u64> = []
+    for _ in 0..8u64 { crowd.push(5) }
+    for _ in 0..2u64 { crowd.push(6) }
+    assert after(d, crowd) == crowd
+}

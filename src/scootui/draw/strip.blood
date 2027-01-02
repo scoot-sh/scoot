@@ -2,11 +2,9 @@
 namespace scootui.draw.text
 
 /// Has the font at `path` draw the letters that all before it lack. It fails
-/// without naming the path. One of pictures in color has none to draw, and is passed
-/// over: a bar must start with the emoji font that somebody named.
+/// without naming the path. One of pictures in color has emoji alone.
 pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
-    if scootui.spare.is_colored(path) { return }
-    t.files.push(scootui.draw.font.File.open(path)?)
+    t.files.push(if scootui.spare.is_colored(path) { scootui.draw.font.File.open_pictures(path, 0)? } else { scootui.draw.font.File.open(path)? })
     let file = t.files.len() - 1
     t.add(file, REGULAR, t.files[file].axis(WGHT), .None)
     t.faces[t.faces.len() - 1].behind = true
@@ -33,12 +31,25 @@ pub fn Text.behind_too(mut t: Text, path: str, place: u64) needs { std.os.Libc, 
     t.ready()
 }
 
+/// Has the font of pictures at `place` of the file at `path` draw the emoji.
+pub fn Text.behind_pictures(mut t: Text, path: str, place: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    t.files.push(scootui.draw.font.File.open_pictures(path, place)?)
+    t.add(t.files.len() - 1, REGULAR, .None, .None)
+    let last = t.faces.len() - 1
+    t.faces[last].behind = true
+    t.faces[last].spare = true
+    let from = Source { path: path.clone(), start: place, colored: true }
+    if !t.found.any({ s => s == from }) { t.found.push(from) }
+    t.spares += 1
+    t.ready()
+}
+
 /// The glyph for `c` in the first font behind that has one, in the weight nearest
 /// to that of `face`, else the first font's sign for a letter it lacks.
 fn Text.stand_in(t: Text, c: u32, face: u64) -> Letter {
     let best: Option<Letter> = .None
     for i in 1..t.faces.len() {
-        if !t.faces[i].behind { continue }
+        if !t.faces[i].behind || t.is_colored(i) { continue }
         if best is .Some(b) {
             if t.faces[i].file == t.faces[b.face].file && rank(t.faces[face].weight, t.faces[i].weight) < rank(t.faces[face].weight, t.faces[b.face].weight) { best = .Some(Letter { face: i, id: b.id }) }
             continue
@@ -46,7 +57,24 @@ fn Text.stand_in(t: Text, c: u32, face: u64) -> Letter {
         let id = t.files[t.faces[i].file].glyph(c)
         if id != 0 { best = .Some(Letter { face: i, id }) }
     }
-    best ?? Letter { face: 0, id: 0 }
+    if best is .Some(b) { return b }
+    if scootui.draw.cluster.may_be_picture(c) { for i in 1..t.faces.len() {
+        if !t.is_colored(i) { continue }
+        let id = t.files[t.faces[i].file].glyph(c)
+        if id != 0 { return Letter { face: i, id } }
+    } }
+    Letter { face: 0, id: 0 }
+}
+
+/// Lets go of the font that was opened last, for letters that it turned out not to have.
+pub fn Text.drop_last(mut t: Text) needs { std.os.Libc } {
+    let last = t.files.len() - 1
+    t.files[last].close()
+    t.files.truncate(last)
+    t.faces.truncate(t.faces.len() - 1)
+    t.found.truncate(t.found.len() - 1)
+    t.spares -= 1
+    t.ready()
 }
 
 /// Whether one of its files, opened to be left in place, is another by now.
@@ -73,6 +101,13 @@ pub fn Text.lay(mut t: Text, mut tile: scootkit.tile.Tile, words: [u8], run: Run
             let to = std.num.min(hi - left, g.bounds.width)
             if to <= from { continue }
             let top = baseline + g.bounds.top
+            if g.colored {
+                for y in std.num.max(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
+                    let row = g.at.to_i64() + y * g.bounds.width * 4
+                    tile.stamp_colors(left + from, top + y, t.coverage[(row + from * 4).to_u64()..(row + to * 4).to_u64()])
+                }
+                continue
+            }
             for y in std.num.max(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
                 let row = g.at.to_i64() + y * g.bounds.width
                 tile.stamp(left + from, top + y, t.coverage[(row + from).to_u64()..(row + to).to_u64()], color)

@@ -1,0 +1,61 @@
+/// A file of which a few small pieces are read, here and there: a font of pictures is
+/// megabytes, and one emoji a few hundred bytes of it. Past its end all is 0.
+namespace scootui.draw.paper
+
+priv const BLOCK: u64 = 2048
+priv const BLOCKS: u64 = 32
+/// How often a block is read for one emoji; past that all is 0. Of Noto's the most is 2,312.
+const MAX_READS: u64 = 8192
+
+pub struct Paper {
+    priv file: i32
+    priv held: Vec<u8> = []
+    /// Which block each place of `held` has, counted from 1.
+    priv names: [u64; 32] = [0; 32]
+    priv reads: u64 = 0
+}
+
+/// It does not close `file`.
+pub fn Paper.new(file: i32) -> Paper { Paper { file } }
+
+/// Forgets what was read.
+pub fn Paper.rest(mut p: Paper) { p.held = []; p.names = [0; 32]; p.reads = 0 }
+
+/// Whether more was asked of it than any emoji takes.
+pub fn Paper.is_over(p: Paper) -> bool { p.reads > MAX_READS }
+
+pub fn Paper.u8(mut p: Paper, at: u64) -> u64 needs { std.os.Libc } {
+    let (block, place) = (at / BLOCK, at / BLOCK % BLOCKS)
+    if p.held.len() == 0 { p.held = Vec.zeroed_u8(BLOCK * BLOCKS) }
+    let from = place * BLOCK
+    if p.names[place] != block + 1 {
+        p.reads += 1
+        if p.is_over() { return 0 }
+        for i in from..from + BLOCK { p.held[i] = 0 }
+        let part: Vec<u8> = []
+        let _ = part.read_at(p.file, block * BLOCK, BLOCK) ?? 0
+        for i in 0..std.num.min(part.len(), BLOCK) { p.held[from + i] = part[i] }
+        p.names[place] = block + 1
+    }
+    p.held[from + at % BLOCK].to_u64()
+}
+
+pub fn Paper.u16(mut p: Paper, at: u64) -> u64 needs { std.os.Libc } { let high = p.u8(at); high << 8 | p.u8(at + 1) }
+
+pub fn Paper.i16(mut p: Paper, at: u64) -> i64 needs { std.os.Libc } { let v = p.u16(at).to_i64(); if v >= 0x8000 { v - 0x10000 } else { v } }
+
+pub fn Paper.u24(mut p: Paper, at: u64) -> u64 needs { std.os.Libc } { let high = p.u8(at); high << 16 | p.u16(at + 1) }
+
+pub fn Paper.u32(mut p: Paper, at: u64) -> u64 needs { std.os.Libc } { let high = p.u16(at); high << 16 | p.u16(at + 2) }
+
+/// A number with 14 bits after the point, and one with 16.
+pub fn Paper.small(mut p: Paper, at: u64) -> f32 needs { std.os.Libc } { p.i16(at).to_f32() / 16384.0 }
+
+pub fn Paper.fixed(mut p: Paper, at: u64) -> f32 needs { std.os.Libc } { p.u32(at).to_u32().to_i32().to_f32() / 65536.0 }
+
+/// `len` bytes from `at` on, fewer at the file's end.
+pub fn Paper.piece(p: Paper, at: u64, len: u64) -> Vec<u8> needs { std.os.Libc } {
+    let part: Vec<u8> = []
+    let _ = part.read_at(p.file, at, len) ?? 0
+    part
+}

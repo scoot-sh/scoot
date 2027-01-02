@@ -155,9 +155,8 @@ priv fn Slot.lay(mut s: Slot, mut text: scootui.draw.text.Text, run: scootui.dra
         let done = at == s.text.len() || s.text[at] == 10
         let (end, next) = (at, at + 1)
         if !done {
-            let c = scootkit.text.next_char(s.text, mut at)
-            if c == ' ' { space = .Some(end) }
-            pen += text.advance(c, run)
+            if s.text[at] == ' ' { space = .Some(end) }
+            pen += text.step(s.text, mut at, run)
             if !(pen.ceil() > width.to_f32() && end > from) { continue }
             next = end
             if space is .Some(gap) && gap > from {

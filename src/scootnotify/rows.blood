@@ -6,6 +6,8 @@ namespace scootnotify
 pub trait Letters {
     /// Bold letters are `heavy`.
     fn step(mut l: Self, c: u32, em: f32, style: Style, heavy: i64) -> f32
+    /// One letter of several characters, as an emoji may be.
+    fn joined(mut l: Self, letter: [u8], em: f32, style: Style, heavy: i64) -> f32
     /// How far they reach above and below the line they stand on.
     fn above(l: Self, em: f32) -> f32
     fn below(l: Self, em: f32) -> f32
@@ -95,10 +97,15 @@ pub fn style_at(runs: [Run], mut k: u64, at: u64) -> Style {
     if k == 0 { Style {} } else { runs[k - 1].style }
 }
 
+/// How wide one `letter` is, of which `c` is the first character.
+fn wide<L: Letters>(mut l: L, letter: [u8], c: u32, em: f32, style: Style, heavy: i64) -> f32 {
+    if scootui.draw.cluster.is_one(letter) { if scootui.draw.cluster.is_unseen(c) { 0.0 } else { l.step(c, em, style, heavy) } } else { l.joined(letter, em, style, heavy) }
+}
+
 /// Controls take no room, and a tab is a space.
-priv fn width<L: Letters>(mut l: L, c: u32, style: Style, s: Setting) -> f32 {
+priv fn width<L: Letters>(mut l: L, letter: [u8], c: u32, style: Style, s: Setting) -> f32 {
     if c >= 0x80 && c < 0xa0 { return 0.0 }
-    l.step(if c == '\t' { ' ' } else { c }, s.em, style, s.heavy) + s.track
+    (if c == '\t' { l.step(' ', s.em, style, s.heavy) } else { wide(mut l, letter, c, s.em, style, s.heavy) }) + s.track
 }
 
 /// Chinese, Japanese and Korean break after any character.
@@ -112,8 +119,8 @@ priv fn row_end<L: Letters>(mut l: L, text: [u8], runs: [Run], from: u64, s: Set
     let (at, k): (u64, u64) = (from, 0)
     while at < text.len() {
         let here = at
-        let c = scootkit.text.next_char(text, mut at)
-        pen += width(mut l, c, style_at(runs, mut k, here), s)
+        let c = scootui.draw.cluster.next(text, mut at)
+        pen += width(mut l, text[here..at], c, style_at(runs, mut k, here), s)
         if pen.round() > s.room.to_f32() { return (good ?? (if here == from { at } else { here }), true) }
         if c == ' ' || c == '\t' { good = .Some(here) } else if breaks_after(c) { good = .Some(at) }
     }
@@ -137,9 +144,9 @@ priv fn shortened<L: Letters>(mut l: L, text: [u8], runs: [Run], from: u64, to: 
     k = 0
     while at < to {
         let here = at
-        let c = scootkit.text.next_char(text, mut at)
+        let c = scootui.draw.cluster.next(text, mut at)
         style = style_at(runs, mut k, here)
-        pen += width(mut l, c, style, s)
+        pen += width(mut l, text[here..at], c, style, s)
         if pen.round() > room { return Row { from, to: here, dots: .Some(style) } }
     }
     Row { from, to, dots: .Some(style) }
@@ -149,12 +156,16 @@ priv fn shortened<L: Letters>(mut l: L, text: [u8], runs: [Run], from: u64, to: 
 pub fn measure<L: Letters>(mut l: L, text: [u8], em: f32) -> i64 {
     let pen: f32 = 0.0
     let at: u64 = 0
-    while at < text.len() { pen += plain(mut l, scootkit.text.next_char(text, mut at), em) }
+    while at < text.len() { pen += plain(mut l, text, mut at, em) }
     pen.ceil().to_i64()
 }
 
 /// On a line of its own no control shows, not even a tab.
-priv fn plain<L: Letters>(mut l: L, c: u32, em: f32) -> f32 { if c < 0x20 || c >= 0x7f && c < 0xa0 { 0.0 } else { l.step(c, em, Style {}, 700) } }
+priv fn plain<L: Letters>(mut l: L, text: [u8], mut at: u64, em: f32) -> f32 {
+    let from = at
+    let c = scootui.draw.cluster.next(text, mut at)
+    if scootui.draw.text.is_control(c) { 0.0 } else { wide(mut l, text[from..at], c, em, Style {}, 700) }
+}
 
 /// As much of `text` as fits on one line, with dots if that is not all.
 pub fn cut_to<L: Letters>(mut l: L, text: str, em: f32, room: i64) -> str {
@@ -165,7 +176,7 @@ pub fn cut_to<L: Letters>(mut l: L, text: str, em: f32, room: i64) -> str {
     let at: u64 = 0
     while at < text.len() {
         let here = at
-        pen += plain(mut l, scootkit.text.next_char(text, mut at), em)
+        pen += plain(mut l, text, mut at, em)
         if pen.round() > left.to_f32() { return "${text[..here]}…" }
     }
     "${text}…"

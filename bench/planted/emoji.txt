@@ -1,0 +1,336 @@
+# Emoji: which characters are one, what a font of pictures says, and what comes of it.
+
+<<<< scootui/draw/cluster.blood  # a flag is two letters
+if !is_second(words, at - 4) && is_flag_half(peek(words, at)) { let _ = scootkit.text.next_char(words, mut at) }; return c
+====
+return c
+>>>>
+
+<<<< scootui/draw/cluster.blood  # three halves are one flag and a half
+c >= 0x1f1e6 && c <= 0x1f1ff
+====
+c >= 0x1f1e7 && c <= 0x1f1ff
+>>>>
+
+<<<< scootui/draw/cluster.blood  # letters are joined as emoji are
+if !emoji || !element || !may_be_picture(peek(words, after)) { break }
+====
+if !element { break }
+>>>>
+
+<<<< scootui/draw/cluster.blood  # a family without end is one letter
+while n < MOST && at
+====
+while at
+>>>>
+
+<<<< scootui/draw/cluster.blood  # a skin belongs to any letter
+emoji && (is_skin(d) || is_tag(d))
+====
+(is_skin(d) || is_tag(d))
+>>>>
+
+<<<< scootui/draw/cluster.blood  # a keycap belongs to any letter
+d == KEYCAP && c < 0x80 || 
+====
+d == KEYCAP || 
+>>>>
+
+<<<< scootui/draw/joins.blood  # one glyph too few is taken away
+for _ in 1..n {
+====
+for _ in 2..n {
+>>>>
+
+<<<< scootui/draw/joins.blood  # the lookups go as the feature names them
+    wanted.sort()
+====
+>>>>
+
+<<<< scootui/draw/joins.blood  # any feature is on
+if !ON.any({ t => t == tag }) { continue }
+====
+>>>>
+
+<<<< scootui/draw/joins.blood  # a row that goes past the end fits
+ || i + parts > glyphs.len()
+====
+>>>>
+
+<<<< scootui/draw/joins.blood  # a table far away is not read
+kind == 7 && 
+====
+kind == 9 && 
+>>>>
+
+<<<< scootui/draw/pictures.blood  # the largest size is always taken
+{ !enough || new < old }
+====
+{ !enough || new > old }
+>>>>
+
+<<<< scootui/draw/pictures.blood  # too small a size will do
+old.to_f32() >= em
+====
+old.to_f32() > em
+>>>>
+
+<<<< scootui/draw/pictures.blood  # of list 2 the first picture is every glyph's
+(k * size, (k + 1) * size, .Some(t + 12))
+====
+(0, size, .Some(t + 12))
+>>>>
+
+<<<< scootui/draw/pictures.blood  # the large measures are the small ones
+18 => (d, d + 8)
+====
+18 => (d, d + 5)
+>>>>
+
+<<<< scootui/draw/pictures.blood  # a picture of any size is read
+ || head.w.to_u64() > MAX_SIDE
+====
+>>>>
+
+<<<< scootui/draw/pictures.blood  # the colors are not multiplied
+sum[k] += from[at + 2 - k].to_i64() * a * share
+====
+sum[k] += from[at + 2 - k].to_i64() * 255 * share
+>>>>
+
+<<<< scootui/draw/pictures.blood  # red is blue
+from[at + 2 - k]
+====
+from[at + k]
+>>>>
+
+<<<< scootui/draw/pictures.blood  # a picture that is as another is none
+id = p.paper.u16(d + 8)
+====
+return .None
+>>>>
+
+<<<< scootui/draw/painted.blood  # a knot may be as deep as it likes
+ || depth > MAX_DEPTH
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # any number of knots
+w.knots > MAX_KNOTS || 
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # any number of canvases
+if w.canvases.len() >= MAX_CANVASES { w.over = true }
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # any amount of work
+if w.work > MAX_WORK + MORE_WORK * (w.em * w.em).to_i64() { w.over = true }
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # a shape within a shape is the inner one alone
+if w.masks.len() > 0 { box = box.meet(w.masks[w.masks.len() - 1].box) }
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # turns come in the other order
+turn.after(own)
+====
+own.after(turn)
+>>>>
+
+<<<< scootui/draw/painted.blood  # the two of a mixture change places
+[at + p.paper.u24(at + 5), at + p.paper.u24(at + 1)]
+====
+[at + p.paper.u24(at + 1), at + p.paper.u24(at + 5)]
+>>>>
+
+<<<< scootui/draw/painted.blood  # a mixture forgets what it is seen through
+    w.masks = move masks
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # colors begin again where they should go back
+if u > 1.0 { 2.0 - u } else { u }
+====
+if u > 1.0 { u - 1.0 } else { u }
+>>>>
+
+<<<< scootui/draw/painted.blood  # the third place leans nothing
+if long > 0.0 { (x1 * x2 + y1 * y2) / long } else { 0.0f32 }
+====
+0.0f32
+>>>>
+
+<<<< scootui/draw/painted.blood  # a cone goes both ways
+if r0 + far * dr >= 0.0 { .Some(far) }
+====
+if true { .Some(far) }
+>>>>
+
+<<<< scootui/draw/painted.blood  # an angle is half of what it is
+(p.paper.small(at + 8) + 1.0) * 180.0, (p
+====
+(p.paper.small(at + 8) + 1.0) * 90.0, (p
+>>>>
+
+<<<< scootui/draw/painted.blood  # a layer that is not there is painted
+w.over || i >= p.paper.u32(list)
+====
+w.over
+>>>>
+
+<<<< scootui/draw/text.blood  # a digit with a sign after it is a picture
+    if all[0] < 0x80 && all.len() == 2 && all[1] == scootui.draw.cluster.AS_PICTURE { return none }
+====
+>>>>
+
+<<<< scootui/draw/text.blood  # who is said to be text is a picture
+.Plain => c | 0x4000_0000
+====
+.Plain => c
+>>>>
+
+<<<< scootui/draw/text.blood  # colors take a byte each pixel
+ * (if colored { 4 } else { 1 })
+====
+>>>>
+
+<<<< scootui/draw/text.blood  # a letter is cut in two
+        out.push_bytes(words[from..at])
+    }
+    scootkit
+====
+        out.push_bytes(words[from..from + 4])
+    }
+    scootkit
+>>>>
+
+<<<< scootui/draw/font.blood  # what an emoji was made of is kept
+    f.have = move before
+    f.data.truncate(start)
+====
+    f.have = move before
+>>>>
+
+<<<< scootui/draw/strip.blood  # half a picture begins at its left
+tile.stamp_colors(left + from, top + y, t.coverage[(row + from * 4)
+====
+tile.stamp_colors(left + from, top + y, t.coverage[(row + 0 * from)
+>>>>
+
+<<<< scootui/draw/strip.blood  # a font of no use stays open
+    t.files.truncate(last)
+====
+>>>>
+
+<<<< scootui/draw/soft.blood  # a picture is drawn whole where the words are half seen
+((py - y) * width + seen.x - x) * 4, seen.w, alpha)
+====
+((py - y) * width + seen.x - x) * 4, seen.w, 255)
+>>>>
+
+<<<< scootui/spare.blood  # any font of pictures is good enough
+if t.files[t.files.len() - 1].glyph(SMILE) != 0 { return true }
+====
+return true
+>>>>
+
+<<<< scootui/spare.blood  # a machine without one is asked again and again
+    t.no_pictures = true
+====
+>>>>
+
+<<<< scootui/spare.blood  # a font that came later is never seen
+    t.no_pictures = false
+====
+>>>>
+
+<<<< scootui/spare.blood  # what was found is looked for again
+if s.colored { try
+====
+if false { try
+>>>>
+
+<<<< scootui/draw/painted.blood  # shapes that are not seen cost nothing
+    if !w.spend(ENTRY * (parts.parts + 1).to_i64() + (f.data.len() - held).to_i64() * 4 + parts.points.to_i64() * 8) { return false }
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # what is got from the file costs nothing
+(f.data.len() - held).to_i64() * 4
+====
+(f.data.len() - held).to_i64() * 0
+>>>>
+
+<<<< scootui/draw/painted.blood  # thin shapes cost nothing
+w.pen.ink(w.scale, w.scale).to_i64() * 2
+====
+0
+>>>>
+
+<<<< scootui/draw/painted.blood  # reading the file again and again costs nothing
+    if w.over || p.paper.is_over() { return .Refused }
+    w.trimmed(mut out)
+====
+    if w.over { return .Refused }
+    w.trimmed(mut out)
+>>>>
+
+<<<< scootui/draw/paper.blood  # a new emoji pays for those before it
+p.names = [0; 32]; p.reads = 0 }
+====
+p.names = [0; 32] }
+>>>>
+
+<<<< scootui/draw/cff.blood  # the steps of a program are not told
+    pen.steps = r.steps
+====
+>>>>
+
+<<<< scootui/draw/joins.blood  # a letter is looked for without end
+                if looks > MAX_LOOKS { return }
+====
+>>>>
+
+<<<< scootui/draw/cluster.blood  # the second half of a flag begins another
+!is_second(words, at - 4) && 
+====
+>>>>
+
+<<<< scootui/draw/panel.blood  # a letter is marked from its middle
+if at <= first { from = at }
+====
+if at <= first { from = first }
+>>>>
+
+<<<< scootui/spare.blood  # any smile will do
+if t.files[t.files.len() - 1].glyph(SMILE) != 0
+====
+if t.stand_in(SMILE, 0).id != 0
+>>>>
+
+<<<< scootui/spare.blood  # the font of emoji is opened again for each that it lacks
+ && !has_pictures(t) && 
+====
+ && 
+>>>>
+
+<<<< scootui/spare.blood  # what an emoji is made of is looked for elsewhere
+left.retain({ c => !draws(t, c) })
+====
+let _ = draws(t, 0)
+>>>>
+
+<<<< scootui/draw/painted.blood  # a program is counted as if it were points
+if f.cff is .None { let _ = parts.adds(f, id, 0) }
+====
+let _ = parts.adds(f, id, 0)
+>>>>
+
+<<<< scootui/draw/painted.blood  # how long a program runs costs nothing
+    if !w.spend(w.pen.toil()) { return false }
+====
+>>>>

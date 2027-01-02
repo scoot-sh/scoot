@@ -25,7 +25,8 @@ license=('MIT')
 depends=('glibc' 'libgcc')
 makedepends=('cargo' 'cargo-deny' 'git' 'wayland' 'wayland-protocols')
 optdepends=('systemd: run the bar as a user unit (scootbar.service)'
-            'ttf-dejavu: sans font the bar finds on its own')
+            'ttf-dejavu: sans font the bar finds on its own'
+            'noto-fonts-emoji: emoji in color')
 install=scootbar.install
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/scoot-sh/scoot/archive/refs/tags/v$pkgver.tar.gz")

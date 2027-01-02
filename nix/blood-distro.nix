@@ -182,6 +182,13 @@ let
       suse = "dejavu-fonts";
       arch = "ttf-dejavu";
     };
+    # Without one an emoji is a box, or a plain outline.
+    emoji = {
+      deb = "fonts-noto-color-emoji";
+      rpm = "google-noto-color-emoji-fonts";
+      suse = "google-noto-coloremoji-fonts";
+      arch = "noto-fonts-emoji";
+    };
   };
   # Another of these packages, started by its name.
   ours = name: {
@@ -272,6 +279,7 @@ let
       needs = [ from.xkbcommon ];
       wants = [
         from.font
+        from.emoji
         (ours "scootnotify")
       ];
       files =
@@ -298,6 +306,7 @@ let
       wants = [
         from.compose
         from.font
+        from.emoji
         from.foot
       ];
     };
@@ -306,6 +315,7 @@ let
       wants = [
         from.compose
         from.font
+        from.emoji
         from.bus
       ];
       files = format: doc: [
