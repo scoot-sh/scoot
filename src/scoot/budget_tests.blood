@@ -176,11 +176,25 @@ test "what hides others has no time beside what its client and all have" {
     assert cost_of(p, 1) == plain && cost_of(p, 2) > most * 9 / 10 && cost_of(p, 3) > most * 9 / 10
 }
 
+test "of a GPU's time what is hidden takes nothing from what is seen" {
+    let (left, right) = (scoot.world.Rect { x1: W / 2, ..ALL }, scoot.world.Rect { x0: W / 2, ..ALL })
+    for hidden in [0u64, 1, 4] {
+        let (p, w) = (Plan.new(), world(1))
+        p.copies = true
+        for i in 0..7u64 { p.pieces.push(scoot.world.Piece { seen: left, whole: left, ..layer(0, i + 1, 20) }) }
+        for i in 0..hidden { p.pieces.push(scoot.world.Piece { seen: right, whole: right, ..layer(0, i + 100, 80) }) }
+        p.pieces.push(scoot.world.Piece { seen: right, whole: right, solid: right, ..layer(0, 99, 1) })
+        p.keep_affordable(w, W * H)
+        assert keys(p) == [1, 2, 3, 4, 5, 6, 7, 99]
+    }
+}
+
 test "whatever programs pile up, one that needs little is seen, and the time is kept" {
     assert prove.flaw(verify.check(seed: 77, trials: 3000) { mut t =>
         let n = 1 + t.pick(12)
         let (p, w) = (Plan.new(), world(n))
         if t.pick(4) == 0 { w.x.client = 0 }
+        p.copies = t.pick(3) == 0
         for i in 0..1 + t.pick(40) {
             let c = t.pick(n).to_u32()
             for j in 0..1 + t.pick(1u64 << t.pick(7)) {
@@ -190,11 +204,11 @@ test "whatever programs pile up, one that needs little is seen, and the time is 
         }
         let before = p.pieces.clone()
         p.keep_affordable(w, W * H)
-        let (most, one, sum, of_x, active) = (W * H * MOST, 0i64, 0i64, 0i64, 0i64)
+        let (most, one, sum, of_x, active) = (p.budget(W * H), 0i64, 0i64, 0i64, 0i64)
         let needs: Vec<i64> = Vec.filled(n, 0)
-        for x in before { needs[x.spot.client] += x.cost(false); one = std.num.max(one, x.cost(false)) }
+        for x in before { needs[x.spot.client] += x.cost(p.copies); one = std.num.max(one, x.cost(p.copies)) }
         for k in needs { if k > 0 { active += 1 } }
-        for x in p.pieces { if w.is_x(x.spot.client) { of_x += x.cost(false) } else { sum += x.cost(false) } }
+        for x in p.pieces { if w.is_x(x.spot.client) { of_x += x.cost(p.copies) } else { sum += x.cost(p.copies) } }
         let good = sum <= most * MOST_OF_ALL + one && of_x <= most * MOST_OF_X + one
         // Who needs no more than an even part of what is sure to be left has all that is not hidden.
         let all = keys(p)

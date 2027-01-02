@@ -75,7 +75,8 @@ fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
         i -= 1
         if k < p.sure.len() && p.sure[k] == i { k += 1; continue }
         let x = p.pieces[i]
-        if !x.is_drawn_for_client() { continue }
+        // What lay hidden is gone already, and counts no more.
+        if !x.is_drawn_for_client() || x.seen.is_empty() { continue }
         let s = p.shares[x.spot.client]
         if s.all <= s.most { continue }
         if s.shut { p.pieces[i].seen = scoot.world.Rect {}; continue }
@@ -148,7 +149,7 @@ priv fn Plan.deal_out(mut p: Plan, w: scoot.world.World, most: i64, all: i64) ->
 }
 
 /// Of one client; of X it is more, and of all together too.
-priv fn Plan.budget(p: Plan, pixels: i64) -> i64 { std.num.max(std.num.max(pixels, LEAST) * MOST, if p.copies { MOST_COPIED } else { 0 }) }
+fn Plan.budget(p: Plan, pixels: i64) -> i64 { std.num.max(std.num.max(pixels, LEAST) * MOST, if p.copies { MOST_COPIED } else { 0 }) }
 
 /// Leaves out the lowest pieces of a pointer's picture that is more than a pointer.
 fn keep_pointer(mut pieces: Vec<scoot.world.Piece>) {

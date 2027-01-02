@@ -196,3 +196,9 @@ std.num.max(most - s.sure, 0)
 ====
 most
 >>>>
+
+<<<< scoot/budget.blood  # a hidden picture that is left out still takes a GPU's time from the others
+ || x.seen.is_empty() { continue }
+====
+ { continue }
+>>>>
