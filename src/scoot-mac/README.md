@@ -43,7 +43,7 @@ Linux has a rim of its own, the compositor, and uses none of this. Another syste
 - **Nothing is polled** but the mouse button, while one is held on a window that moves. With no news it does not wake.
 
 `live/live.py` plays with it on a real Mac, and asks the window server what came of it. Only the CI job "Mac" runs it, when someone starts it: no change waits for a Mac.
-On 2027-01-02, on one of GitHub's with macOS 26.7.3 and five windows: in place 25 to 95 ms after a command (two runs), 10 MB of memory, at most 10 ms of processor time in 10 idle seconds.
+On 2027-01-02, on one of GitHub's with macOS 26.7.3 and five windows: in place 25 to 118 ms after a command (three runs), 10 MB of memory, at most 10 ms of processor time in 10 idle seconds.
 
 ## Known limits
 
