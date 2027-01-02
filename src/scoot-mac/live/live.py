@@ -63,9 +63,11 @@ def settle(hands, scoot, limit=5.0):
     """How long until what is seen is what was asked for."""
     start, seen = time.monotonic(), None
     while time.monotonic() - start < limit:
-        want = sorted(w[:4] for w in scoot.windows())
         seen = Seen(hands)
-        have = sorted(seen.panes.values())
+        # macOS keeps a title bar above the Dock: a hidden window counts by what shows across.
+        level = lambda r: (r[0], 0, *r[2:]) if r[0] >= seen.screen[2] - 1 or r[0] + r[2] <= 1 else tuple(r)
+        want = sorted(level(w[:4]) for w in scoot.windows())
+        have = sorted(level(r) for r in seen.panes.values())
         if len(want) == len(have) and all(abs(a - b) <= 2 for w, h in zip(want, have) for a, b in zip(w, h)):
             return (time.monotonic() - start) * 1000, seen
     print("     asked", want, "\n     seen ", have)
@@ -76,6 +78,7 @@ def main():
     if os.environ.get("SCOOT_LIVE") != "yes":
         sys.exit(__doc__)
     program, pictures = sys.argv[1:3]
+    signal.alarm(150)  # It takes one.
     os.makedirs(pictures, exist_ok=True)
     hands = os.path.join(pictures, "hands")
     subprocess.run(["xcrun", "clang", "-fobjc-arc", os.path.join(HERE, "hands.m"), "-framework", "AppKit", "-o", hands], check=True)
@@ -93,7 +96,7 @@ def main():
         say(ms is not None and sorted(seen.panes) == names, "takes the five windows that are open")
         picture("tiled")
         peek = [(n, seen.shown(n)) for n in names if n not in seen.visible()]
-        say(all(min(s) <= 1 for _, s in peek), f"hidden windows show a point at most: {peek}")
+        say(all(s[0] <= 1 for _, s in peek), f"hidden windows show a point at most: {peek}")
 
         times = []
         for line in ["focus-column left"] * 4 + ["focus-column right"] * 3 + ["move-column left", "cycle-column-width", "cycle-column-width", "consume-or-expel left", "focus-window down", "focus-window up", "toggle-maximize", "toggle-maximize"]:
@@ -107,7 +110,8 @@ def main():
             say(right, f"{line}: {'never' if ms is None else round(ms)} ms, {seen.visible()} seen, {seen.order[0]} in front")
             if ms is not None:
                 times.append(ms)
-        print(f"     settled in {min(times):.0f} to {max(times):.0f} ms, half of them within {sorted(times)[len(times) // 2]:.0f}")
+        if times:
+            print(f"     settled in {min(times):.0f} to {max(times):.0f} ms, half of them within {sorted(times)[len(times) // 2]:.0f}")
         picture("moved")
 
         scoot.tell("focus-workspace down")

@@ -4,7 +4,7 @@ name: Mac
 
 on:
   pull_request:
-    paths: ["src/scoot-mac/**", "scripts/mac-build", ".github/workflows/mac.yml"]
+    paths: ["src/scoot-mac/**", "!src/scoot-mac/**.md", "scripts/mac-build", ".github/workflows/mac.yml"]
   push:
     branches: [claude/project-thread-slnxrn]
   workflow_dispatch:
