@@ -164,7 +164,7 @@ pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
             _ => {
                 // The keys that are down leave no room for a number.
                 if m[0] & 0x7f != KEYS_DOWN { w.seen = reached(w, u16_at(m, 2)) }
-                if w.hand.xkb_event != 0 && m[0] == w.hand.xkb_event { map_changed(mut w) } else if m[0] & 0x7f == 9 { strayed(mut w, u32_at(m, 4), m[1]) } else { happened(mut w, event(m, w.owners)) }
+                if w.hand.xkb_event != 0 && m[0] == w.hand.xkb_event { map_changed(mut w) } else { happened(mut w, event(m, w.owners)) }
             }
         }
     }

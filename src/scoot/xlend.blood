@@ -5,9 +5,10 @@ namespace scoot.world
 
 pub fn World.is_x_window(w: World, id: u64) -> bool { if w.window_at(id) is .Some(i) { w.windows[i].x != 0 } else { false } }
 
-priv fn World.lendable_x(w: World, id: u64) -> u64 fails { Unlent } {
+priv fn World.lendable_x(w: World, id: u64, scrolls: bool) -> u64 fails { Unlent } {
     let i = w.lendable(id)?
     if !w.x.wm.hand.is_able() { fail Unlent { why: "refused: this X server cannot give input to one window alone (it lacks XTEST, XInput 2 or XKB); focus window ${id} and use `key`, `type` or `pointer`" } }
+    if !scrolls && w.x.wm.is_beside_user(w.windows[i].x) { fail Unlent { why: "refused: the user is in another window of the program of window ${id}, and a menu that opened would take what they type; wait until they are in another program, or focus window ${id}" } }
     i
 }
 
@@ -15,7 +16,7 @@ priv fn busy(id: u64) -> Unlent { Unlent { why: "refused: the X server has not r
 
 /// Presses keys in X window `id`, by X's numbers, on layout `group`.
 pub fn World.lend_x_keys(mut w: World, id: u64, move keys: Vec<(u8, bool)>, group: u32) fails { Unlent } {
-    let i = w.lendable_x(id)?
+    let i = w.lendable_x(id, false)?
     if !w.x_takes_keys(i) { fail Unlent { why: "refused: the program of window ${id} takes no keyboard" } }
     let x = w.windows[i].x
     if !w.x.wm.lend_keys(x, move keys, group) { fail busy(id) }
@@ -31,12 +32,12 @@ pub fn World.x_has_keys(w: World, id: u64) -> bool {
     w.windows[i].x != 0 && w.seat.keyboard == at && w.has_id(at) && w.x.wm.focused() == w.windows[i].x && w.x.wm.hand.is_settled()
 }
 
-/// Bounded: asked for with a window of its.
+/// Asked for with a window of its.
 pub fn World.x_client(w: World) -> u64 { w.x.client.to_u64() }
 
 /// Presses buttons, each so many times, at (`x`, `y`) in X window `id` or in a menu there.
 pub fn World.lend_x_buttons(mut w: World, id: u64, x: f64, y: f64, buttons: Vec<(u8, u64)>) fails { Unlent } {
-    let i = w.lendable_x(id)?
+    let i = w.lendable_x(id, !buttons.any({ b => b.0 < 4 || b.0 > 7 }))?
     let (c, s, g, own) = (w.windows[i].client, w.windows[i].surface, w.windows[i].geometry, w.windows[i].x)
     let k = w.x.scale.to_f64()
     let (left, top) = (narrow(((x + g.x0.to_f64()) * k).to_i64()), narrow(((y + g.y0.to_f64()) * k).to_i64()))

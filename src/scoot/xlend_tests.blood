@@ -101,6 +101,20 @@ test "no press comes between those of the user in the same program" {
     assert b.press(0, 20.0, 10.0) == ""
 }
 
+test "another window of the user's X program takes the wheel only, until they leave" {
+    let b = pair_up(120)
+    let next = b.more(1, false, 200)
+    b.to_front(1)
+    assert b.tap(next).contains("the user is in another window of the program") && b.press(next, 5.0, 5.0).contains("focus window ${b.id(next)}") && b.t.played.is_empty()
+    for (buttons, lands) in [([(4u8, 1u64), (6, 1)], true), ([(7, 2), (5, 1)], true), ([(5, 1), (8, 1)], false)] {
+        let (took, buttons) = (true, buttons.to_vec())
+        b.w.lend_x_buttons(b.id(next), 5.0, 5.0, buttons) catch { Unlent { why } => { took = false } }
+        assert b.run() == "" && took == lands
+    }
+    b.to_front(0)
+    assert b.tap(next) == "" && b.press(next, 5.0, 5.0) == ""
+}
+
 test "the user's pointer is back in its place after a press in the program in front" {
     for scale in [120i64, 240] {
         let b = pair_up(scale)

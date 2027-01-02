@@ -48,7 +48,6 @@ pub const STRUCTURE: u32 = 0x20000
 pub const SUBSTRUCTURE: u32 = 0x80000
 pub const REDIRECT: u32 = 0x100000
 pub const PROPERTY: u32 = 0x400000
-const FOCUSES: u32 = 0x200000
 /// What a window manager must hear of the screen's own window.
 pub const ON_ROOT: u32 = SUBSTRUCTURE | REDIRECT
 

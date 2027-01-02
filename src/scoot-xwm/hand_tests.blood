@@ -165,28 +165,23 @@ test "a press in the program that the user is in is the user's own, and so is th
     assert rest(mut t) == "" && t.leads.is_empty() && t.focus == APP
 }
 
-test "another window of the user's program does not keep the focus that a press gave it" {
+test "another window of the user's program gets a wheel's steps and nothing that opens a menu" {
     let t = two()
     let more = beside(mut t, OTHER)
-    for (waits, at) in [(0u64, OTHER), (A_WHILE, more)] {
-        assert t.w.lend_presses(more, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && rest(mut t) == ""
-        for detail in [5u8, 0] {
-            t.focus = more
-            t.w.now += waits
-            t.event(more, FOCUSES, 9, detail, [more, 0])
-            t.run()
-            assert t.broken == "" && t.focus == (if detail == 5 { more } else { at })
-        }
-        // And once only.
-        t.focus = more
-        t.event(more, FOCUSES, 9, 0, [more, 0])
-        t.run()
-        assert t.focus == more
-        t.focus = OTHER
+    assert t.w.is_beside_user(more) && !t.w.is_beside_user(OTHER) && !t.w.is_beside_user(APP)
+    for (button, lands) in [(1u8, false), (3, false), (8, false), (4, true), (7, true)] {
+        t.played.clear()
+        assert t.w.lend_presses(more, [Press { x: 5, y: 5, button }], Box4 {}) && rest(mut t) == "" && t.played.is_empty() != lands && t.leads.is_empty()
     }
-    // Keys for it leave it the user's where it was.
-    let before = t.focuses
-    assert t.w.lend_keys(more, tap(38), 0) && rest(mut t) == "" && t.focus == OTHER && t.focuses == before + 2 && t.leads.is_empty()
+    // Nor what was asked for before the user came to the other window.
+    for came in [false, true] {
+        t.w.focus(APP)
+        assert rest(mut t) == ""
+        t.played.clear()
+        assert t.w.lend_presses(more, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && t.w.lend_keys(more, tap(38), 0)
+        if came { t.w.focus(OTHER) }
+        assert rest(mut t) == "" && t.played.len() == (if came { 0u64 } else { 4 })
+    }
 }
 
 test "a program whose dialog went goes by the user's pointer again all the same" {
@@ -225,19 +220,26 @@ test "a menu that was left open lets go of the program when the user comes, and 
 }
 
 test "a menu that the agent opened where the user was has nothing of what is typed elsewhere" {
-    let t = two()
-    for (pressed, there) in [(true, true), (true, false), (false, true)] {
-        t.w.focus(OTHER)
-        assert rest(mut t) == ""
-        if pressed { assert t.w.lend_presses(OTHER, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && rest(mut t) == "" }
-        t.holder = OTHER
-        // The user uses it: then it is no longer the agent's.
-        if !there { t.w.own_again(OTHER) }
-        // No other program of X has the keyboard.
-        t.w.focus(0)
-        assert rest(mut t) == "" && t.holder == OTHER
-        t.w.focus(APP)
-        assert rest(mut t) == "" && (t.holder == 0) == (pressed && there)
+    for how in 0u64..4 {
+        let t = two()
+        let more = beside(mut t, OTHER)
+        for (used, to) in [(false, APP), (true, APP), (true, more)] {
+            t.w.focus(OTHER)
+            assert rest(mut t) == ""
+            // By a click, by keys here, by keys of the user's own keyboard, and not by the agent.
+            if how == 0 { assert t.w.lend_presses(OTHER, [Press { x: 5, y: 5, button: 1 }], Box4 {}) }
+            if how == 1 { assert t.w.lend_keys(OTHER, tap(38), 0) }
+            if how == 2 { t.w.note_own_keys(OTHER) }
+            assert rest(mut t) == ""
+            t.holder = OTHER
+            // A key with which the user leaves counts as use of it.
+            if used { t.w.own_again(OTHER) }
+            // No other program of X has the keyboard, and then the same window has it again.
+            for id in [0u32, OTHER] { t.w.focus(id); assert rest(mut t) == "" && t.holder == OTHER }
+            t.w.focus(to)
+            assert rest(mut t) == "" && (t.holder == 0) == (how < 3)
+            t.holder = 0
+        }
     }
 }
 

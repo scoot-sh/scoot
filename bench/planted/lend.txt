@@ -238,9 +238,9 @@ false { return false }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a window that has gone is waited for
-{ drop_errand(mut w); continue }
+>= MOST_TRIES { drop_errand(mut w); continue }
 ====
-{ return }
+>= MOST_TRIES { return }
 >>>>
 
 <<<< scoot-xwm/pick.blood  # an X11 program that got such input cannot copy
@@ -331,9 +331,9 @@ if key > 9999 { fail
 >>>>
 
 <<<< scoot-xwm/hand.blood  # an old toolkit's menu for a click where the user is locks the user or the agent out
-w.hand.errands[0].keys.is_empty() && w.has_user(window) && breaking_pair(w) is .Some(_) {
+if is_for_user(w, w.hand.errands[0]) { press_for_user
 ====
-false {
+if false { press_for_user
 >>>>
 
 <<<< scoot-xwm/hand.blood  # keys for the program that the user is in have it go by the agent's pointer
@@ -368,14 +368,15 @@ let _ = other
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened has what the user types elsewhere
-    if !left { return }
+    if w.hand.shared == 0 || w.hand.shared == window { return }
 ====
-    if left || !left { return }
+    if w.hand.shared == 0 || w.hand.shared != 0 { return }
 >>>>
 
-<<<< scoot-xwm/hand.blood  # a menu that the user took over is closed to them when they look elsewhere
-    if w.hand.pressed != 0 && w.same_client(w.hand.pressed, window) { w.hand.pressed = 0 }
+<<<< scoot-xwm/hand.blood  # a menu that the agent opened has what the user types in another window of its program
+w.hand.shared == window { return }
 ====
+w.same_client(w.hand.shared, window) { return }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # the server refuses the keymap of a layout with few types
@@ -389,17 +390,14 @@ const LEAST_TYPES: u8 = 1
 ====
 >>>>
 
-<<<< scoot-xwm/hand.blood  # a program keeps the focus in a window that the agent pressed
-    if w.now < w.hand.strays_until && id != w.focused
+<<<< scoot-xwm/hand.blood  # a menu in a window that the user is not in has what they type, as it was asked for before
+        if w.is_beside_user(window) && !w.hand.errands[0].is_scroll() { drop_errand(mut w); continue }
 ====
-    if false && id != w.focused
 >>>>
 
-<<<< scoot-xwm/hand.blood  # a program that insists on the focus and this side take turns for ever
-    w.hand.strays = 0
-    if w.now
+<<<< scoot-xwm/hand.blood  # a menu that the agent opened by a key has what the user types elsewhere
+    w.hand.shared = id
 ====
-    if w.now
 >>>>
 
 <<<< scoot-xwm/hand.blood  # the user's pointer stays where the agent pressed
@@ -436,6 +434,47 @@ w.x.wm.same_client(w.x.pressed, own)
 >>>>
 
 <<<< scoot/lend.blood  # a new X11 window for keys where the user is takes the focus
-    if w.is_x(c) { let x = w.x_at(l.spot); w.x.wm.note_loan(x); return }
+    if w.is_x(c) { let x = w.x_at(l.spot); w.x.wm.note_own_keys(x); return }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that the agent opened by the user's own keyboard has what they type elsewhere
+    w.hand.shared = window
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that the agent opened by a click has what the user types elsewhere
+    if e.window == w.focused { w.hand.shared = e.window }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a wheel's step is refused as if it opened a menu
+p.button < 4 || p.button > 7
+====
+p.button != 0
+>>>>
+
+<<<< scoot/xlend.blood  # the agent is not told that the user is in the program
+    if !scrolls && w.x.wm.is_beside_user(w.windows[i].x) { fail
+====
+    if false { fail
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu is the user's once they used it, and a key with which they leave is such use
+    lead_no_more(mut w, window)
+}
+
+/// Whether the user's focus
+====
+    lead_no_more(mut w, window)
+    w.hand.shared = 0
+}
+
+/// Whether the user's focus
+>>>>
+
+<<<< scoot-xwm/hand.blood  # nothing can end what a menu holds that the agent opened by the user's keyboard
+        w.hand.pairs.push(Pair {})
+        make(mut w, 0)
 ====
 >>>>

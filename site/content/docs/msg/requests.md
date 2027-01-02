@@ -152,7 +152,7 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
 - `type` types all of the text or, when it cannot, none of it.
 - A menu that it opens stays open while you work elsewhere, and gets the keys
   sent to its window. When you focus the window, it becomes a menu like any
-  other.
+  other. X11 menus differ, see below.
 - Copy and paste work, by key and by mouse, and share the one clipboard with
   you. The program may copy for up to 10 seconds after the input.
 - A program cannot use it to bring itself to the front. A window that the
@@ -190,11 +190,14 @@ X11 windows (`--xwayland`) take the same input, with a few differences:
 - To an X11 program the input comes from a keyboard and pointer of its own,
   which `xinput` lists as "scoot agent 1" to "scoot agent 6". A program that
   listens to one device only does not hear it.
-- In the program you are in yourself, a click comes from your own pointer. The
+- In the window you are in yourself, a click comes from your own pointer. The
   program sees it go to the click and come back; on the screen it does not
   move. Such a click is also refused while a button or a pointer lock is held
   in any other X11 program.
-- When you leave a program in which such a click opened a menu, or come to one,
+- The other windows of the program you are in take only a scroll. Keys and
+  clicks for them are refused, since a menu they open would take what you type.
+- While a menu that such input opened is up in the window you are in, it hears
+  what you type, as if you had opened it. When you go to another X11 window,
   the menu stays but stops holding the keyboard and the pointer. Any other X11
   menu that is open then stops too.
 - While menus that such input opened are up in six X11 programs, a seventh gets
