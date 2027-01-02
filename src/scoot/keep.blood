@@ -37,13 +37,14 @@ fn place_of(config: str, named: Option<str>) -> scoot.saved.Place needs { std.sy
 fn read_kept(place: scoot.saved.Place, mut far: scootkit.disks.Disks, before: [u8]) -> scoot.saved.Kept needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     let k = scoot.saved.Kept { place: place.clone() }
     let .Some(path) = place.path else {
-        if place.usual is .Some(_) { k.wrong = place.why.clone(); scoot.log.warn("config: ${k.wrong}") }
+        if place.usual is .Some(_) { k.wrong = place.why.clone(); k.text = before.to_vec(); scoot.log.warn("config: ${k.wrong}") }
         return k
     }
     if far.want([path.clone(), place.config.clone()]) && same_file(path, place.config) {
         k.place.path = .None
         k.place.why = "settings.file is the config itself, which scoot never writes"
         k.wrong = k.place.why.clone()
+        k.text = before.to_vec()
         scoot.log.warn("config: ${k.wrong}")
         return k
     }
