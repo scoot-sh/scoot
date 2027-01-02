@@ -100,7 +100,8 @@ scoot msg set outputs.DP-1.mode 2560x1440 --try 15000   # milliseconds
 scoot msg set --keep                                    # or --undo
 ```
 
-A second `--try` replaces the first, and a reload ends it.
+A second `--try` joins the first and starts the time again, so both are kept or
+go back together. A reload ends it.
 
 ## Reloading the config
 

@@ -8,7 +8,7 @@
 <<<< scootsettings/desk.blood  # a corner is no way across
         let (wide, high) = (std.num.max(std.num.min(to.w, o.w) / 4, 1), std.num.max(std.num.min(to.h, o.h) / 4, 1))
 ====
-        let (wide, high) = (0, 0)
+        let (wide, high): (i64, i64) = (0, 0)
 >>>>
 
 <<<< scootsettings/desk.blood
@@ -45,7 +45,7 @@ _ => {} }
 >>>>
 
 <<<< scootsettings/app.blood
-            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.trial = .None; a.call() }
+            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.expire(); a.call() }
 ====
             .Second => {}
 >>>>
@@ -62,7 +62,7 @@ _ => {} }
 >>>>
 
 <<<< scootsettings/app.blood  # nothing is asked again after a change
-            a.link.refresh()
+            a.refresh()
         }
 ====
         }
@@ -109,9 +109,8 @@ pub fn Painter.forget(mut p: Painter) { p.was.clear() }
 >>>>
 
 <<<< scootsettings/link.blood
-    if !l.waits_for(.Settings) { let _ = l.ask(.Settings, .Settings) }
+    if l.waits_for(.Outputs) || l.waits_for(.Settings) { l.again = true; return l.is_open() }
 ====
-    let _ = l.ask(.Settings, .Settings)
 >>>>
 
 <<<< scootsettings/link.blood
@@ -142,6 +141,50 @@ pub fn Painter.forget(mut p: Painter) { p.was.clear() }
 
 <<<< scootsettings/ui.blood  # another screen is chosen when one comes before it
     u.screen = u.facts.screens.find_index({ s => s.name == name }) ?? 0
+====
+>>>>
+
+<<<< scootsettings/model.blood  # the layout that the session began with is lost
+    if (if own { f.rows[i].value } else { f.rows[i].default }) is .Some(v) { v.clone() } else { "" }
+====
+    if f.rows[i].value is .Some(v) { v.clone() } else { "" }
+>>>>
+
+<<<< scootsettings/model.blood  # a pixel too short
+std.f64.ceil(n.to_f64() /
+====
+std.f64.floor(n.to_f64() /
+>>>>
+
+<<<< scootsettings/model.blood  # the scale stays when the resolution goes back
+(trying || c.key.ends_with(".mode"))
+====
+c.key.ends_with(".mode")
+>>>>
+
+<<<< scootsettings/ui.blood  # two quick changes begin with the same
+    for c in changes { u.facts.take(c) }
+====
+>>>>
+
+<<<< scootsettings/ui.blood  # a screen is moved from where it was only tried
+    u.returning = true
+====
+>>>>
+
+<<<< scootsettings/app.blood  # an old answer undoes what was just set
+        .Settings(_) | .Outputs(_) if old => {}
+====
+>>>>
+
+<<<< scootsettings/app.blood
+                if !sh.keyboard.chord() && (keysym == W || keysym == Q) { a.over = true }
+====
+                if keysym == W || keysym == Q { a.over = true }
+>>>>
+
+<<<< scoot/keep.blood  # a second trial ends the first
+            if s.kept.trial is .Some(t) { for x in t.changes { if !changes.any({ c => c.key == x.key }) { all.push(x.clone()) } } }
 ====
 >>>>
 

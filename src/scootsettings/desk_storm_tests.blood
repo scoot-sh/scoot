@@ -1,0 +1,82 @@
+/// Screens that are sized, moved, tried and taken back in any order, by a scoot that
+/// answers when it has time: at rest they touch and lie over none.
+namespace scootsettings.ui
+
+/// What scoot holds of the screens: what is saved, and what is tried over that.
+struct Held {
+    saved: Vec<ipc.SettingChange> = []
+    tried: Vec<ipc.SettingChange> = []
+}
+
+priv fn lay_over(mut on: Vec<ipc.SettingChange>, changes: [ipc.SettingChange]) {
+    on.retain { x => !changes.any({ c => c.key == x.key }) }
+    for c in changes { on.push(c.clone()) }
+}
+
+priv fn Held.does(mut h: Held, d: Do) {
+    match d {
+        .Keep { keep } => { if keep { let all = h.tried.clone(); lay_over(mut h.saved, all) }; h.tried.clear() }
+        .Set { changes, tried: true } => lay_over(mut h.tried, changes)
+        .Set { changes, .. } => { lay_over(mut h.saved, changes); h.tried.retain { x => !changes.any({ c => c.key == x.key }) } }
+    }
+}
+
+priv fn Held.value(h: Held, key: str) -> Option<str> {
+    for all in [h.tried.clone(), h.saved.clone()] { for c in all { if c.key == key { return c.value.clone() } } }
+    .None
+}
+
+/// What the window is told then.
+priv fn Held.tell(h: Held, mut u: Ui) {
+    let s = scootsettings.sample.settings()
+    for r in mut s.settings { if h.value(r.key) is .Some(v) { r.value = .Some(v); r.source = .Settings } }
+    if !h.tried.is_empty() { s.trial_ms = .Some(9000) }
+    u.learn(s, 0)
+    let (all, x): (Vec<ipc.OutputSnapshot>, i32) = ([], 0)
+    for name in ["DP-1", "eDP-1"] {
+        let (w, h2): (i64, i64) = if h.value("outputs.${name}.mode") == Option<str>.Some("1280x720") { (1280, 720) } else { (1600, 1000) }
+        let scale = std.num.parse_f64(h.value("outputs.${name}.scale") ?? "1") ?? 1.0
+        let o = scootsettings.sample.screen(name, 0, 1600, 1000)
+        for m in mut o.modes { m.current = m.width.to_i64() == w }
+        o.scale = scale
+        o.rect.width = scootsettings.model.on_desk(w, scale).to_i32()
+        o.rect.height = scootsettings.model.on_desk(h2, scale).to_i32()
+        o.rect.x = x
+        if h.value("outputs.${name}.position") is .Some(p) { let at = p.split(","); o.rect.x = (std.num.parse_i64(at[0]) ?? 0).to_i32(); o.rect.y = (std.num.parse_i64(at[1]) ?? 0).to_i32() }
+        x = o.rect.x + o.rect.width
+        all.push(o)
+    }
+    let _ = u.see(all)
+}
+
+priv fn touch(a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> bool {
+    let (x, y) = (std.num.min(a.right(), b.right()) - std.num.max(a.x, b.x), std.num.min(a.bottom(), b.bottom()) - std.num.max(a.y, b.y))
+    x == 0 && y > 0 || y == 0 && x > 0
+}
+
+test "however screens are sized, moved and tried, the pointer gets from each to the next" {
+    for seed in 0..200u64 {
+        let t = std.tape.fresh(seed)
+        let u = scootsettings.sample.ui(.Displays)
+        let h = Held {}
+        if t.pick(4) > 0 { h.saved = [ipc.SettingChange { key: "outputs.DP-1.position", value: .Some("0,0") }, ipc.SettingChange { key: "outputs.eDP-1.position", value: .Some("1600,0") }] }
+        h.tell(mut u)
+        for _ in 0..30 {
+            match t.pick(9) {
+                0 => u.press(.Screen(t.pick(2)))
+                1 | 2 => u.press(.Step { row: 2, at: t.pick(4) })
+                3 | 4 => { u.press(.Row(1)); u.press(.Choice(t.pick(2))) }
+                5 | 6 => { let i = t.pick(2); u.focus = .Screen(i); u.key([scootkit.keysyms.LEFT, scootkit.keysyms.RIGHT, scootkit.keysyms.UP, scootkit.keysyms.DOWN][t.pick(4)], true, [], []) }
+                7 => if u.trial is .Some(_) { u.press(if t.pick(2) == 0 { .Keep } else { .Back }) }
+                // Nobody kept it in time.
+                _ => if u.todo.is_empty() && u.trial is .Some(_) { h.tried.clear(); h.tell(mut u) }
+            }
+            if t.pick(3) == 0 { continue }
+            for d in u.todo { h.does(d) }
+            u.todo.clear()
+            h.tell(mut u)
+            let all = u.desk()
+            if !touch(all[0], all[1]) { std.r#test.fail_msg("seed ${seed}: one from ${all[0].x}, ${all[0].y} to ${all[0].right()}, ${all[0].bottom()}, the other from ${all[1].x}, ${all[1].y} to ${all[1].right()}, ${all[1].bottom()}"); return }
+        }
+    }
+}

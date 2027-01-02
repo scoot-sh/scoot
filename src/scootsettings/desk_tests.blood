@@ -12,7 +12,7 @@ test "screens are drawn small, in the middle, and as they lie" {
     // A small one is not blown up.
     assert plan([at(0, 0, 800, 600)], at(0, 0, 900, 900)).seen(at(0, 0, 800, 600)).w == 100
     assert plan([], room).per == 1.0
-    assert p.far(p.near(all[0], all[1]).0) - 1600 < 8
+    assert (p.far(b.x - a.x) - 1600).abs() < 8
 }
 
 test "a screen that is let go anywhere touches another and lies over none" {
@@ -33,6 +33,14 @@ test "a screen that is let go anywhere touches another and lies over none" {
         let k = tape.pick(all.len())
         let other = grown(all, k, 400 + tape.pick(3000).to_i64(), 400 + tape.pick(2000).to_i64())
         for n in 0..other.len() { for m in 0..n { assert other[n].meet(other[m]).is_empty() } }
+    }
+}
+
+test "a screen that has no size yet harms nothing" {
+    let all = [at(0, 0, 0, 0), at(0, 0, 1, 1), at(0, 0, 1600, 0)]
+    for i in 0..3u64 {
+        for side in [Side.Left, .Right, .Above, .Below] { let _ = beside(all, i, side) }
+        assert grown(all, i, 1, 1).len() == 3
     }
 }
 

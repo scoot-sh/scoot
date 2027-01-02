@@ -69,6 +69,11 @@ pub struct Ui {
     pub drag: Option<Drag> = .None
     /// Until when what is being tried stays.
     pub trial: Option<u64> = .None
+    /// Something is tried, whether scoot has said so yet or not.
+    pub trying: bool = false
+    /// What was tried goes back, and scoot has yet to say how the screens are then: what
+    /// is changed about them now would begin with how they were.
+    pub returning: bool = false
     /// Where what is set is saved, or why nowhere.
     pub file: str = ""
     /// The user's own folder.
@@ -124,10 +129,9 @@ pub fn Ui.open(mut u: Ui, page: scootsettings.model.Page) {
     u.renew()
 }
 
-/// What scoot says is set. What is being moved stays where it was let go until scoot
-/// says this after the last change.
+/// What scoot says is set, once it has heard of every change.
 pub fn Ui.learn(mut u: Ui, s: ipc.SettingsSnapshot, now: u64) {
-    if u.todo.is_empty() && !u.gripped { u.held = .None }
+    if !u.gripped { u.held = .None }
     u.facts.known = true
     u.facts.rows = s.settings.clone()
     u.facts.config = s.config.clone()
@@ -135,27 +139,38 @@ pub fn Ui.learn(mut u: Ui, s: ipc.SettingsSnapshot, now: u64) {
     u.file = if s.file is .Some(f) { short(f, u.home) } else { "" }
     u.why = if s.why is .Some(w) { w.clone() } else { "" }
     u.trial = if s.trial_ms is .Some(ms) { .Some(now + ms * 1_000_000) } else { .None }
+    u.trying = u.trial is .Some(_)
+    u.returning = false
     u.renew()
 }
 
 /// A path as it is written by hand: `~` for the user's own folder.
 fn short(path: str, home: str) -> str { if home.len() > 1 && path.starts_with("${home}/") { "~${path[home.len()..]}" } else { path.clone() } }
 
-pub fn Ui.see(mut u: Ui, screens: [ipc.OutputSnapshot]) {
+/// The screens there are. True if they lie otherwise than before, or are others: what is
+/// being dragged is let go then.
+pub fn Ui.see(mut u: Ui, screens: [ipc.OutputSnapshot]) -> bool {
+    let before = u.desk()
+    let same = screens.len() == u.facts.screens.len()
+    if same { for k in 0..screens.len() { if screens[k].name != u.facts.screens[k].name { same = false } } }
     // The chosen one stays chosen when another came before it.
     let name = if u.screen < u.facts.screens.len() { u.facts.screens[u.screen].name.clone() } else { "" }
     let all: Vec<ipc.OutputSnapshot> = []
     for s in screens { all.push(s.clone()) }
     u.facts.screens = all
     u.screen = u.facts.screens.find_index({ s => s.name == name }) ?? 0
-    u.drag = .None
+    let moved = !same || u.desk() != before
+    if moved { u.drag = .None }
     u.renew()
+    moved
 }
 
 priv fn Ui.set(mut u: Ui, move changes: Vec<ipc.SettingChange>) {
     if changes.is_empty() { return }
     u.wrong = ""
-    let tried = scootsettings.model.are_tried(changes)
+    let tried = scootsettings.model.are_tried(changes, u.trying)
+    u.trying = u.trying || tried
+    for c in changes { u.facts.take(c) }
     // A key that is held changes one thing many times before scoot has answered once.
     let last = u.todo.len()
     if last > 0 {
@@ -163,6 +178,7 @@ priv fn Ui.set(mut u: Ui, move changes: Vec<ipc.SettingChange>) {
         if again { let _ = u.todo.try_remove(last - 1) }
     }
     u.todo.push(.Set { changes, tried })
+    u.renew()
 }
 
 priv fn same_keys(a: [ipc.SettingChange], b: [ipc.SettingChange]) -> bool {
@@ -172,17 +188,33 @@ priv fn same_keys(a: [ipc.SettingChange], b: [ipc.SettingChange]) -> bool {
 
 priv fn Ui.put(mut u: Ui, key: str, value: str) {
     let changes: Vec<ipc.SettingChange> = [ipc.SettingChange { key: key.clone(), value: .Some(value.clone()) }]
+    if key.starts_with("outputs.") && u.returning { return }
     if key.starts_with("outputs.") { changes.append_move(u.follow(key, value)) }
     u.set(move changes)
 }
 
-/// The places that go with another size of the chosen screen. Screens of which none has
-/// a place of its own are put side by side by scoot.
-priv fn Ui.follow(u: Ui, key: str, value: str) -> Vec<ipc.SettingChange> {
+/// Has the screens lie like this until scoot says where they are.
+priv fn Ui.lie(mut u: Ui, all: [scootui.draw.geom.Rect]) {
+    for k in 0..all.len() { u.facts.screens[k].rect = ipc.Rect { x: small(all[k].x), y: small(all[k].y), width: small(all[k].w), height: small(all[k].h) } }
+}
+
+priv fn small(n: i64) -> i32 { std.num.clamp(n, i32.MIN.to_i64(), i32.MAX.to_i64()).to_i32() }
+
+/// The settings that have the screens lie like this.
+priv fn Ui.places(u: Ui, all: [scootui.draw.geom.Rect]) -> Vec<ipc.SettingChange> {
     let out: Vec<ipc.SettingChange> = []
-    if u.screen >= u.facts.screens.len() { return out }
-    let s: view ipc.OutputSnapshot = u.facts.screens[u.screen]
-    if !u.facts.screens.any({ x => u.facts.row("outputs.${x.name}.position") is .Some(i) && u.facts.rows[i].value is .Some(_) }) { return out }
+    for k in 0..all.len() {
+        let key = "outputs.${u.facts.screens[k].name}.position"
+        if !u.facts.held(key) { out.push(ipc.SettingChange { key, value: .Some("${all[k].x},${all[k].y}") }) }
+    }
+    out
+}
+
+/// Gives the chosen screen another size, and says which places go with that. Screens of
+/// which none has a place of its own are put side by side by scoot.
+priv fn Ui.follow(mut u: Ui, key: str, value: str) -> Vec<ipc.SettingChange> {
+    if u.screen >= u.facts.screens.len() { return [] }
+    let s = u.facts.screens[u.screen].clone()
     let (w, h) = scootsettings.model.pixels(s)
     let scale = s.scale
     if key == "outputs.${s.name}.scale" { scale = std.num.parse_f64(value) ?? scale }
@@ -190,13 +222,13 @@ priv fn Ui.follow(u: Ui, key: str, value: str) -> Vec<ipc.SettingChange> {
         let parts = value.split("x")
         if parts.len() == 2 { w = std.num.parse_i64(parts[0]) ?? w; h = std.num.parse_i64(parts[1]) ?? h }
     }
-    if !(scale > 0.0) { return out }
-    let all = scootsettings.desk.grown(u.desk(), u.screen, (w.to_f64() / scale).round().to_i64(), (h.to_f64() / scale).round().to_i64())
-    for k in 0..all.len() {
-        let place = "outputs.${u.facts.screens[k].name}.position"
-        if !u.facts.held(place) { out.push(ipc.SettingChange { key: place, value: .Some("${all[k].x},${all[k].y}") }) }
-    }
-    out
+    if !(scale > 0.0) { return [] }
+    let all = scootsettings.desk.grown(u.desk(), u.screen, scootsettings.model.on_desk(w, scale), scootsettings.model.on_desk(h, scale))
+    for m in 0..s.modes.len() { s.modes[m].current = s.modes[m].width.to_i64() == w && s.modes[m].height.to_i64() == h }
+    s.scale = scale
+    u.facts.screens[u.screen] = s
+    u.lie(all)
+    if u.facts.screens.any({ x => u.facts.row("outputs.${x.name}.position") is .Some(i) && u.facts.rows[i].value is .Some(_) }) { u.places(all) } else { [] }
 }
 
 /// Uses what was clicked, or what has the keyboard.
@@ -220,8 +252,15 @@ pub fn Ui.press(mut u: Ui, w: What) {
 }
 
 priv fn Ui.end_trial(mut u: Ui, keep: bool) {
-    u.trial = .None
+    if keep { u.trial = .None; u.trying = false } else { u.expire() }
     u.todo.push(.Keep { keep })
+}
+
+/// What was tried goes back.
+pub fn Ui.expire(mut u: Ui) {
+    u.trial = .None
+    u.trying = false
+    u.returning = true
 }
 
 priv fn Ui.use_row(mut u: Ui, n: u64) {
@@ -321,9 +360,8 @@ pub fn Ui.level(mut u: Ui, row: u64, at: i64) {
     let (key, now) = match u.row(row) { .Some(r) => match r.control { .Level { at, .. } if !r.held => (r.key.clone(), at), _ => return }, .None => return }
     let .Some(s) = scootsettings.model.span(key) else { return }
     let at = std.num.clamp(at, 0, s.steps)
-    let shown = if u.held is .Some((n, to)) && n == row { to } else { now }
-    u.held = .Some((row, at))
-    if at != now || at != shown && !u.todo.is_empty() { u.put(key, s.value(at)) } else if u.todo.is_empty() { u.held = .None }
+    if !u.gripped { u.held = .None }
+    if at != now { u.put(key, s.value(at)) }
 }
 
 /// The screens as they lie on the desk.
@@ -339,14 +377,11 @@ pub fn Ui.can_move(u: Ui, i: u64) -> bool {
 pub fn Ui.move_screen(mut u: Ui, i: u64, to: scootui.draw.geom.Rect) {
     let now = u.desk()
     if !u.can_move(i) || (now[i].x, now[i].y) == (to.x, to.y) { return }
+    if u.returning { return }
     let held = u.facts.screens.any({ s => u.facts.held("outputs.${s.name}.position") })
     let all = scootsettings.desk.placed(now, i, to, held)
-    let changes: Vec<ipc.SettingChange> = []
-    for k in 0..all.len() {
-        let key = "outputs.${u.facts.screens[k].name}.position"
-        if !u.facts.held(key) { changes.push(ipc.SettingChange { key, value: .Some("${all[k].x},${all[k].y}") }) }
-    }
-    u.set(move changes)
+    u.lie(all)
+    u.set(u.places(all))
 }
 
 /// A key, with what it types. `order` is all that Tab goes through.
@@ -386,7 +421,6 @@ priv fn Ui.go(mut u: Ui, order: [What], at: Option<u64>, by: i64) {
 priv fn Ui.aside(mut u: Ui, order: [What], at: Option<u64>, by: i64) {
     if u.focus is .Level(row) {
         let now = match u.row(row) { .Some(r) => match r.control { .Level { at, .. } => at, _ => return }, .None => return }
-        let now = if u.held is .Some((n, to)) && n == row { to } else { now }
         return u.level(row, now + by)
     }
     u.go(order, at, by)

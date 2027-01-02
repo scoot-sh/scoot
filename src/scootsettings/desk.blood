@@ -26,10 +26,10 @@ pub fn Plan.seen(p: Plan, s: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
 /// How far something went on the desk that went `n` in the window.
 pub fn Plan.far(p: Plan, n: i64) -> i64 { (n.to_f64() / p.per).round().to_i64() }
 
-/// How far apart two places are in the window.
-pub fn Plan.near(p: Plan, a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> (i64, i64) { (((b.x - a.x).to_f64() * p.per).round().to_i64(), ((b.y - a.y).to_f64() * p.per).round().to_i64()) }
-
 priv fn clash(a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> bool { !a.meet(b).is_empty() }
+
+/// Between both, and `low` where there is nothing between: a screen may have no size yet.
+priv fn within(n: i64, low: i64, high: i64) -> i64 { std.num.max(std.num.min(n, high), low) }
 
 /// So near to being in line it is put in line.
 priv const NEAR: i64 = 120
@@ -45,8 +45,8 @@ pub fn settle(screens: [scootui.draw.geom.Rect], i: u64, to: scootui.draw.geom.R
         // Beside it, and in line with its edges or as far along as it was let go.
         // They share a quarter of a side at least: a corner is no way across.
         let (wide, high) = (std.num.max(std.num.min(to.w, o.w) / 4, 1), std.num.max(std.num.min(to.h, o.h) / 4, 1))
-        let xs: [i64; 3] = [o.x, o.right() - to.w, std.num.clamp(to.x, o.x - to.w + wide, o.right() - wide)]
-        let ys: [i64; 3] = [o.y, o.bottom() - to.h, std.num.clamp(to.y, o.y - to.h + high, o.bottom() - high)]
+        let xs: [i64; 3] = [o.x, o.right() - to.w, within(to.x, o.x - to.w + wide, o.right() - wide)]
+        let ys: [i64; 3] = [o.y, o.bottom() - to.h, within(to.y, o.y - to.h + high, o.bottom() - high)]
         for n in 0..3u64 {
             for at in [(o.x - to.w, ys[n]), (o.right(), ys[n]), (xs[n], o.y - to.h), (xs[n], o.bottom())] {
                 let r = scootui.draw.geom.Rect { x: at.0, y: at.1, w: to.w, h: to.h }
@@ -70,7 +70,7 @@ pub fn beside(screens: [scootui.draw.geom.Rect], i: u64, side: Side) -> scootui.
     for k in 0..screens.len() { if k != i { others = others.union(screens[k]) } }
     let s = screens[i]
     if others.is_empty() { return s }
-    let (x, y) = (std.num.max(std.num.min(s.x, others.right() - s.w), others.x), std.num.max(std.num.min(s.y, others.bottom() - s.h), others.y))
+    let (x, y) = (within(s.x, others.x, others.right() - s.w), within(s.y, others.y, others.bottom() - s.h))
     let to = match side {
         .Left => scootui.draw.geom.Rect { x: others.x - s.w, y, w: s.w, h: s.h }
         .Right => scootui.draw.geom.Rect { x: others.right(), y, w: s.w, h: s.h }

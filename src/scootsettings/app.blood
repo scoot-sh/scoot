@@ -91,10 +91,12 @@ priv fn wish(l: scootsettings.look.Look) -> scootui.fonts.Wish { scootui.fonts.W
 /// Asks scoot for all there is to know.
 fn App.call(mut a: App) needs { std.os.Libc, scootkit.sys.Sys } {
     a.stale = true
-    if a.link.is_open() { a.link.refresh(); return }
+    if a.link.is_open() { a.refresh(); return }
     let why = if a.socket == "" { "no scoot" } else { a.link.open(a.socket) }
     if why != "" { a.lose() }
 }
+
+priv fn App.refresh(mut a: App) needs { std.os.Libc, scootkit.sys.Sys } { if !a.link.refresh() { a.lose() } }
 
 /// There is no scoot: nothing that is shown can be set.
 priv fn App.lose(mut a: App) {
@@ -102,6 +104,8 @@ priv fn App.lose(mut a: App) {
     a.ui.facts.rows.clear()
     a.ui.facts.screens.clear()
     a.ui.trial = .None
+    a.ui.trying = false
+    a.ui.returning = false
     a.ui.todo.clear()
     a.ui.why = AWAY
     a.release()
@@ -207,7 +211,7 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
             .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
             .Asking => if sh.size(id) is .None { fail No { why: "the window was never given a size" } }
             // Scoot has gone back by itself.
-            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.trial = .None; a.call() }
+            .Second => if a.ui.trial is .Some(end) && end <= now { a.ui.expire(); a.call() }
             _ => {}
         }
     }
@@ -215,22 +219,23 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
 
 fn App.told(mut a: App, h: scootsettings.link.Heard) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     a.stale = true
+    // What it says of a time before a change is old: it is asked again after the last one.
+    let old = !a.ui.todo.is_empty() || a.link.waits_for(.Set) || a.link.waits_for(.Keep)
     match h {
+        .Settings(_) | .Outputs(_) if old => {}
         .Settings(s) => a.ui.learn(s, std.sys.Clock.now())
-        .Outputs(all) => {
-            a.ui.see(all)
-            if a.grip is .Screen(_) { a.grip = .Nothing }
-        }
+        .Outputs(all) => if a.ui.see(all) && a.grip is .Screen(_) { a.grip = .Nothing }
         .Done { why, .. } => {
             a.ui.wrong = why.clone()
-            a.link.refresh()
+            a.refresh()
         }
-        .Screens => a.link.refresh()
+        .Screens => a.refresh()
         .Look => {
             a.painter.wear(scootsettings.look.load(mut a.reach))
         }
         .Gone => a.lose()
     }
+    if a.link.is_open() && !a.link.catch_up() { a.lose() }
 }
 
 fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -240,6 +245,8 @@ fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, i
         // What was set elsewhere meanwhile, or a scoot that is back.
         .Focus(n) if n == id => a.call()
         .Pointer { x, y, .. } => {
+            // Somebody may have set something elsewhere since it was here last.
+            if a.at is .None && a.link.is_open() { a.refresh() }
             a.at = .Some((x / 256, y / 256))
             a.moved(sh.touched())
         }
@@ -258,7 +265,7 @@ fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, i
             // Held down, Enter would turn a switch on and off.
             if held && (keysym == scootkit.keysyms.RETURN || keysym == scootkit.keysyms.KP_ENTER || keysym == 32 && a.ui.list is .None) { return }
             if sh.keyboard.ctrl() || sh.keyboard.chord() {
-                if keysym == W || keysym == Q { a.over = true }
+                if !sh.keyboard.chord() && (keysym == W || keysym == Q) { a.over = true }
                 return
             }
             a.ui.key(keysym, sh.keyboard.shift(), sh.keyboard.typed(), a.frame.order)
@@ -344,10 +351,8 @@ fn App.let_go(mut a: App) {
             to.x += a.frame.desk.far(d.by.0)
             to.y += a.frame.desk.far(d.by.1)
             let end = scootsettings.desk.settle(all, i, to)
-            let before = a.ui.todo.len()
+            a.ui.drag = .None
             a.ui.move_screen(i, end)
-            // It lies there until scoot says where it is, or goes back at once.
-            a.ui.drag = if a.ui.todo.len() > before { .Some(scootsettings.ui.Drag { screen: i, by: a.frame.desk.near(all[i], end) }) } else { .None }
         }
         _ => {}
     }

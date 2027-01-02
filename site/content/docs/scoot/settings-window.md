@@ -26,6 +26,7 @@ so the pointer can always get across.
 
 **A new resolution is tried first.** If you do not press **Keep** within 15
 seconds, the old one comes back by itself, so a black screen needs no rescue.
+What else you change for the screens meanwhile is kept or goes back with it.
 
 ## Where your settings are saved
 
@@ -51,11 +52,12 @@ See [Keep settings in your dotfiles](../reference/nix.md#keep-settings-in-your-d
 | Key | Does |
 |---|---|
 | `Tab`, `Shift+Tab` | Next and previous control |
-| `Return`, `Space` | Use it: turn a switch, open a list, choose a line |
-| `Up`, `Down` | Move in a list, or between pages |
-| `Left`, `Right` | Move a slider or a choice of scale |
+| `Return`, `Space` | Use it: turn a switch, open a list or a page, choose a line or a scale |
+| `Up`, `Down` | Move in a list, or to the previous and next control |
+| `Left`, `Right` | Move a slider, or go to the previous and next control |
 | `Shift` and an arrow | Send the chosen screen to that side |
-| Letters | Search in the list of layouts |
+| `Delete` | Remove the chosen layout |
+| Letters, `Space` | Search in the list of layouts |
 | `Escape` | Close a list, or go back from a new resolution |
 | `Ctrl+W`, `Ctrl+Q` | Close the window |
 
@@ -82,3 +84,6 @@ every other setting that applies live.
 > **Symptom:** the changes are gone after a restart.
 > A `--headless` session, or one with `--config PATH` that names no settings
 > file, does not save. The window says so at the bottom.
+
+> **Symptom:** the window shows an old value after a change made elsewhere.
+> Point at it or focus it: it reads the settings again then.

@@ -156,10 +156,27 @@ pub fn Facts.cards(f: Facts, page: Page, screen: u64) -> Vec<Card> {
 
 priv fn Facts.fingers(f: Facts) -> str { if f.value("gestures.swipe_fingers") == "4" { "four" } else { "three" } }
 
-/// The layouts in use.
+/// What is set, if `own`, and else what there is when nothing is.
+priv fn Facts.said(f: Facts, key: str, own: bool) -> str {
+    let .Some(i) = f.row(key) else { return "" }
+    if (if own { f.rows[i].value } else { f.rows[i].default }) is .Some(v) { v.clone() } else { "" }
+}
+
+/// The layouts in use. One that is set has its own variant, and not that of the
+/// session's `XKB_DEFAULT_LAYOUT`, which is what there is when none is set.
 pub fn Facts.chosen(f: Facts) -> Vec<scootsettings.layouts.Layout> {
-    let now = f.value("keyboard.layout")
-    scootsettings.layouts.chosen(if now == "" { "us" } else { now }, f.value("keyboard.variant"), f.layouts)
+    let own = if f.row("keyboard.layout") is .Some(i) { f.rows[i].value is .Some(_) } else { false }
+    let (layout, variant) = (f.said("keyboard.layout", own), f.said("keyboard.variant", own))
+    let all = scootsettings.layouts.chosen(layout, variant, f.layouts)
+    if all.is_empty() { scootsettings.layouts.chosen("us", "", f.layouts) } else { all }
+}
+
+/// Takes a change as made, until scoot says what came of it: the next one may come
+/// before that, and begins with this one.
+pub fn Facts.take(mut f: Facts, c: ipc.SettingChange) {
+    let .Some(i) = f.row(c.key) else { return }
+    f.rows[i].value = c.value.clone()
+    f.rows[i].source = if c.value is .Some(_) { .Settings } else { .Default }
 }
 
 priv fn Facts.keyboard(f: Facts) -> Vec<Card> {
@@ -190,6 +207,10 @@ pub fn pixels(s: ipc.OutputSnapshot) -> (i64, i64) {
     for m in s.modes { if m.current { return (m.width.to_i64(), m.height.to_i64()) } }
     ((s.rect.width.to_f64() * s.scale).round().to_i64(), (s.rect.height.to_f64() * s.scale).round().to_i64())
 }
+
+/// How long `n` pixels are on the desk, as scoot has it: to the last pixel, in steps of a
+/// 120th. One that is a pixel off would lie over its neighbour.
+pub fn on_desk(n: i64, scale: f64) -> i64 { std.num.max(std.f64.ceil(n.to_f64() / (std.f64.max((scale * 120.0).round(), 1.0) / 120.0)).to_i64(), 1) }
 
 pub fn size_of(width: i64, height: i64) -> str { "${width} × ${height}" }
 
@@ -241,7 +262,9 @@ priv fn is_of(page: Page, key: str) -> bool {
 }
 
 /// Whether these could leave somebody with a screen that shows nothing.
-pub fn are_tried(all: [ipc.SettingChange]) -> bool { all.any({ c => c.key.starts_with("outputs.") && c.key.ends_with(".mode") }) }
+/// What changes for the screens while something is tried belongs to that, as their places
+/// do: it goes back with it or is kept with it.
+pub fn are_tried(all: [ipc.SettingChange], trying: bool) -> bool { all.any({ c => c.key.starts_with("outputs.") && (trying || c.key.ends_with(".mode")) }) }
 
 /// Both of a layout's settings, which go together.
 pub fn layouts_to(all: [scootsettings.layouts.Layout]) -> Vec<ipc.SettingChange> {

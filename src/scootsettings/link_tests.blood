@@ -45,10 +45,14 @@ test "answers belong to what was asked first, and whatever else is said harms no
             server.flush(1 - call)
             assert next(mut l) == "screens"
             assert next(mut l) == "outputs 2" && !l.waits_for(.Outputs) && l.waits_for(.Settings)
+            assert l.catch_up() && !l.waits_for(.Outputs)
             assert next(mut l).starts_with("settings ")
             assert next(mut l) == "set no"
             assert next(mut l).starts_with("keep ")
             assert next(mut l) == "keep who asked?" && next(mut l) == "nothing" && l.is_open()
+            // Both were on their way when it was asked to refresh: once more.
+            assert l.catch_up() && l.waits_for(.Outputs) && l.waits_for(.Settings)
+            assert l.catch_up()
             server.release()
             assert next(mut l) == "gone" && !l.is_open() && next(mut l) == "nothing" && l.sockets() == (-1, -1)
         }?

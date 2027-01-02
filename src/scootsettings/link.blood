@@ -21,6 +21,8 @@ pub struct Link {
     priv call: Option<scootkit.control.Call> = .None
     priv watch: Option<scootkit.control.Call> = .None
     priv due: Vec<Asked> = []
+    /// Something came between a question and its answer, which may be older than that.
+    priv again: bool = false
 }
 
 pub fn Link.new() -> Link { Link {} }
@@ -41,6 +43,7 @@ pub fn Link.close(mut l: Link) needs { std.os.Libc } {
     if l.call.take() is .Some(c) { c.close() }
     if l.watch.take() is .Some(c) { c.close() }
     l.due.clear()
+    l.again = false
 }
 
 pub fn Link.sockets(l: Link) -> (i32, i32) { (if l.call is .Some(c) { c.socket() } else { -1 }, if l.watch is .Some(c) { c.socket() } else { -1 }) }
@@ -56,10 +59,18 @@ pub fn Link.ask(mut l: Link, a: Asked, q: ipc.Request) -> bool needs { std.os.Li
     true
 }
 
-/// Asks for all there is to know, unless that is on its way.
-pub fn Link.refresh(mut l: Link) needs { std.os.Libc, scootkit.sys.Sys } {
-    if !l.waits_for(.Outputs) { let _ = l.ask(.Outputs, .Outputs) }
-    if !l.waits_for(.Settings) { let _ = l.ask(.Settings, .Settings) }
+/// Asks for all there is to know, or once more when what is on its way is here. False
+/// when scoot is gone.
+pub fn Link.refresh(mut l: Link) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if l.waits_for(.Outputs) || l.waits_for(.Settings) { l.again = true; return l.is_open() }
+    l.ask(.Outputs, .Outputs) && l.ask(.Settings, .Settings)
+}
+
+/// Asks once more if that is due.
+pub fn Link.catch_up(mut l: Link) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if !l.again || l.waits_for(.Outputs) || l.waits_for(.Settings) { return true }
+    l.again = false
+    l.refresh()
 }
 
 /// The next thing that scoot said, if it is here.

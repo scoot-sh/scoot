@@ -127,13 +127,13 @@ grep '^/usr/bin/.' /tmp/files | while read -r f; do [ -x "$f" ] || echo "$f"; do
 
 # Programs, and what units and D-Bus files start.
 version=$(scoot --version)
-for program in scoot scootbar scootbg scootlaunch scootlock scootnotify scootgreet scoot-globalshortcuts-portal; do
+for program in scoot scootbar scootbg scootlaunch scootlock scootnotify scootgreet scootsettings scoot-globalshortcuts-portal; do
     want "$program --version" $program --version
     grep -q "^$program ${version#scoot }\|^$program $(cut -d' ' -f2 <<<"$version")" /tmp/want || wrong "$program says $(cat /tmp/want)"
 done
 grep -E '\.(service|desktop)$' /tmp/files | while read -r f; do [ ! -f "$f" ] || sed -n 's/^Exec\(Start\)\{0,1\}=\([^ ]*\).*/\2/p' "$f"; done | sort -u >/tmp/started
 [ "$(wc -l </tmp/started)" -ge 4 ] || wrong "units start only $(cat /tmp/started)"
-while read -r p; do [ -x "$p" ] && ok || wrong "a unit starts $p, which is not there"; done </tmp/started
+while read -r p; do [ -x "$(command -v "$p")" ] && ok || wrong "a unit starts $p, which is not there"; done </tmp/started
 want "the units are refused" env XDG_RUNTIME_DIR=/tmp systemd-analyze --user verify /usr/lib/systemd/user/scootbar.service /usr/lib/systemd/user/scootnotify.service /usr/lib/systemd/user/scoot.service
 want "bar.toml.example is refused" scootbar daemon --check --config $docs/scootbar/bar.toml.example
 scoot --print-default-config >/tmp/default.toml
