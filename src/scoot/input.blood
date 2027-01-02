@@ -63,7 +63,11 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
         .Fingers { what, step, time: at } => s.touchpad(what, step, at)
         .Tablet { tablet } => s.world.add_tablet(tablet.clone())
         .NoTablet { id } => s.world.remove_tablet(id)
-        .Pen { tool, x, y, how } => s.world.pen(time, tool, x, y, how)
+        .Pen { tool, x, y, how } => {
+            // It clicks too. That it goes up again is then nothing new to anyone.
+            let clicks = match how { .Tip { down } => down, .Button { down, .. } => down, _ => false }
+            if clicks && s.world.asks_quit { s.world.ask_to_quit(false) } else { s.world.pen(time, tool, x, y, how) }
+        }
         .Shown => if s.pace.passed_on(now) {
             s.world.flash = scoot.world.Flash { at: now }
             s.world.presented(time)

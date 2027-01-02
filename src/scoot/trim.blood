@@ -4,11 +4,11 @@ namespace scoot.world
 
 /// A window's shape on the output while its corners are cut.
 @derive(Copy)
-priv struct Shape { clip: Rect, radius: i64 }
+struct Shape { clip: Rect, radius: i64 }
 
 /// As wide as it is long only where the place says so: corner and size are
 /// rounded one by one.
-priv fn World.shape(w: World, o: u64, around: Rect) -> Shape {
+fn World.shape(w: World, o: u64, around: Rect) -> Shape {
     let a = around.moved(0 - w.outputs[o].x, 0 - w.outputs[o].y)
     let clip = w.whole_pixels(o, a)
     if w.look.radius <= 0 { return Shape { clip, radius: 0 } }

@@ -29,7 +29,7 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>comma</kbd> / <kbd>period</kbd> (+<kbd>Shift</kbd>) | focus output left / right, wrapping (carry with <kbd>Shift</kbd>) |
 | <kbd>Super</kbd>+<kbd>r</kbd> / <kbd>f</kbd> / <kbd>m</kbd> | cycle width / fullscreen / maximize |
 | <kbd>Super</kbd>+<kbd>Space</kbd> / +<kbd>Shift</kbd>+<kbd>Space</kbd> | focus floating vs strip / float or un-float |
-| <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit |
+| <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit (asks first) |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | show the live keymap (this page, in a terminal) |
 | <kbd>Super</kbd>+<kbd>Escape</kbd> | lock the screen |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | next look (wraps; nothing while locked) |
@@ -101,9 +101,35 @@ them can be a scroll bind.
 |---|---|---|
 | <kbd>Super</kbd>+<kbd>Return</kbd> | Open a terminal (`foot`) | `spawn foot` |
 | <kbd>Super</kbd>+<kbd>q</kbd> | Close the focused window | `close` |
-| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot | `quit` |
+| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot, [after asking](#quit-asks-first) | `quit` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | Show the live keymap in a terminal pager | `show-keymap` |
 | <kbd>Super</kbd>+<kbd>Escape</kbd> | Lock the screen: the [`[lock] command`](./configure.md#lock), scootlock unless you name another. An agent injecting it over `scoot msg key` locks itself out: nothing over IPC unlocks. | `lock` |
+
+### Quit asks first
+
+Quitting closes every open program, and unsaved work is lost, so
+<kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> only asks. scoot shows
+"Quit scoot?" on every screen, with no bar or launcher needed:
+
+- <kbd>Enter</kbd> on its own quits.
+- <kbd>Esc</kbd>, any other key, a click or a pen tap keeps the
+  session. The window below does not receive it, and your wheel does not scroll it.
+- A key that is itself a binding closes the question and does what it is
+  bound to. Pressing the quit keys again leaves the question up.
+- Keys sent with `scoot msg` do not answer a question that your keys asked. They run
+  their bindings or go to the focused window, as they would without it. A
+  click sent that way does answer: it keeps the session.
+
+The question goes away if the session locks, the last screen turns off or
+you switch to another VT.
+
+`scoot msg action quit` [quits at once](../msg/actions.md). To quit without
+the question from a key, bind that command:
+
+```toml title="config.toml"
+[binds]
+"super+shift+e" = "spawn scoot msg action quit"
+```
 
 ## Looks
 
@@ -115,10 +141,6 @@ them can be a scroll bind.
 Both binds do nothing while the session is locked; `scoot look current`
 names the active look. See [Looks](../looks/index.md#cycle-and-preview) for
 `prev`, `random` and timed previews.
-
-Quit is <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> rather than
-<kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>q</kbd>, so a slipped Shift cannot
-end the session.
 
 The desktop profile adds three groups on top of these defaults:
 <kbd>Super</kbd>+<kbd>d</kbd> opens the app launcher and

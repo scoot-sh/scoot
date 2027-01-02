@@ -105,6 +105,8 @@ pub struct Server {
     remote: Remote = Remote {}
     benches: Vec<Bench> = []
     priv swiped: Swiped = .Nobodys
+    /// Whether it was the control socket's key or wheel that may have asked to quit.
+    agent_asked: bool = false
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
@@ -320,6 +322,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
     s.mind_cycle()
+    s.mind_question()
     s.serve()
     s.tick()
     s.mind_guard()

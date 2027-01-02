@@ -1,0 +1,36 @@
+namespace scoot.strokes
+
+test "every sign of the question is there, moves the pen, and looks like no other" {
+    let h = Hand.new()
+    let seen: Vec<str> = []
+    let texts: Vec<str> = [scoot.question.TITLE.clone(), scoot.question.WARNING.clone()]
+    for (name, does) in scoot.question.KEYS { texts.push(name.clone()); texts.push(does.clone()) }
+    for text in texts { for c in std.bytes.of_str(text) { if c != ' ' { assert h.find(c) is .Some(_) && h.wide(c) > 0.0 } } }
+    for s in h.signs {
+        let dots = ""
+        for y in -5i64..15 { for x in 0i64..18 { dots.push(if h.away(s.c, x.to_f64(), y.to_f64()) < 0.8 { "#" } else { "." }) } }
+        assert dots.contains("#") && !seen.contains(dots)
+        seen.push(dots)
+        // Nothing of it is beside its own place, or higher or lower than is said.
+        for i in 0i64..200 {
+            let at = i.to_f64() / 10.0
+            assert h.away(s.c, 0.0, at - 5.0) > 0.6 && h.away(s.c, s.wide, at - 5.0) > 0.6
+            assert h.away(s.c, at, TOP + 0.1) > 0.05 && h.away(s.c, at, BOTTOM - 0.1) > 0.05
+        }
+    }
+}
+
+test "what is no sign is a space" {
+    let h = Hand.new()
+    assert h.away(' ', 1.0, 1.0) > 1000.0 && h.away('#', 1.0, 1.0) > 1000.0 && h.wide(' ') == BLANK
+    assert h.width("") == 0.0 && h.width("oo") == h.width("o") * 2.0
+}
+
+test "a part of a circle ends where it says" {
+    let arc: Stroke = Stroke.Arc { x: 0.0, y: 0.0, r: 4.0, from: -90.0, to: 90.0 }
+    assert arc.away(4.0, 0.0) < 0.001 && arc.away(0.0, 4.0) < 0.001 && arc.away(0.0, 0.0) > 3.9
+    // Behind it the ends are the nearest.
+    assert arc.away(-3.0, 4.0) > 2.9 && arc.away(-3.0, 4.0) < 3.1
+    let dot: Stroke = Stroke.Line { x0: 1.0, y0: 1.0, x1: 1.0, y1: 1.0 }
+    assert dot.away(1.0, 3.0) == 2.0
+}

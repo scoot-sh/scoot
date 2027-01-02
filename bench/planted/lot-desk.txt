@@ -59,9 +59,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/plan.blood  # pictures around windows are made anew for each frame
-    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.agent_shows() { art.clear() }
+    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.asks_quit && !w.agent_shows() { art.clear() }
 ====
-    if w.look.radius == 0 || w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.agent_shows() { art.clear() }
+    if w.look.radius == 0 || w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.asks_quit && !w.agent_shows() { art.clear() }
 >>>>
 
 <<<< scoot/reload.blood  # the config is looked for in the home folder alone

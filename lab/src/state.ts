@@ -71,7 +71,7 @@ export interface WorkspaceModel {
   followsSubject?: boolean
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "lock", "greeter", "agent", "activities", "authkit"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "quit", "lock", "greeter", "agent", "activities", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -199,6 +199,8 @@ export const state = reactive({
     osd: false,
     /** scoot's own brief confirmation (scene/Toast.vue). */
     toast: false,
+    /** What scoot asks before a key ends the session (scene/Quit.vue). */
+    quit: false,
     lock: false,
     /** scootgreet's login screen (lab-only): it replaces the whole desktop, as the greeter runs before any session. */
     greeter: false,

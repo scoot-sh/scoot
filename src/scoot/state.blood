@@ -287,6 +287,8 @@ pub struct World {
     /// often that has changed.
     plight: Vec<str> = []
     plight_turn: u64 = 0
+    /// A key asked to quit, and the screens ask whether that was meant.
+    pub asks_quit: bool = false
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
     pub clients: Vec<Client> = []
     // Each in the order of its ids.

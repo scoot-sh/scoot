@@ -77,7 +77,7 @@ scoot.
 | `Super+h` / `Super+l` | Focus the column to the left / right |
 | `Super+q` | Close the window |
 | `Super+Shift+/` | Show every key |
-| `Super+Shift+e` | Quit scoot |
+| `Super+Shift+e`, then `Enter` | Quit scoot |
 
 All keys, and how to change them: [Keybindings](https://www.scoot.sh/scoot/keybindings/).
 

@@ -191,7 +191,7 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
             let why = s.start(command)
             if !why.is_empty() { scoot.log.warn("${why}") }
         }
-        .Some(.Quit) => { s.quit = true }
+        .Some(.Quit) => if by is .Keys { s.ask_to_quit() } else { s.quit = true }
         .Some(.ShowKeymap) => {
             let command = s.guide()
             let why = s.start(command)

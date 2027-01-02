@@ -82,6 +82,8 @@ priv fn Server.tell_key(mut s: Server, now: u64, key: u32, down: bool, ours: boo
 fn Server.push(mut s: Server, by: scoot.grip.Source, button: u32, down: bool) needs { Machine, std.Unsafe } {
     let what = scoot.grip.What.Button(button)
     let time = millis(std.sys.Clock.now())
+    // A click says no to the question, and is for nobody else.
+    if down && s.world.asks_quit && s.may_bind(by) { s.world.ask_to_quit(false); return }
     // The world knows best what is down: a lock lets go of every button.
     if down { let _ = s.hands.grips.down(by, what, what); s.world.button(time, button, true); return }
     if s.hands.grips.up(by, what) is .Some(_) { s.world.button(time, button, false) } else { s.world.stir() }
