@@ -1,0 +1,31 @@
+name: mac trial probe
+on:
+  push:
+    branches: [claude/project-thread-slnxrn]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sw_vers; csrutil status; sysctl -n hw.memsize hw.ncpu; id -un
+          xcrun --show-sdk-version
+          cat > t.m <<'X'
+          #import <AppKit/AppKit.h>
+          #import <ApplicationServices/ApplicationServices.h>
+          int main(void){ printf("trusted %d capture %d screens %lu\n", AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(), (unsigned long)NSScreen.screens.count);
+          for (NSScreen *s in NSScreen.screens) NSLog(@"%@ %@", NSStringFromRect(s.frame), NSStringFromRect(s.visibleFrame)); return 0; }
+          X
+          clang t.m -framework AppKit -framework ApplicationServices -o t && ./t
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access" | head -40 || true
+          grep -n "kAXTrustedCheckOptionTargetBundle" -A8 $(xcrun --show-sdk-path)/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/Headers/AXUIElement.h || true
+          open -a TextEdit; sleep 3; screencapture -x shot.png; ls -l shot.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shot-${{ matrix.os }}", path: shot.png }
