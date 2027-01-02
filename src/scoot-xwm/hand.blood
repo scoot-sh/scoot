@@ -1,0 +1,802 @@
+/// Keyboards and pointers inside the X server that are nobody's at the desk: input for
+/// one window goes through them, while the user's stay where they are. X lets each pair
+/// have a focus, a place, held keys and open menus of its own, and each program gets its
+/// own pair, so that a menu left open in one holds up no other. They are made when first
+/// needed, with the server's own extensions: XInput 2 makes them, XTEST plays on them, and
+/// XKB gives them the user's keymap, which XTEST's do not have.
+///
+/// No pair is ever taken away: GTK 3 dies when a device goes that it has just grabbed.
+///
+/// In the program that the user is in, presses are played on the user's own pointer. The
+/// server tells a program nothing of other pointers while an old toolkit's menu of it holds
+/// one: a menu on a pair would lock the user out, and one on the user's the agent.
+namespace xwm
+
+const HAND: str = "scoot agent"
+/// Each is four devices, and older servers have no more than 40.
+const MOST_PAIRS: u64 = 6
+/// What may wait for a pair, and for the server to read: more than the longest text there
+/// is, all of capitals, and less than a server is given up for.
+const MOST_ERRANDS: u64 = 64
+const MOST_BEHIND: u64 = 3 << 20
+/// Somebody else takes the pairs away as they are made.
+const MOST_TRIES: u32 = 3
+/// A keymap goes to two keyboards of each pair, beside all of `MOST_BEHIND`. Real ones have
+/// less than half of this.
+const MOST_MAP: u64 = 65_536
+/// More types of keys than any layout is known to have: XKB's own have about 30.
+const LEAST_TYPES: u8 = 64
+/// For how long the focus is kept where the user has it, and a pair its program, after a use.
+const A_WHILE: u64 = 1_000_000_000
+/// For how long a window counts as one that got such input.
+pub const LENT: u64 = 10_000_000_000
+/// X's own pointer for everyone, and XKB's word for the keyboard of the same kind.
+const THEIRS: u32 = 2
+const THEIR_KEYS: u32 = 3
+const CORE_KEYBOARD: u32 = 0x100
+
+/// What is asked about pair `Hand.at`.
+@derive(Copy, Eq, Hash, Show)
+priv enum Stage {
+    Rest
+    /// Its devices' numbers, once it is made.
+    Making
+    /// The user's keymap.
+    Learning
+    /// Whether it is still there, and where the user's focus is.
+    Asking
+    /// Whether a menu of the program that had it holds it still.
+    Trying
+}
+
+/// The pair, and the two that XTEST plays on. All 0: there is none.
+@derive(Copy, Eq, Hash, Show)
+priv struct Devices { pointer: u32 = 0, keyboard: u32 = 0, clicked: u32 = 0, played: u32 = 0 }
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Pair {
+    devices: Devices = Devices {}
+    /// A window of the client it is for.
+    whose: u32 = 0
+    /// It has the user's keymap.
+    taught: bool = false
+    /// What that client asks for without naming a pointer is about this one: the menu that
+    /// an old toolkit opens for a press of this pair holds this pair, not the user's.
+    leads: bool = false
+    /// It led since the user was last in that program: a menu may hold it still.
+    may_hold: bool = false
+    /// When it was last used, by count and by the clock.
+    turn: u64 = 0
+    used: u64 = 0
+}
+
+/// What the pointer does in a window, at a place in it.
+@derive(Copy, Eq, Hash, Show)
+pub struct Press { pub x: i32, pub y: i32, pub button: u8, pub times: u64 = 1 }
+
+@derive(Eq, Hash, Show)
+priv struct Errand {
+    window: u32
+    /// X's numbers of keys, each with whether it goes down.
+    keys: Vec<(u8, bool)> = []
+    group: u32 = 0
+    presses: Vec<Press> = []
+    /// Where the user's pointer is on the screen.
+    back: Box4 = Box4 {}
+    tries: u32 = 0
+}
+
+/// A window that got such input, and until when that counts, for copies too.
+@derive(Copy, Eq, Hash, Show)
+priv struct Loan { window: u32, until: u64, picks_until: u64 }
+
+@derive(Eq, Hash)
+pub struct Hand {
+    priv xtest: u8 = 0
+    priv xinput: u8 = 0
+    /// The numbers of the first of XInput's events, and of XKB's.
+    priv xi_event: u8 = 0
+    priv xkb: u8 = 0
+    priv xkb_event: u8 = 0
+    priv pairs: Vec<Pair> = []
+    priv step: Stage = .Rest
+    priv at: u64 = 0
+    /// Which were found held, a bit each, for the errand that is next.
+    priv held: u64 = 0
+    priv turns: u64 = 0
+    priv errands: Vec<Errand> = []
+    /// Where the user's focus is, as it was asked, and where this side had put it then.
+    priv focus: u32 = 0
+    priv put: u32 = 0
+    /// The user's keymap as it was last set, and whether it has changed since it was
+    /// asked for.
+    priv map: Vec<u8> = []
+    /// The key that ends all holds, if it has one.
+    priv breaker: u8 = 0
+    priv asked: bool = false
+    priv stale: bool = false
+    priv lent: Vec<Loan> = []
+    /// Presses on the user's pointer that the server has not answered for.
+    priv landing: u32 = 0
+    /// Whether the keyboard of the pair that was just asked about is held.
+    priv holds: bool = false
+    /// Where the agent was at work last in the program that the user was in: a menu there may
+    /// hold the user's keyboard, and then it has what they type anywhere.
+    priv shared: u32 = 0
+    /// Since when.
+    priv shared_at: u64 = 0
+    /// The window that the user went to from there, while such a menu may still open.
+    priv watched: u32 = 0
+    /// The menu, tooltip or the like that came up last, of any program.
+    popped: u32 = 0
+    /// Whether something is to let go as soon as there is a pair that can end it.
+    priv owed: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum HandAsk { Xtest, Xinput, Xkb, Devices, Map, Alive, Focus, Keys, Pointer, Landed, HeldKeys, HeldPointer }
+
+/// Whether the server has all it takes.
+pub fn Hand.is_able(h: Hand) -> bool { h.xtest != 0 && h.xinput != 0 && h.xkb != 0 }
+
+priv fn loan_of(w: Wm, window: u32) -> Option<u64> { w.hand.lent.find_index({ l => w.now < l.until && w.same_client(l.window, window) }) }
+
+/// Whether the client of `window` got such input in the last seconds.
+pub fn Wm.was_lent(w: Wm, window: u32) -> bool { loan_of(w, window) is .Some(_) }
+
+/// The window it was for.
+pub fn Wm.lent_by(w: Wm, window: u32) -> u32 { if loan_of(w, window) is .Some(i) { w.hand.lent[i].window } else { 0 } }
+
+/// Whether it may copy and paste for that.
+fn lent_picks(w: Wm, window: u32) -> bool { w.hand.lent.any({ l => w.now < l.picks_until && w.same_client(l.window, window) }) }
+
+/// All windows that got such input and no other since, however long ago.
+pub fn Wm.lent_windows(w: Wm) -> Vec<u32> { w.hand.lent.map({ l => l.window }) }
+
+/// The user is at work in it now.
+pub fn Wm.own_again(mut w: Wm, window: u32) {
+    if window == 0 { return }
+    if !w.hand.lent.is_empty() { end_loan(mut w, window) }
+    lead_no_more(mut w, window)
+}
+
+/// Whether the user's focus is in the client of a window.
+pub fn Wm.has_user(w: Wm, window: u32) -> bool { w.focused() != 0 && w.same_client(w.focused, window) }
+
+/// Whether the user is in another window of its client. A menu that it opens for input would
+/// hold the keyboard that they type on.
+pub fn Wm.is_beside_user(w: Wm, window: u32) -> bool { w.focused() != window && w.has_user(window) }
+
+/// Whether all that was played before is done, so that what the user's keyboard plays comes
+/// after it.
+pub fn Hand.is_settled(h: Hand) -> bool { h.errands.is_empty() && h.landing == 0 }
+
+/// The client of a window goes by the user's pointer again, and lets go of the pair's: while
+/// an old toolkit holds that one it hears of no other.
+fn lead_no_more(mut w: Wm, window: u32) {
+    for k in 0..w.hand.pairs.len() {
+        if !w.hand.pairs[k].may_hold || !w.same_client(w.hand.pairs[k].whose, window) { continue }
+        if w.hand.pairs[k].leads { follow(mut w, k) }
+        w.hand.pairs[k].may_hold = false
+        if w.hand.pairs[k].devices.pointer != 0 { hold(mut w, w.hand.pairs[k].devices, .HeldKeys, .HeldPointer) }
+    }
+}
+
+/// The user's focus comes to a window. What the agent opened in the program that had it
+/// holds the keyboard no more, also when the user was at work there since: how they leave,
+/// by a key too, counts as that.
+fn come_to(mut w: Wm, window: u32) {
+    lead_no_more(mut w, window)
+    watch_keyboard(mut w, 0)
+    if w.hand.shared == 0 || w.hand.shared == window { return }
+    hold(mut w, Devices { pointer: THEIRS, keyboard: THEIR_KEYS }, .HeldKeys, .HeldPointer)
+    // After that, as it is a hold too.
+    if may_open_late(w, window) { watch_keyboard(mut w, window) } else { w.hand.shared = 0 }
+}
+
+/// A slow program opens its menu when the user has left. One that the user opens in another
+/// window of the same program looks no different, so that is not for long.
+priv fn may_open_late(w: Wm, window: u32) -> bool { w.now < w.hand.shared_at.saturating_add(if w.same_client(w.hand.shared, window) { A_WHILE } else { LENT }) }
+
+/// The server tells when something takes the keyboard from window `id`; 0: from none.
+priv fn watch_keyboard(mut w: Wm, id: u32) {
+    let old = w.hand.watched
+    w.hand.watched = id
+    for x in [old, id] { if index(w, x) is .Some(_) { watch(mut w, x) } }
+}
+
+/// Something holds the keyboard that window `id` had.
+fn taken(mut w: Wm, id: u32) {
+    if id == 0 || id != w.hand.watched || id != w.focused || !may_open_late(w, id) || !w.same_client(w.hand.popped, w.hand.shared) { return }
+    // Once for each menu, as a program may insist.
+    w.hand.popped = 0
+    break_holds(mut w)
+}
+
+/// The agent's input goes to where the user is.
+priv fn share(mut w: Wm, window: u32) {
+    w.hand.shared = window
+    w.hand.shared_at = w.now
+}
+
+/// The user's pointer moves over a window: its program asks where that is, unless the agent
+/// is at work there.
+pub fn Wm.hovered(mut w: Wm, window: u32) {
+    for k in 0..w.hand.pairs.len() {
+        let p = w.hand.pairs[k]
+        if p.leads && w.now >= p.used.saturating_add(A_WHILE) && w.same_client(p.whose, window) { follow(mut w, k) }
+    }
+}
+
+priv fn end_loan(mut w: Wm, window: u32) {
+    let mask = w.mask
+    w.hand.lent.retain { l => l.window & ~mask != window & ~mask }
+}
+
+/// A window went. With its client's last go the loans and the menus; who comes next may
+/// have the same numbers.
+fn hand_parts(mut w: Wm, id: u32, lives: bool) {
+    if w.hand.lent.is_empty() && w.hand.pairs.is_empty() { return }
+    if w.windows.find({ x => x.id != id && w.same_client(x.id, id) }) is .Some(x) {
+        // What was asked with the number of the one that went may have failed.
+        let other = x.id
+        for k in 0..w.hand.pairs.len() { if w.hand.pairs[k].whose == id { w.hand.pairs[k].whose = other; follow(mut w, k) } }
+        return
+    }
+    end_loan(mut w, id)
+    for k in 0..w.hand.pairs.len() {
+        if w.hand.pairs[k].whose == 0 || !w.same_client(w.hand.pairs[k].whose, id) { continue }
+        if lives && w.hand.pairs[k].leads { w.hand.pairs[k].whose = id; follow(mut w, k) }
+        w.hand.pairs[k].leads = false
+        w.hand.pairs[k].may_hold = false
+        w.hand.pairs[k].whose = 0
+    }
+}
+
+/// Plays keys for a window. False: too much waits for the server already.
+pub fn Wm.lend_keys(mut w: Wm, window: u32, move keys: Vec<(u8, bool)>, group: u32) -> bool {
+    let bytes = keys.len() * 36
+    send(mut w, Errand { window, keys: move keys, group }, bytes)
+}
+
+/// Presses a button at a place in a window; each of `presses` in turn. `back`: where the
+/// user's pointer is on the screen.
+pub fn Wm.lend_presses(mut w: Wm, window: u32, move presses: Vec<Press>, back: Box4) -> bool {
+    let bytes: u64 = 0
+    for p in presses { bytes += 136 + p.times * 72 }
+    send(mut w, Errand { window, presses: move presses, back }, bytes)
+}
+
+/// The user's own keyboard plays such input in a window.
+pub fn Wm.note_own_keys(mut w: Wm, window: u32) {
+    note_loan(mut w, window)
+    share(mut w, window)
+    // Only a pair's keyboard can end what a menu that this opens holds.
+    if !(w.phase is .Ready) || !w.hand.is_able() || !(w.hand.step is .Rest) || w.hand.asked || breaking_pair(w) is .Some(_) { return }
+    if gone_pair(w) is .Some(k) { make(mut w, k) } else if w.hand.pairs.is_empty() {
+        w.hand.pairs.push(Pair {})
+        make(mut w, 0)
+    }
+}
+
+priv fn note_loan(mut w: Wm, window: u32) {
+    end_loan(mut w, window)
+    if w.hand.lent.len() >= MOST_ERRANDS { w.hand.lent.drop_front(1) }
+    w.hand.lent.push(Loan { window, until: w.now + LENT, picks_until: w.now + LENT })
+}
+
+/// The session is locked: what is not done yet is not done any more, and nobody copies.
+pub fn Wm.forget_errands(mut w: Wm) {
+    w.hand.errands.clear()
+    for i in 0..w.hand.lent.len() { w.hand.lent[i].picks_until = 0 }
+}
+
+priv fn send(mut w: Wm, move e: Errand, bytes: u64) -> bool {
+    if !(w.phase is .Ready) || w.hand.errands.len() >= MOST_ERRANDS { return false }
+    let behind = w.out.bytes.len()
+    for x in w.hand.errands { behind += x.keys.len() * 36 + 1024 }
+    if behind + bytes > MOST_BEHIND { return false }
+    note_loan(mut w, e.window)
+    w.hand.errands.push(move e)
+    run(mut w)
+    true
+}
+
+/// Does what can be done now, until something has to be asked.
+priv fn run(mut w: Wm) {
+    while !w.hand.errands.is_empty() && w.hand.step is .Rest && !w.hand.asked {
+        let window = w.hand.errands[0].window
+        // One that went meanwhile has no use for it.
+        if index(w, window) is .None || w.hand.errands[0].tries >= MOST_TRIES { drop_errand(mut w); continue }
+        // The user came to another of its windows after this was asked for.
+        if w.is_beside_user(window) && !w.hand.errands[0].is_scroll() { drop_errand(mut w); continue }
+        // That takes a pair too: only such a keyboard can end what a menu holds.
+        if is_for_user(w, w.hand.errands[0]) { press_for_user(mut w); continue }
+        if pair_of(w, window) is .Some(k) { look(mut w, k); continue }
+        let (here, free) = (w.hand.pairs.len(), best_pair(w))
+        // One that is nobody's, one more, and then one that was not used for long.
+        if free is .Some(k) && (w.hand.pairs[k].whose == 0 || here >= MOST_PAIRS) { try_pair(mut w, k) } else if gone_pair(w) is .Some(k) { make(mut w, k) } else if here < MOST_PAIRS {
+            w.hand.pairs.push(Pair {})
+            make(mut w, here)
+        } else { drop_errand(mut w) }
+    }
+}
+
+/// Whether it is played on the user's own pointer.
+priv fn is_for_user(w: Wm, e: Errand) -> bool { e.keys.is_empty() && w.has_user(e.window) && breaking_pair(w) is .Some(_) }
+
+/// Opens no menu. A wheel's buttons are 4 to 7.
+priv fn Errand.is_scroll(e: Errand) -> bool { e.keys.is_empty() && !e.presses.any({ p => p.button < 4 || p.button > 7 }) }
+
+priv fn drop_errand(mut w: Wm) {
+    let _ = w.hand.errands.try_remove(0)
+    w.hand.held = 0
+}
+
+priv fn pair_of(w: Wm, window: u32) -> Option<u64> { w.hand.pairs.find_index({ p => p.devices.pointer != 0 && p.whose != 0 && w.same_client(p.whose, window) }) }
+
+priv fn gone_pair(w: Wm) -> Option<u64> { w.hand.pairs.find_index({ p => p.devices.pointer == 0 }) }
+
+/// Of those that nothing is known to hold, one of nobody's, or the one that rested longest.
+/// Bounded: there are `MOST_PAIRS`, fewer than bits.
+priv fn best_pair(w: Wm) -> Option<u64> {
+    let best: Option<u64> = .None
+    for k in 0..w.hand.pairs.len() {
+        let p = w.hand.pairs[k]
+        if p.devices.pointer == 0 || w.hand.held >> k & 1 != 0 { continue }
+        if best is .Some(b) && (w.hand.pairs[b].whose == 0 || p.whose != 0 && w.hand.pairs[b].turn <= p.turn) { continue }
+        best = .Some(k)
+    }
+    best
+}
+
+// Making one.
+
+priv fn make(mut w: Wm, k: u64) {
+    w.hand.step = .Making
+    w.hand.at = k
+    w.hand.pairs[k] = Pair {}
+    let name = std.bytes.of_str(pair_name(k))
+    let long = (name.len() + 3) / 4 * 4
+    w.out.begin(w.hand.xinput, 43)
+    w.out.u32(1)
+    w.out.u16(1)
+    w.out.u16(((8 + long) / 4).to_u32())
+    w.out.u16(name.len().to_u32())
+    // It is heard by programs that know of one pointer only, and is on.
+    w.out.u8(1)
+    w.out.u8(1)
+    w.out.bytes.push_bytes(name)
+    w.out.end()
+    w.out.begin(w.hand.xinput, 48)
+    w.out.u32(0)
+    w.out.end()
+    expect(mut w, 0, .Hand(.Devices))
+}
+
+priv fn pair_name(k: u64) -> str { "${HAND} ${k + 1}" }
+
+/// The devices of that name among all in an answer.
+priv fn find_devices(b: [u8], name: str) -> Devices {
+    let (d, at): (Devices, u64) = (Devices {}, 32)
+    for _ in 0..u16_at(b, 8) {
+        if at + 12 > b.len() { break }
+        let (id, use_, classes, n) = (u16_at(b, at), u16_at(b, at + 2), u16_at(b, at + 6), u16_at(b, at + 8).to_u64())
+        at += 12
+        if at + n > b.len() { break }
+        let its = std.text.from_utf8_lossy(b[at..at + n])
+        if its == "${name} pointer" && use_ == 1 { d.pointer = id }
+        if its == "${name} keyboard" && use_ == 2 { d.keyboard = id }
+        if its == "${name} XTEST pointer" && use_ == 3 { d.clicked = id }
+        if its == "${name} XTEST keyboard" && use_ == 4 { d.played = id }
+        at += (n + 3) / 4 * 4
+        for _ in 0..classes {
+            if at + 4 > b.len() { return d }
+            at += std.num.max(u16_at(b, at + 2).to_u64() * 4, 4)
+        }
+    }
+    d
+}
+
+/// Bounded: `at` is a pair there is, as none is ever taken out.
+fn hand_answered(mut w: Wm, a: HandAsk, b: [u8]) {
+    let k = w.hand.at
+    match a {
+        .Xtest | .Xinput | .Xkb => {
+            if b.len() >= 32 && b[8] != 0 { match a { .Xtest => w.hand.xtest = b[9], .Xinput => { w.hand.xinput = b[9]; w.hand.xi_event = b[10] & 0x7f }, _ => { w.hand.xkb = b[9]; w.hand.xkb_event = b[10] & 0x7f } } }
+            named(mut w)
+            return
+        }
+        .Devices => {
+            let d = if b.len() >= 32 { find_devices(b, pair_name(k)) } else { Devices {} }
+            if d.pointer == 0 || d.keyboard == 0 || d.clicked == 0 || d.played == 0 {
+                // The server makes no more devices. The next wish asks again.
+                w.hand.step = .Rest
+                w.hand.errands.clear()
+                return
+            }
+            w.hand.pairs[k].devices = d
+            w.hand.step = .Learning
+            ask_map(mut w)
+        }
+        .Map => {
+            w.hand.asked = false
+            if b.len() > 40 { set_map(mut w, b) }
+            if w.hand.stale { w.hand.stale = false; ask_map(mut w) } else if w.hand.step is .Learning {
+                w.hand.step = .Rest
+                if w.hand.owed { w.hand.owed = false; break_holds(mut w) }
+                // No menu can hold a new one.
+                if !w.hand.errands.is_empty() { w.hand.pairs[k].whose = w.hand.errands[0].window; w.hand.held = 0 }
+            }
+        }
+        // Each of the next two is asked twice, and the second answer comes last.
+        .Alive => if b.is_empty() { w.hand.pairs[k].devices = Devices {} }
+        .Focus => {
+            w.hand.step = .Rest
+            w.hand.focus = if b.len() >= 12 { u32_at(b, 8) } else { 0 }
+            // The lock may have come between, and other errands.
+            if w.hand.errands.is_empty() { return }
+            if w.hand.pairs[k].devices.pointer == 0 { w.hand.errands[0].tries += 1 } else if is_for_user(w, w.hand.errands[0]) { return run(mut w) } else if pair_of(w, w.hand.errands[0].window) == .Some(k) {
+                let .Some(e) = w.hand.errands.try_remove(0) else { return }
+                w.hand.held = 0
+                if index(w, e.window) is .Some(_) { perform(mut w, k, e) }
+            }
+        }
+        .Keys => if b.is_empty() { w.hand.pairs[k].devices = Devices {} } else if b.len() < 9 || b[8] != 0 { w.hand.held |= 1u64 << k }
+        .Pointer => {
+            w.hand.step = .Rest
+            if b.len() < 9 || b[8] != 0 { w.hand.held |= 1u64 << k }
+            if w.hand.held >> k & 1 == 0 && w.hand.pairs[k].devices.pointer != 0 && !w.hand.errands.is_empty() {
+                if w.hand.pairs[k].leads { follow(mut w, k) }
+                w.hand.pairs[k].whose = w.hand.errands[0].window
+                w.hand.pairs[k].may_hold = false
+                w.hand.held = 0
+            }
+        }
+        .Landed => w.hand.landing = w.hand.landing.saturating_sub(1)
+        .HeldKeys => w.hand.holds = b.len() >= 9 && b[8] != 0
+        .HeldPointer => if w.hand.holds || b.len() >= 9 && b[8] != 0 { break_holds(mut w) }
+    }
+    run(mut w)
+}
+
+/// Once, when the server has told which extensions it has.
+priv fn meet_hand(mut w: Wm) {
+    if !w.hand.is_able() { return }
+    w.out.begin(w.hand.xinput, 47)
+    w.out.u32(2 | 2 << 16)
+    w.out.end()
+    expect(mut w, 0, .Nothing)
+    w.out.begin(w.hand.xkb, 0)
+    w.out.u32(1)
+    w.out.end()
+    expect(mut w, 0, .Nothing)
+}
+
+// The keymap.
+
+priv fn ask_map(mut w: Wm) {
+    if w.hand.asked { w.hand.stale = true; return }
+    w.hand.asked = true
+    // Word of its next change, from before it is read on.
+    w.out.begin(w.hand.xkb, 1)
+    for x in [CORE_KEYBOARD, 3, 0, 3, 0, 0] { w.out.u16(x) }
+    w.out.end()
+    w.out.begin(w.hand.xkb, 8)
+    w.out.u16(CORE_KEYBOARD)
+    w.out.u16(0xff)
+    for _ in 0..5 { w.out.u32(0) }
+    w.out.end()
+    expect(mut w, 0, .Hand(.Map))
+}
+
+/// The user's keymap changed.
+priv fn map_changed(mut w: Wm) { if !w.hand.pairs.is_empty() { ask_map(mut w) } }
+
+/// Gives both keyboards what an answer says of the user's. The two requests have nearly
+/// the same form.
+priv fn set_map(mut w: Wm, b: [u8]) {
+    let parts: Vec<u8> = []
+    let at: u64 = 40
+    for _ in 0..b[15] {
+        if at + 8 > b.len() { return }
+        let (entries, keeps) = (b[at + 5].to_u64(), b[at + 6] != 0)
+        parts.push_bytes(b[at..at + 8])
+        at += 8
+        if at + entries * (if keeps { 12 } else { 8 }) > b.len() { return }
+        // Without whether it counts, and without what the rest comes to.
+        for _ in 0..entries { parts.push_bytes([b[at + 2], b[at + 3], b[at + 4], b[at + 5]]); at += 8 }
+        if keeps { parts.push_bytes(b[at..at + entries * 4]); at += entries * 4 }
+    }
+    // The server refuses a map with fewer types than the keys that it is to replace name, and
+    // those of a new keyboard are its own default's, later the last map's: the rest have one level.
+    let types = std.num.max(b[15], if w.hand.map.len() > 7 { w.hand.map[7] } else { LEAST_TYPES })
+    for _ in b[15]..types { parts.push_bytes([0u8, 0, 0, 0, 1, 0, 0, 0]) }
+    let breaks = push_keys(mut parts, b, at)
+    let head: Vec<u8> = []
+    head.push_bytes(b[12..14])
+    // Types may come and go; actions are as they are given.
+    head.push_u16_le(1)
+    head.push_bytes(b[10..12])
+    head.push_bytes(b[14..16])
+    for (from, to) in [(17u64, 18u64), (20, 21), (18, 20), (21, 22), (24, 25), (22, 24), (25, 37), (38, 40)] { head.push_bytes(b[from..to]) }
+    head[7] = types
+    w.hand.breaker = 0
+    if breaks {
+        w.hand.breaker = b[10]
+        for at in [10u64, 14] { head.put_u16_le(at, u16_at(head, at).saturating_add(1).to_u16()) }
+    }
+    let all: Vec<u8> = []
+    all.push_bytes(head)
+    all.push_bytes(parts)
+    if all.len() > MOST_MAP { return }
+    let same = all == w.hand.map
+    for k in 0..w.hand.pairs.len() {
+        let p = w.hand.pairs[k]
+        if p.devices.pointer == 0 || p.taught && same { continue }
+        for to in [p.devices.played, p.devices.keyboard] {
+            w.out.begin(w.hand.xkb, 9)
+            w.out.u16(to)
+            w.out.bytes.push_bytes(all)
+            w.out.end()
+        }
+        w.hand.pairs[k].taught = true
+    }
+    w.hand.map = all
+}
+
+/// What keys mean and do, from `at` on in an answer. The lowest, which no real keyboard has,
+/// gets what servers know as `Ungrab`: that ends every hold there is, and no program hears of
+/// the key. False: it is in use, and all is as it was.
+priv fn push_keys(mut parts: Vec<u8>, b: [u8], at: u64) -> bool {
+    let (lowest, end) = (b[10], at)
+    for _ in 0..b[20] { if end + 8 <= b.len() { end += 8 + u16_at(b, end + 6).to_u64() * 4 } }
+    let acts = end + (b[24].to_u64() + 3) / 4 * 4
+    if b[20] == 0 || b[24] == 0 || b[17] != lowest || b[21] != lowest || acts > b.len() || u16_at(b, at + 6) != 0 || b[end] != 0 {
+        parts.push_bytes(b[at..])
+        return false
+    }
+    // One meaning, which is none, of the type that has one level; and one action.
+    parts.push_bytes([0u8, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0])
+    parts.push_bytes(b[at + 8..end])
+    parts.push_byte(1)
+    parts.push_bytes(b[end + 1..acts])
+    parts.push_bytes(b"\x86ungrab\0")
+    parts.push_bytes(b[acts..])
+    true
+}
+
+priv fn breaking_pair(w: Wm) -> Option<u64> { w.hand.pairs.find_index({ p => p.taught && p.devices.played != 0 }) }
+
+/// Ends what holds a pair, or the user's. That is all there is, so it is asked first.
+priv fn break_holds(mut w: Wm) {
+    let Some(k) = breaking_pair(w) else { w.hand.owed = !(w.hand.step is .Rest); return }
+    if w.hand.breaker == 0 { return }
+    let (to, key) = (w.hand.pairs[k].devices.played, w.hand.breaker)
+    play(mut w, to, DOWN, key)
+    play(mut w, to, UP, key)
+    // That the one keyboard leaves its program takes for both, as in `perform`.
+    if w.focused() == 0 { return }
+    w.out.focus(0)
+    let _ = give_focus(mut w, w.focused)
+}
+
+// Playing. Every request names its device: with the pair gone it fails, and is not about the
+// user's.
+
+/// Whose requests are about which pointer, where they name none.
+priv fn point_client(mut w: Wm, window: u32, device: u32) {
+    w.out.begin(w.hand.xinput, 44)
+    w.out.u32(window)
+    w.out.u16(device)
+    w.out.u16(0)
+    w.out.end()
+}
+
+/// The client of pair `k` goes by the user's pointer again.
+priv fn follow(mut w: Wm, k: u64) {
+    w.hand.pairs[k].leads = false
+    point_client(mut w, w.hand.pairs[k].whose, THEIRS)
+}
+
+/// The focus of a pair's keyboard.
+priv fn focus_pair(mut w: Wm, keyboard: u32, window: u32) {
+    w.out.begin(w.hand.xinput, 49)
+    w.out.u32(window)
+    w.out.u32(0)
+    w.out.u16(keyboard)
+    w.out.u16(0)
+    w.out.end()
+}
+
+/// What XTEST can play, as XInput numbers its events.
+const DOWN: u8 = 1
+const UP: u8 = 2
+const PRESSED: u8 = 3
+const RELEASED: u8 = 4
+const MOVED: u8 = 5
+
+/// Bounded: XInput's events are numbered below 128.
+priv fn play(mut w: Wm, device: u32, kind: u8, detail: u8) {
+    if device == 0 { return play_for_user(mut w, kind, detail, 0, 0) }
+    w.out.begin(w.hand.xtest, 2)
+    w.out.u8(w.hand.xi_event + kind)
+    w.out.u8(detail)
+    w.out.u16(0)
+    for _ in 0..6 { w.out.u32(0) }
+    w.out.u16(0)
+    w.out.u8(0)
+    w.out.u8(device.to_u8())
+    // Where it is goes in an event of its own.
+    if kind != MOVED { w.out.end() }
+}
+
+/// The same on the user's pointer, as the core protocol numbers it.
+/// Bounded: `kind` is one of those above.
+priv fn play_for_user(mut w: Wm, kind: u8, detail: u8, x: i32, y: i32) {
+    w.out.begin(w.hand.xtest, 2)
+    w.out.u8(kind + 1)
+    w.out.u8(detail)
+    w.out.u16(0)
+    for _ in 0..4 { w.out.u32(0) }
+    for v in [x, y] { w.out.u16(v.to_u32() & 0xffff) }
+    for _ in 0..2 { w.out.u32(0) }
+    w.out.end()
+}
+
+priv fn move_to(mut w: Wm, device: u32, x: i32, y: i32) {
+    if device == 0 { return play_for_user(mut w, MOVED, 0, x, y) }
+    play(mut w, device, MOVED, 0)
+    w.out.u8(w.hand.xi_event)
+    w.out.u8(device.to_u8())
+    w.out.u32(0)
+    w.out.u8(2)
+    w.out.u8(0)
+    for v in [x, y, 0, 0, 0, 0] { w.out.u32(v.to_u32()) }
+    w.out.end()
+}
+
+/// Is it still there, and where is the user's focus? Programs move that among windows of
+/// their own.
+priv fn look(mut w: Wm, k: u64) {
+    w.hand.step = .Asking
+    w.hand.at = k
+    w.hand.put = w.focused
+    w.out.begin(w.hand.xinput, 50)
+    w.out.u16(w.hand.pairs[k].devices.keyboard)
+    w.out.u16(0)
+    w.out.end()
+    expect(mut w, 0, .Hand(.Alive))
+    w.out.begin(43, 0)
+    w.out.end()
+    expect(mut w, 0, .Hand(.Focus))
+}
+
+/// Who opened a menu holds the keyboard and the pointer while it is up, and would get what
+/// is for another: whether that is so shows by trying to hold them too.
+priv fn try_pair(mut w: Wm, k: u64) {
+    w.hand.step = .Trying
+    w.hand.at = k
+    hold(mut w, w.hand.pairs[k].devices, .Keys, .Pointer)
+}
+
+priv fn hold(mut w: Wm, d: Devices, keys: HandAsk, pointer: HandAsk) {
+    let root = w.root
+    for (device, ask) in [(d.keyboard, keys), (d.pointer, pointer)] {
+        w.out.begin(w.hand.xinput, 51)
+        for x in [root, 0, 0] { w.out.u32(x) }
+        w.out.u16(device)
+        for x in [1u8, 1, 0, 0] { w.out.u8(x) }
+        w.out.u16(0)
+        w.out.end()
+        expect(mut w, 0, .Hand(ask))
+    }
+    for device in [d.keyboard, d.pointer] {
+        w.out.begin(w.hand.xinput, 52)
+        w.out.u32(0)
+        w.out.u16(device)
+        w.out.u16(0)
+        w.out.end()
+    }
+}
+
+/// All at once, so that nothing of the user's comes between.
+priv fn perform(mut w: Wm, k: u64, e: Errand) {
+    let (id, d) = (e.window, w.hand.pairs[k].devices)
+    w.hand.turns += 1
+    w.hand.pairs[k].turn = w.hand.turns
+    w.hand.pairs[k].used = w.now
+    w.hand.pairs[k].whose = id
+    let own = w.has_user(id)
+    if !own && !w.hand.pairs[k].leads {
+        w.hand.pairs[k].leads = true
+        w.hand.pairs[k].may_hold = true
+        point_client(mut w, id, d.pointer)
+    }
+    if !e.keys.is_empty() {
+        // Nothing is locked on them, and they have the layout in use.
+        for to in [d.played, d.keyboard] {
+            w.out.begin(w.hand.xkb, 5)
+            w.out.u16(to)
+            w.out.u8(0xff)
+            w.out.u8(0)
+            w.out.u8(1)
+            w.out.u8((e.group & 3).to_u8())
+            for _ in 0..3 { w.out.u16(0) }
+            w.out.end()
+        }
+        focus_pair(mut w, d.keyboard, id)
+        for (key, down) in e.keys { play(mut w, d.played, if down { DOWN } else { UP }, key) }
+        focus_pair(mut w, d.keyboard, 0)
+    }
+    for p in e.presses { press(mut w, d.clicked, id, p, Box4 {}) }
+    // Toolkits that hear one keyboard leave take that for both: the user's comes again, to
+    // where it was, or to the window if that is no more.
+    if !own || e.keys.is_empty() { return }
+    share(mut w, id)
+    w.out.focus(0)
+    w.out.focus(w.focused)
+    if w.hand.put == w.focused && w.hand.focus > 1 && w.hand.focus != w.focused { w.out.focus(w.hand.focus) }
+}
+
+/// The errand that is next.
+priv fn press_for_user(mut w: Wm) {
+    let .Some(e) = w.hand.errands.try_remove(0) else { return }
+    w.hand.held = 0
+    if e.window == w.focused { share(mut w, e.window) }
+    for p in e.presses { press(mut w, 0, e.window, p, e.back) }
+    w.hand.landing += 1
+    w.out.begin(43, 0)
+    w.out.end()
+    expect(mut w, 0, .Hand(.Landed))
+}
+
+/// The server gives a press to whatever lies on top at a place, and there windows lie
+/// over each other that are not seen together. Then the window comes up for a moment.
+/// Bounded: asked before.
+priv fn press(mut w: Wm, device: u32, id: u32, p: Press, back: Box4) {
+    let Some(i) = index(w, id) else { return }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    let at = w.place_of(id)
+    let (x, y) = (at.x + p.x, at.y + p.y)
+    let place = w.stack.find_index({ s => s == id }) ?? 0
+    let under = is_covered(w, id, place, x.to_i64(), y.to_i64())
+    if under {
+        w.out.raise(frame)
+        raise_loose(mut w, id, true)
+    }
+    // GTK 3 misses a press when its window is the first that the pointer comes to by XTEST.
+    if device == 0 { move_to(mut w, 0, 0, 0) }
+    move_to(mut w, device, x, y)
+    for _ in 0..p.times { play(mut w, device, PRESSED, p.button); play(mut w, device, RELEASED, p.button) }
+    // Away, before it has rested anywhere long enough for a tooltip.
+    move_to(mut w, device, back.x, back.y)
+    if !under { return }
+    if place + 1 < w.stack.len() && index(w, w.stack[place + 1]) is .Some(k) { let above = w.windows[k].frame(); w.out.sink(frame, above) } else { raise_loose(mut w, id, false) }
+}
+
+/// Where a window is on the screen.
+pub fn Wm.place_of(w: Wm, id: u32) -> Box4 { if index(w, id) is .Some(i) { w.windows[i].told ?? w.windows[i].at } else { Box4 {} } }
+
+/// Whether a menu of the window's program is at a place in it.
+pub fn Wm.has_menu_at(w: Wm, id: u32, x: i32, y: i32) -> bool {
+    if index(w, id) is .None { return false }
+    let at = w.place_of(id)
+    w.windows.any({ k => k.stand is .Loose && w.same_client(k.id, id) && has(k.at, at.x.to_i64() + x.to_i64(), at.y.to_i64() + y.to_i64()) })
+}
+
+priv fn has(at: Box4, x: i64, y: i64) -> bool { x >= at.x.to_i64() && y >= at.y.to_i64() && x < at.x.to_i64() + at.w.to_i64() && y < at.y.to_i64() + at.h.to_i64() }
+
+/// Whether anything may lie over a window there, menus of its own among it.
+priv fn is_covered(w: Wm, id: u32, place: u64, x: i64, y: i64) -> bool {
+    for k in place + 1..w.stack.len() { if index(w, w.stack[k]) is .Some(i) && has(w.windows[i].told ?? w.windows[i].at, x, y) { return true } }
+    w.windows.any({ k => k.stand is .Loose && has(k.at, x, y) })
+}
+
+/// Brings up the menus of a window's own program, or those of all others.
+priv fn raise_loose(mut w: Wm, id: u32, own: bool) {
+    for i in 0..w.windows.len() {
+        let x = w.windows[i].id
+        if w.windows[i].stand is .Loose && w.same_client(x, id) == own { w.out.raise(x) }
+    }
+}

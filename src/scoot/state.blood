@@ -236,6 +236,12 @@ pub struct Client {
     knows: Option<[u64; 2]> = .None
     /// It has the keyboard for the moment of such input.
     borrows: bool = false
+    /// Nobody at the desk typed or pressed anything in it since input came for one window
+    /// of its alone, or it was started from a program of which that is so; and until when
+    /// windows of the former are put down to that input.
+    aside: bool = false
+    child_of_aside: bool = false
+    aside_until: u64 = 0
     pub pid: i32 = 0
     /// Started by scoot to lock the session: some of what all share is kept for
     /// it.

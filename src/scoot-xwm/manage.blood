@@ -144,6 +144,7 @@ fn gone(mut w: Wm, i: u64, lives: bool) {
         }
     }
     if w.focused == id { w.focused = 1 }
+    hand_parts(mut w, id, lives)
 }
 
 priv fn write_lists(mut w: Wm) {
@@ -284,6 +285,13 @@ pub fn Wm.set_states(mut w: Wm, id: u32, mask: u32, on: u32) {
 /// has it.
 pub fn Wm.focus(mut w: Wm, id: u32) {
     if id == w.focused || !(w.phase is .Ready) { return }
+    let model = give_focus(mut w, id)
+    w.focused = id
+    if id != 0 { come_to(mut w, id) }
+    w.out.set(w.root, w.atoms.of(.ActiveWindow), WINDOW, [if model is .Never { 0 } else { id }])
+}
+
+fn give_focus(mut w: Wm, id: u32) -> Model {
     let model = if index(w, id) is .Some(i) { w.windows[i].facts.model() } else { Model.Never }
     match model {
         .Never => w.out.focus(0)
@@ -291,8 +299,7 @@ pub fn Wm.focus(mut w: Wm, id: u32) {
         .Told => {}
     }
     if model is .SetAndTold | .Told { w.out.message(id, 0, id, w.atoms.of(.Protocols), [w.atoms.of(.TakeFocus), 0, 0, 0, 0]) }
-    w.focused = id
-    w.out.set(w.root, w.atoms.of(.ActiveWindow), WINDOW, [if model is .Never { 0 } else { id }])
+    model
 }
 
 /// The window with the keyboard, as far as the server was told.

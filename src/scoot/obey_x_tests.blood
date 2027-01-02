@@ -1,0 +1,30 @@
+/// Input for one X window, as the socket has it.
+namespace scoot.server
+
+test "X gets a chord's keys by its own numbers, held around the one they are for" {
+    let c = scoot.keys.Chord { key: 30 }
+    c.hold(42)
+    c.hold(29)
+    let keys: Vec<(u8, bool)> = []
+    strike_x(mut keys, c)?
+    assert keys == [(50, true), (37, true), (38, true), (38, false), (37, false), (50, false)]
+    assert code_x(247)? == 255
+    for key in [248u32, 600] { let why = try { "${code_x(key)?}" } catch { Refused { why } => why }; assert why.contains("that key") }
+    assert [x_button(.Left), x_button(.Middle), x_button(.Right), x_button(.Back), x_button(.Forward)] == [1, 2, 3, 8, 9]
+}
+
+test "what is for an X window does not go the way of others" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        let id = r.house.server.world.windows[0].id
+        r.house.server.world.windows[0].x = 0x400001
+        // No X server is here to take it, and its surface's client hears nothing.
+        for input in ["\"type\":\"key\",\"keys\":\"q\"", "\"type\":\"type\",\"text\":\"aB\"", "\"type\":\"click\",\"x\":20,\"y\":20", "\"type\":\"scroll\",\"x\":20,\"y\":20,\"dx\":0,\"dy\":2"] {
+            assert r.house.asks(to(id, input))?.contains("XTEST") && r.heard() == 0
+        }
+        assert r.house.asks(to(id, "\"type\":\"type\",\"text\":\"ab語\""))?.contains("no key for")
+        r.house.server.world.windows[0].x = 0
+        r.close()
+    } }
+}

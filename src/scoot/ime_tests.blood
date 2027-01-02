@@ -114,6 +114,15 @@ test "an application that is done with a text input may yet hear that it left" {
     assert next == d.input && d.e.go() == "" && said(d.e.g, next).is_empty()
 }
 
+test "who composes in a program is at work in it" {
+    let d = composing()
+    d.turn_on()
+    assert d.go() == ""
+    d.e.w.clients[d.e.g.c].aside = true
+    scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, b"word")
+    assert d.go() == "" && !d.e.w.clients[d.e.g.c].aside
+}
+
 test "there is one input method, and the next one after it" {
     let d = composing()
     let second = d.m.fresh()

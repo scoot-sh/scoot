@@ -24,7 +24,8 @@ dialogs float, and `[[window_rule]]` `match_app_id` matches their
 `WM_CLASS` class. They take focus by themselves only when nothing is
 focused, when they belong to the focused X app, or when scoot started
 them. The clipboard and primary selection cross between X and Wayland
-both ways (X apps touch them only while an X window holds the keyboard,
+both ways (X apps touch them only while an X window holds the keyboard or
+for 10 seconds after [input sent to that app](../msg/requests.md#input-for-one-window),
 and never while locked), and drag-and-drop works in every direction.
 `DISPLAY` is exported to spawned programs while the server runs.
 

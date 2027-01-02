@@ -48,6 +48,7 @@ pub const STRUCTURE: u32 = 0x20000
 pub const SUBSTRUCTURE: u32 = 0x80000
 pub const REDIRECT: u32 = 0x100000
 pub const PROPERTY: u32 = 0x400000
+const FOCUSES: u32 = 0x200000
 /// What a window manager must hear of the screen's own window.
 pub const ON_ROOT: u32 = SUBSTRUCTURE | REDIRECT
 
@@ -159,6 +160,13 @@ pub fn Out.raise(mut o: Out, window: u32) {
     o.u16(64)
     o.u16(0)
     o.u32(0)
+    o.end()
+}
+
+/// Puts a window right under another.
+pub fn Out.sink(mut o: Out, window: u32, under: u32) {
+    o.begin(12, 0)
+    for x in [window, 32 | 64, under, 1] { o.u32(x) }
     o.end()
 }
 

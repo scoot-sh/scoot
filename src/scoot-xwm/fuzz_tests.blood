@@ -57,7 +57,15 @@ priv fn anything(mut t: Toy, mut d: std.Tape) {
 /// Something the compositor can do.
 priv fn compositor(mut t: Toy, mut d: std.Tape) {
     let id: u32 = 0x400001 + (d.pick(3).to_u32() << 21) + d.pick(4).to_u32()
-    match d.pick(15) {
+    match d.pick(19) {
+        18 => t.w.own_again(id)
+        14 => { let _ = t.w.lend_keys(id, [(38u8, true), (38, false)], d.pick(4).to_u32()) }
+        15 => { let _ = t.w.lend_presses(id, [Press { x: d.pick(99).to_i32(), y: 3, button: 1, times: 1 + d.pick(3) }], Box4 { x: 7, y: 7 }) }
+        16 => if !t.pairs.is_empty() && d.pick(3) != 0 {
+            let i = d.pick(t.pairs.len())
+            // Who holds one is who it is for.
+            if d.pick(4) == 0 { t.take_pair(i) } else { t.pairs[i].holder = if d.bool() && t.leads.contains((id & ~0x1fffff, t.pairs[i].id)) { id } else { 0 } }
+        } else { t.change_map() }
         0 => t.w.focus(if d.bool() { id } else { 0 })
         1 => t.w.raise(id)
         2 => t.w.configure(id, Box4 { x: d.pick(99).to_i32(), w: 1 + d.pick(900).to_u32(), h: 5 })
@@ -108,6 +116,7 @@ priv fn wrong(t: Toy) -> str {
             if t.panes[t.find(f) ?? 0].mask != SUBSTRUCTURE | REDIRECT { return "a frame is heard of no more" }
         } else if x.stand is .Loose { if !t.loose.contains(x.id) { return "a menu is not held" } } else if !(x.stand is .Spare) { return "a window is still being read" }
     }
+    if t.pairs.any({ p => p.focus != 0 }) || !t.w.hand.errands.is_empty() || !(t.w.hand.step is .Rest) { return "a second pair is not at rest" }
     if t.held.len() != framed { return "a window is held for nothing" }
     // Its own: one, one for settings, three for selections; copies; frames.
     let own = t.panes.count({ p => p.id >= MINE && p.id < 0x400000 })

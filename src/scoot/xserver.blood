@@ -63,20 +63,26 @@ const X_BACKLOG: u64 = 4 << 20
 const X_PIECE: u64 = 65_536
 
 /// Who a process descends from, by what the system says.
-priv layer LiveKin: scoot.world.Kin needs { std.os.Libc } {
-    fn parent(pid: i32) -> i32 {
-        let all = std.bytes.Bytes.new()
-        std.os.read_file("/proc/${pid}/stat", mut all) catch { std.os.Errno { .. } => return 0 }
-        parent_in(all)
-    }
+layer LiveKin: scoot.world.Kin needs { std.os.Libc } {
+    fn parent(pid: i32) -> i32 { word_of(pid, 1) }
+    fn session(pid: i32) -> i32 { word_of(pid, 3) }
 }
 
-/// The fourth word; the second is in parentheses, and may hold any.
-fn parent_in(stat: [u8]) -> i32 {
+priv fn word_of(pid: i32, which: u64) -> i32 needs { std.os.Libc } {
+    let all = std.bytes.Bytes.new()
+    std.os.read_file("/proc/${pid}/stat", mut all) catch { std.os.Errno { .. } => return 0 }
+    word_in(all, which)
+}
+
+fn parent_in(stat: [u8]) -> i32 { word_in(stat, 1) }
+
+/// A word after the name, which is in parentheses and may hold any: the parent is 1, the
+/// session 3.
+fn word_in(stat: [u8], which: u64) -> i32 {
     let i = stat.len()
     while i > 0 && stat[i - 1] != ')' { i -= 1 }
     let words = std.text.split_whitespace(std.text.from_utf8_lossy(stat[i..]))
-    if words.len() < 2 { 0 } else { (scootctl.whole_of(words[1], 0x7fff_ffff) ?? 0).to_i32() }
+    if words.len() <= which { 0 } else { (scootctl.whole_of(words[which], 0x7fff_ffff) ?? 0).to_i32() }
 }
 
 /// Whether a program of this name can be run.

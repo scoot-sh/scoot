@@ -21,7 +21,7 @@ const ROOT_WINDOW: u32 = 0x100
 const X_FIRST: u32 = 0x400000
 
 /// Process 30 is 20's child, that is 10's, and 10 is ours.
-layer Family: Kin { fn parent(pid: i32) -> i32 { match pid { 30 => 20, 20 => 10, 10 => 5, _ => 1 } } }
+layer Family: Kin { fn parent(pid: i32) -> i32 { match pid { 30 => 20, 20 => 10, 10 => 5, _ => 1 } } fn session(pid: i32) -> i32 { match pid { 50 => 20, _ => pid } } }
 
 fn two_servers(scale: i64) -> Both {
     let w = World.new(400, 300)
@@ -108,7 +108,8 @@ fn Both.judge(mut b: Both) -> str {
             if l.surface != (if s.said { slot } else { NONE }) && (s.said || l.surface != slot) { return "a menu with the wrong surface" }
             let drawn = l.surface != NONE && b.w.clients[b.g.c].surfaces[l.surface].buffer != NONE
             if l.at != Rect.sized(b.w.from_x(at.x.to_i64()), b.w.from_x(at.y.to_i64()), std.num.max(b.w.from_x(at.w.to_i64()), 1), std.num.max(b.w.from_x(at.h.to_i64()), 1)) { return "a menu elsewhere" }
-            let on = drawn && !b.w.guard.is_shut() && !l.at.both(b.w.lies(0)).is_empty()
+            let away = l.of != 0 && b.w.window_at(l.of) is .Some(i) && !b.w.windows[i].visible
+            let on = drawn && !away && !b.w.guard.is_shut() && !l.at.both(b.w.lies(0)).is_empty()
             if b.w.stack.any({ r => r.kind is .Loose && r.spot.surface == slot }) != on { return "a menu drawn, or not, against what it is" }
         }
         if s.loose || !s.shown { continue }
@@ -995,13 +996,4 @@ test "a picture that waits when X says which window it is of comes up in that wi
     b.w.settle()
     assert b.w.clients[b.g.c].line.is_empty()
     assert fault(b.w) == "" && b.w.windows[0].phase is .Shown
-}
-
-test "an X11 window takes no input of its own, and says what does work" {
-    let b = two_servers(120)
-    let i = b.open(false)
-    let id = b.w.windows[b.window(i)].id
-    let why = try { let _ = b.w.lend_keyboard(id, 1, [0; 4])?; "" } catch { Unlent { why } => why }
-    let click = try { let _ = b.w.lend_pointer(id, 1, 5.0, 5.0)?; "" } catch { Unlent { why } => why }
-    assert why == click && why.contains("`action focus-window-id ${id}`") && b.run() == ""
 }

@@ -350,7 +350,7 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
     let spot = Spot { client: c, surface: s }
     // Its client knows that it is gone.
-    if w.seat.keyboard == spot { w.leave_inputs(c, false) }
+    if w.seat.keyboard == spot { w.leave_inputs(c, false); w.forgets_loans(spot) }
     if w.ime.popup == spot { w.ime.popup = Spot {} }
     if w.pane_of(c, s) is .Some(i) { let _ = w.panes.try_remove(i) }
     // Also those of a lock that was refused or is over: the next surface in this place is not theirs.

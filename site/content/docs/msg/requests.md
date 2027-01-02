@@ -152,28 +152,61 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
 - `type` types all of the text or, when it cannot, none of it.
 - A menu that it opens stays open while you work elsewhere, and gets the keys
   sent to its window. When you focus the window, it becomes a menu like any
-  other.
+  other. X11 menus differ, see below.
 - Copy and paste work, by key and by mouse, and share the one clipboard with
   you. The program may copy for up to 10 seconds after the input.
-- A program cannot use it to bring itself to the front. A new window that the
-  program opens takes the focus as always.
+- A program cannot use it to bring itself to the front. A window that the
+  program opens within 10 seconds of the input opens without the focus, and so
+  does every window of a program started from it, such as a command typed into
+  a terminal. That ends when you click or type in the program yourself. Where
+  nothing has the focus, the new window takes it. Two cases still take the
+  focus: a command that leaves its session (`setsid -f`), and a program that
+  was running already and is only asked for a new window.
 
 It is refused, with an `error` that says why and no input sent, when:
 
 | Case | What to do |
 | --- | --- |
 | The session is locked. | Wait until it is unlocked. |
-| The window is an X11 window (`--xwayland`). | Focus it, then use `key`, `type` or `pointer`. |
+| The window is an X11 window and the X server lacks XInput 2.2, XTEST or XKB. Every current `Xwayland` has them. | Focus it, then use `key`, `type` or `pointer`. |
 | A mouse button or a pointer lock is held in the same program, or something is being dragged anywhere (clicks and scrolls only). | Try again when it is let go. |
+| The window is an X11 window, and you are in another window of the same program (keys and clicks only). | Wait until you are elsewhere, or focus it. |
 | The program takes no keyboard, or no pointer. | Use the other one. |
 | The program has not read the input it was sent before. | Wait until it is no longer busy. |
 | Nothing of the window is at `X` `Y`, or it has shown nothing yet. | Look at its `rect` again. |
+| The key has no number in X11 (X11 windows only; some media keys). | Focus it, then use `key`. |
 | The text is [too long for one request](./troubleshooting.md#what-the-socket-refuses). | Split it. |
 
 A window that is out of sight gets no new frames to draw, and some programs
 (games above all) answer input only when they draw. They catch up when the
 window is shown again. A `screenshot` shows only what is on a screen, so read
 the result of input to a hidden window by other means, or show the window.
+
+X11 windows (`--xwayland`) take the same input, with a few differences:
+
+- A scroll goes in wheel steps of 15, at least one and at most 100 for each
+  direction. Smaller amounts round up to one step.
+- A menu or tooltip that it opens in a window out of sight is not drawn, and is
+  there when you show the window.
+- To an X11 program the input comes from a keyboard and pointer of its own,
+  which `xinput` lists as "scoot agent 1" to "scoot agent 6". A program that
+  listens to one device only does not hear it.
+- In the window you are in yourself, a click comes from your own pointer. The
+  program sees it go to the click and come back; on the screen it does not
+  move. Such a click is also refused while a button or a pointer lock is held
+  in any other X11 program.
+- The other windows of the program you are in take only a scroll. Keys and
+  clicks for them are refused, since a menu they open would take what you type.
+  That includes a dialog that such input opened there: the agent has to focus
+  it first.
+- While a menu that such input opened is up in the window you are in, it hears
+  what you type, as if you had opened it. When you go to another X11 window,
+  the menu stays but stops holding the keyboard and the pointer, and so does one
+  that opens up to 10 seconds after the input. A letter typed in the moment
+  between can be lost. Any other X11 menu that is open then stops too.
+- While menus that such input opened are up in six X11 programs, a seventh gets
+  nothing, though the answer is `ok`. So does a window when you come to another
+  one of its program in the moment after the answer.
 
 ## What the replies carry
 

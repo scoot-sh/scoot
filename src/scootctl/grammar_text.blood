@@ -62,7 +62,7 @@ pub const REQUEST_GRAMMAR: str = """
                                         not: the focus, your keyboard and your
                                         pointer stay where they are. X and Y
                                         count from its top left corner; no
-                                        keybinding runs; X11 windows refuse it
+                                        keybinding runs
         wait-idle [--quiet-ms N] [--timeout-ms N]
         subscribe [EVENT...]          stream events until killed (default: output;
                                         known events: output, keyboard, workspace,

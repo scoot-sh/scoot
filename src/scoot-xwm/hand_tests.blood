@@ -1,0 +1,442 @@
+/// The second keyboard and pointer, with a whole X server on the other side.
+namespace xwm
+
+
+priv fn open(mut t: Toy, id: u32, x: i32) {
+    t.create(id, Box4 { x, y: 20, w: 300, h: 200 })
+    t.map(id, false)
+    t.run()
+}
+
+priv fn two() -> Toy {
+    let t = toy()
+    open(mut t, APP, 10)
+    open(mut t, OTHER, 100)
+    t.w.focus(OTHER)
+    t.run()
+    assert t.w.hand.is_able() && t.pairs.is_empty() && t.broken == ""
+    t
+}
+
+priv fn tap(key: u8) -> Vec<(u8, bool)> { [(key, true), (key, false)] }
+
+/// Nothing is left half done, and the user's own are where they were.
+priv fn rest(mut t: Toy) -> str {
+    t.run()
+    if !t.broken.is_empty() { return t.broken.clone() }
+    if t.pairs.any({ p => p.focus != 0 || p.at != Box4 {} }) || t.focus != t.w.focused() || !t.w.hand.errands.is_empty() || !(t.w.hand.step is .Rest) { return "left over" }
+    if t.errors != 0 { return "${t.errors} errors" }
+    ""
+}
+
+test "keys reach a window that is not in focus, on a pair of their own that is made once" {
+    let t = two()
+    assert t.w.lend_keys(APP, tap(38), 1) && t.w.lend_keys(APP, tap(39), 2)
+    assert rest(mut t) == "" && t.played == [(APP, 2, 38), (APP, 3, 38), (APP, 2, 39), (APP, 3, 39)]
+    assert t.focus == OTHER && t.made == 1 && t.pairs[0].group == 2 && t.pairs[0].given.len() == 88 + MORE
+    assert t.w.lend_keys(APP, tap(40), 0) && rest(mut t) == "" && t.made == 1 && t.played.len() == 6
+}
+
+test "the user's keyboard comes again to the window that both were in" {
+    let t = two()
+    for (window, again) in [(OTHER, 2u64), (APP, 0)] {
+        let before = t.focuses
+        assert t.w.lend_keys(window, tap(38), 0) && rest(mut t) == "" && t.focus == OTHER && t.focuses == before + again
+    }
+}
+
+/// What is on the screen, from the bottom up.
+priv fn order(t: Toy) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for p in t.panes { if p.parent == ROOT && p.mapped { all.push(p.id) } }
+    all
+}
+
+test "a press lands in its window under others, and all lie as before" {
+    let t = two()
+    let was = order(t)
+    assert t.top_at(150, 50) == OTHER
+    assert t.w.lend_presses(APP, [Press { x: 140, y: 30, button: 1 }, Press { x: 140, y: 30, button: 5, times: 3 }], Box4 {})
+    assert rest(mut t) == "" && t.played.len() == 8 && t.played.all({ p => p.0 == APP })
+    assert order(t) == was && t.top_at(150, 50) == OTHER
+    // A menu of the other's lies over all, one of its own is pressed itself.
+    for (menu, hit) in [(OTHER + 1, APP), (APP + 1, APP + 1)] {
+        t.create(menu, Box4 { x: 120, y: 40, w: 60, h: 60 })
+        t.panes[t.find(menu) ?? 0].loose = true
+        t.map(menu, false)
+        t.run()
+        t.played.clear()
+        assert t.w.has_menu_at(APP, 140, 30) == (menu == APP + 1) && !t.w.has_menu_at(APP, 5, 5)
+        assert t.w.lend_presses(APP, [Press { x: 140, y: 30, button: 1 }], Box4 {}) && rest(mut t) == "" && t.played == [(hit, 4, 1), (hit, 5, 1)]
+    }
+}
+
+test "the user's focus comes back to where the program had moved it" {
+    let t = two()
+    // A window inside its own, which X alone knows of.
+    t.create(OTHER + 5, Box4 { w: 9, h: 9 })
+    t.focus = OTHER + 5
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.run()
+    assert t.broken == "" && t.focus == OTHER + 5 && t.focuses == 4
+    // Or to the window, when that place went meanwhile.
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.flush()
+    while !t.asked.is_empty() { t.serve_one() }
+    t.panes.retain { p => p.id != OTHER + 5 }
+    t.run()
+    assert t.broken == "" && t.focus == OTHER && t.errors == 1
+    // Nor is it taken from a window that the user went to meanwhile.
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.w.focus(APP)
+    t.run()
+    assert t.broken == "" && t.focus == APP
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.w.focus(OTHER)
+    t.run()
+    assert t.broken == "" && t.focus == OTHER
+}
+
+/// A window of another client each.
+priv fn many(mut t: Toy, n: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for k in 0..n {
+        let id = 0x1000001 + (k << 21)
+        open(mut t, id, 5)
+        all.push(id)
+    }
+    all
+}
+
+test "each program has a pair of its own, and a menu left open holds up no other" {
+    let t = two()
+    let all = many(mut t, 8)
+    for k in 0..MOST_PAIRS {
+        assert t.w.lend_keys(all[k], tap(38), 0) && rest(mut t) == "" && t.pairs.len() == k + 1
+        t.pairs[k].holder = all[k]
+    }
+    // Its own program goes on with it.
+    assert t.w.lend_keys(all[2], tap(39), 0) && rest(mut t) == "" && t.played[t.played.len() - 1] == (all[2], 3, 39)
+    // With all of them held another gets nothing, and then the one that is free.
+    let before = t.played.len()
+    assert t.w.lend_keys(all[6], tap(40), 0) && rest(mut t) == "" && t.played.len() == before
+    t.pairs[3].holder = 0
+    assert t.w.lend_keys(all[6], tap(40), 0) && rest(mut t) == "" && t.played[t.played.len() - 1] == (all[6], 3, 40)
+    assert t.made == 6 && !t.leads.any({ l => l.0 == all[3] & ~0x1fffff })
+    // The one that rested longest, where several are free.
+    for p in mut t.pairs { p.holder = 0 }
+    assert t.w.lend_keys(all[0], tap(38), 0) && t.w.lend_keys(all[7], tap(41), 0) && rest(mut t) == ""
+    assert t.leads.contains((all[7] & ~0x1fffff, t.pairs[1].id)) && t.made == 6
+    // One whose program went is the first to be had.
+    t.destroy(all[5])
+    t.run()
+    assert t.w.lend_keys(all[1], tap(38), 0)
+    t.run()
+    assert t.broken == "" && t.leads.contains((all[1] & ~0x1fffff, t.pairs[5].id))
+}
+
+test "what an old toolkit grabs is the agent's pointer until the user is in the program" {
+    let t = two()
+    assert t.w.lend_presses(APP, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && rest(mut t) == "" && t.leads == [(APP & ~0x1fffff, t.pairs[0].id)]
+    t.w.own_again(OTHER)
+    assert rest(mut t) == "" && t.leads.len() == 1
+    t.w.own_again(APP + 3)
+    assert rest(mut t) == "" && t.leads.is_empty()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.leads.len() == 1
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.leads.is_empty()
+}
+
+/// A second window of the program of another.
+priv fn beside(mut t: Toy, of: u32) -> u32 { open(mut t, of + 40, 400); of + 40 }
+
+test "a press in the program that the user is in is the user's own, and so is the menu it opens" {
+    let t = two()
+    let back = Box4 { x: 120, y: 60 }
+    assert t.w.has_user(OTHER + 9) && !t.w.has_user(APP)
+    assert t.w.lend_presses(OTHER, [Press { x: 5, y: 5, button: 1 }], back) && !t.w.hand.is_settled()
+    assert rest(mut t) == "" && t.w.hand.is_settled() && t.played == [(OTHER, 4, 1), (OTHER, 5, 1)] && t.ways == [Box4 {}, Box4 { x: 105, y: 25 }, back] && t.made == 1 && t.leads.is_empty()
+    // Keys that come before the server is done with a press go the way of that.
+    assert t.w.lend_presses(OTHER, [Press { x: 5, y: 5, button: 3 }], back) && t.w.lend_keys(OTHER, tap(38), 0)
+    assert rest(mut t) == "" && t.played[2..] == [(OTHER, 4, 3), (OTHER, 5, 3), (OTHER, 2, 38), (OTHER, 3, 38)] && t.leads.is_empty()
+    // One that was for the agent's pointer is not, when the user came meanwhile.
+    assert t.w.lend_presses(APP, [Press { x: 5, y: 5, button: 1 }], back)
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.leads.is_empty() && t.focus == APP
+}
+
+test "another window of the user's program gets a wheel's steps and nothing that opens a menu" {
+    let t = two()
+    let more = beside(mut t, OTHER)
+    assert t.w.is_beside_user(more) && !t.w.is_beside_user(OTHER) && !t.w.is_beside_user(APP)
+    for (button, lands) in [(1u8, false), (3, false), (8, false), (4, true), (7, true)] {
+        t.played.clear()
+        assert t.w.lend_presses(more, [Press { x: 5, y: 5, button }], Box4 {}) && rest(mut t) == "" && t.played.is_empty() != lands && t.leads.is_empty()
+    }
+    // Nor what was asked for before the user came to the other window.
+    for came in [false, true] {
+        t.w.focus(APP)
+        assert rest(mut t) == ""
+        t.played.clear()
+        assert t.w.lend_presses(more, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && t.w.lend_keys(more, tap(38), 0)
+        if came { t.w.focus(OTHER) }
+        assert rest(mut t) == "" && t.played.len() == (if came { 0u64 } else { 4 })
+    }
+}
+
+test "a program whose dialog went goes by the user's pointer again all the same" {
+    let t = two()
+    let more = beside(mut t, APP)
+    for late in [false, true] {
+        if late { more = beside(mut t, APP) }
+        t.errors = 0
+        assert t.w.lend_keys(more, tap(38), 0) && rest(mut t) == "" && t.leads.len() == 1
+        // Before the user comes, and when word of it comes after.
+        if late { t.panes.retain { p => p.id != more }; t.w.own_again(APP); t.flush(); t.serve_one(); t.event(ROOT, SUBSTRUCTURE, 17, 0, [ROOT, more]) } else { t.destroy(more) }
+        t.run()
+        let before = t.errors
+        t.w.own_again(APP)
+        t.run()
+        assert t.broken == "" && t.leads.is_empty() && t.errors == before
+    }
+}
+
+test "a menu that was left open lets go of the program when the user comes, and no other does" {
+    let t = two()
+    for (held, at) in [(false, APP), (true, APP), (true, OTHER)] {
+        t.w.focus(OTHER)
+        assert t.w.lend_presses(APP, [Press { x: 5, y: 5, button: 1 }], Box4 {}) && rest(mut t) == ""
+        t.pairs[0].holder = if held { APP } else { 0 }
+        let (before, focuses) = (t.broke, t.focuses)
+        if at == APP { t.w.focus(APP) } else { t.w.own_again(OTHER) }
+        // The focus comes again after that, as toolkits lose it with the menu's.
+        assert rest(mut t) == "" && (t.broke - before, t.focuses - focuses) == (if at != APP { (0u64, 0u64) } else if held { (1, 3) } else { (0, 1) })
+        // Asked for once.
+        t.pairs[0].holder = APP
+        t.w.own_again(at)
+        assert rest(mut t) == "" && t.pairs[0].holder == APP
+        t.pairs[0].holder = 0
+    }
+}
+
+test "a menu that the agent opened where the user was has nothing of what is typed elsewhere" {
+    for how in 0u64..4 {
+        let t = two()
+        let more = beside(mut t, OTHER)
+        for (used, to) in [(false, APP), (true, APP), (true, more)] {
+            t.w.focus(OTHER)
+            assert rest(mut t) == ""
+            // By a click, by keys here, by keys of the user's own keyboard, and not by the agent.
+            if how == 0 { assert t.w.lend_presses(OTHER, [Press { x: 5, y: 5, button: 1 }], Box4 {}) }
+            if how == 1 { assert t.w.lend_keys(OTHER, tap(38), 0) }
+            if how == 2 { t.w.note_own_keys(OTHER) }
+            assert rest(mut t) == ""
+            t.holder = OTHER
+            // A key with which the user leaves counts as use of it.
+            if used { t.w.own_again(OTHER) }
+            // No other program of X has the keyboard, and then the same window has it again.
+            for id in [0u32, OTHER] { t.w.focus(id); assert rest(mut t) == "" && t.holder == OTHER }
+            t.w.focus(to)
+            assert rest(mut t) == "" && (t.holder == 0) == (how < 3)
+            t.holder = 0
+        }
+    }
+}
+
+/// A menu of the client of `of` comes up and takes the keyboard from `id`.
+priv fn opens(mut t: Toy, of: u32, id: u32) {
+    let menu = of + 100
+    if t.find(menu) is .Some(_) { t.destroy(menu) }
+    t.create(menu, Box4 { x: 120, y: 40, w: 60, h: 60 })
+    t.panes[t.find(menu) ?? 0].loose = true
+    t.map(menu, false)
+    t.holder = of
+    t.event(id, FOCUSES, 10, 3, [id, 1])
+    t.run()
+}
+
+test "a menu that a slow program opens after the user left has nothing of what they type" {
+    for (to, late, of, ends) in [(APP, 0u64, OTHER, true), (APP, LENT - 1, OTHER, true), (APP, LENT, OTHER, false), (APP, 0, APP, false), (OTHER + 40, 0, OTHER, true), (OTHER + 40, A_WHILE, OTHER, false)] {
+        let t = two()
+        let _ = beside(mut t, OTHER)
+        t.w.note_own_keys(OTHER)
+        assert rest(mut t) == ""
+        t.w.focus(to)
+        assert rest(mut t) == "" && t.broke == 0
+        t.w.now += late
+        opens(mut t, of, to)
+        assert rest(mut t) == "" && (t.holder == 0) == ends
+        // Once for each.
+        let before = t.broke
+        t.event(to, FOCUSES, 10, 3, [to, 1])
+        t.run()
+        assert t.broke == before
+        opens(mut t, of, to)
+        assert rest(mut t) == "" && (t.broke > before) == ends
+        // Back in the program, a menu is one to type in.
+        t.holder = 0
+        t.w.focus(OTHER)
+        assert rest(mut t) == ""
+        opens(mut t, OTHER, OTHER)
+        assert rest(mut t) == "" && t.holder == OTHER
+    }
+}
+
+test "a window is watched for a menu only as long as one may open, and asked for once after" {
+    let t = two()
+    t.w.note_own_keys(OTHER)
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.panes[t.find(APP) ?? 0].mask & FOCUSES != 0
+    t.w.now += LENT
+    t.holder = OTHER
+    let more = beside(mut t, APP)
+    t.w.focus(more)
+    assert rest(mut t) == "" && t.holder == 0 && [APP, more].all({ id => t.panes[t.find(id) ?? 0].mask == PROPERTY })
+    t.holder = APP
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.holder == APP
+}
+
+test "a menu that is there before the first pair of devices lets go once that is" {
+    let t = two()
+    t.w.note_own_keys(OTHER)
+    t.holder = OTHER
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.holder == 0 && t.made == 1
+}
+
+test "a keymap that is too long is not sent at all, as the server could read no more" {
+    let w = Wm.new()
+    let b: Vec<u8> = Vec.filled<u8>(40 + 100 * (8 + 255 * 8), 0)
+    b[15] = 100
+    for k in 0..100 { b[40 + k * (8 + 255 * 8) + 5] = 255 }
+    set_map(mut w, b)
+    assert w.hand.map.is_empty()
+    b[15] = 10
+    set_map(mut w, b[0..40 + 10 * (8 + 255 * 8)])
+    assert !w.hand.map.is_empty()
+}
+
+test "a pointer that rests over a window is the one its program asks for, once the agent is done" {
+    let t = two()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == ""
+    t.w.hovered(APP)
+    t.w.now += A_WHILE
+    t.w.hovered(OTHER)
+    assert rest(mut t) == "" && t.leads.len() == 1
+    t.w.hovered(APP)
+    assert rest(mut t) == "" && t.leads.is_empty() && t.broke == 0
+}
+
+test "a pair that somebody takes away is made again, and the user's own hears nothing" {
+    let t = two()
+    for at in 0..9 {
+        assert t.w.lend_keys(APP, tap(38), 0)
+        for _ in 0..at { if !t.asked.is_empty() { t.serve_one() } }
+        if !t.pairs.is_empty() { t.take_pair(0) }
+        t.run()
+        assert t.broken == "" && t.focus == OTHER
+        t.played.clear()
+        assert t.w.lend_keys(APP, tap(39), 0)
+        t.run()
+        assert t.broken == "" && t.played == [(APP, 2, 39), (APP, 3, 39)] && t.focus == OTHER && t.pairs.len() == 1
+    }
+    // And not for ever, when that is done each time.
+    assert t.w.lend_keys(APP, tap(38), 0)
+    for _ in 0..2000 {
+        if t.pairs.len() > 0 && t.w.hand.step is .Asking { t.take_pair(0) }
+        t.flush()
+        if !t.asked.is_empty() { t.serve_one() }
+        if !t.said.is_empty() { t.deliver() }
+    }
+    assert t.broken == "" && t.w.hand.errands.is_empty()
+}
+
+test "the pairs follow the user's keymap" {
+    let t = two()
+    t.change_map()
+    assert rest(mut t) == "" && t.pairs.is_empty()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs[0].given[12] == t.sort
+    t.change_map()
+    assert rest(mut t) == "" && t.pairs[0].given[12] == t.sort
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    for _ in 0..3 { t.change_map() }
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs.len() == 2 && t.pairs.all({ p => p.given[12] == t.sort })
+}
+
+test "what cannot be played is refused or dropped, and nothing waits for ever" {
+    let t = two()
+    t.full = true
+    assert t.w.lend_keys(APP, tap(38), 0)
+    t.run()
+    assert t.broken == "" && t.played.is_empty() && t.w.hand.errands.is_empty()
+    t.full = false
+    assert t.w.lend_keys(APP, tap(38), 0)
+    t.run()
+    assert t.played.len() == 2
+    // A window that goes before its turn, and the lock.
+    assert t.w.lend_keys(APP, tap(38), 0) && t.w.lend_keys(OTHER, tap(38), 0)
+    t.w.forget_errands()
+    assert rest(mut t) != "left over" && t.played.len() == 2
+    for _ in 0..MOST_ERRANDS { assert t.w.lend_keys(APP, tap(38), 0) }
+    assert !t.w.lend_keys(APP, tap(38), 0)
+    t.destroy(APP)
+    t.run()
+    assert t.broken == "" && t.w.hand.errands.is_empty()
+    let many: Vec<(u8, bool)> = []
+    for _ in 0..90_000 { many.push((38, true)) }
+    assert !t.w.lend_keys(OTHER, move many, 0) && !t.w.lend_presses(OTHER, [Press { x: 1, y: 1, button: 4, times: 60_000 }], Box4 {})
+}
+
+test "a server without the extensions has no second pair" {
+    let t = Toy.new()
+    t.old = true
+    t.w.greet()
+    t.run()
+    assert t.broken == "" && t.w.phase is .Ready && !t.w.hand.is_able()
+}
+
+test "an answer about devices that is cut short names none" {
+    let b: Vec<u8> = Vec.filled<u8>(32, 0)
+    b.put_u16_le(8, 2)
+    device(mut b, 10, 1, "${HAND} 1 pointer")
+    device(mut b, 11, 2, "${HAND} 1 keyboard")
+    assert find_devices(b, pair_name(0)) == Devices { pointer: 10, keyboard: 11 } && find_devices(b, pair_name(1)) == Devices {}
+    for n in 32..b.len() { let d = find_devices(b[0..n], pair_name(0)); assert d.pointer == 0 || d.pointer == 10 }
+    b.put_u16_le(8, 65_535)
+    assert find_devices(b, pair_name(0)).keyboard == 11
+}
+
+test "an X client may copy and paste for input of its own, until that is long ago" {
+    let t = two()
+    assert !t.w.was_lent(APP) && t.w.lent_by(APP) == 0
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == ""
+    assert t.w.was_lent(APP + 7) && t.w.lent_by(APP + 7) == APP && !t.w.was_lent(OTHER)
+    // What others copy meanwhile is none of this side's business.
+    for (window, heard) in [(APP, true), (OTHER, false)] {
+        t.own(t.atom("CLIPBOARD"), window)
+        t.run()
+        assert t.mail.any({ m => m.to == window && m.bytes[0] & 0x7f == 30 }) == heard
+    }
+    t.w.now += LENT
+    assert !t.w.was_lent(APP) && t.w.lent_windows() == [APP]
+    assert t.w.lend_keys(APP, tap(38), 0) && t.w.was_lent(APP)
+    t.w.own_again(OTHER)
+    assert t.w.was_lent(APP)
+    t.w.own_again(APP + 3)
+    assert !t.w.was_lent(APP) && t.w.lent_windows().is_empty()
+}
+
+test "behind the lock, and once its program is gone, nobody copies for such input" {
+    let t = two()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == ""
+    t.w.forget_errands()
+    assert t.w.was_lent(APP)
+    t.own(t.atom("CLIPBOARD"), APP)
+    t.run()
+    assert !t.mail.any({ m => m.to == APP && m.bytes[0] & 0x7f == 30 })
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && lent_picks(t.w, APP)
+    t.destroy(APP)
+    t.run()
+    assert !t.w.was_lent(APP) && !lent_picks(t.w, APP) && t.w.lent_windows().is_empty()
+}

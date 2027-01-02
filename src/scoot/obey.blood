@@ -202,7 +202,7 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
 }
 
 /// Whether the text is short enough to be typed at once; readies the keyboard for it.
-priv fn Server.may_type(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
+fn Server.may_type(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
     let n: u64 = 0
     for _ in text.chars() { n += 1 }
     if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
@@ -210,7 +210,7 @@ priv fn Server.may_type(mut s: Server, text: str) needs { Machine, std.Unsafe } 
     if s.keyboard.is_fresh() { s.keyboard.away = !s.far.answer(scoot.keys.own_places()) }
 }
 
-priv fn Server.keys_of(mut s: Server, c: std.text.Char) -> scoot.keys.Typed needs { Machine } fails { Refused } {
+fn Server.keys_of(mut s: Server, c: std.text.Char) -> scoot.keys.Typed needs { Machine } fails { Refused } {
     try { s.keyboard.typing(c)? } catch {
         scoot.keys.Untypable.NoKey => fail no("no key for `${spelled(c)}` in this layout")
         scoot.keys.Untypable.OnlyLocks => fail no("`${spelled(c)}` needs a modifier this layout only locks or latches")
@@ -221,6 +221,18 @@ priv fn bytes_of(t: scoot.keys.Typed) -> u64 { scoot.world.stroke_bytes(t.first.
 
 /// Gives input to one window alone. No key binding hears of it.
 priv fn Server.lend(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine, std.Unsafe } fails { Refused } {
+    if s.world.is_x_window(id) {
+        if !s.world.x_has_keys(id) || !(input is .Key(_) | .Type(_)) { return s.lend_x(id, input)? }
+        s.lend_wayland(id, input)?
+        // Before what a press after it says on the other wire. Who cannot be told is found
+        // out at the end of the turn.
+        let _ = s.flush(s.world.x_client())
+        return
+    }
+    s.lend_wayland(id, input)?
+}
+
+priv fn Server.lend_wayland(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.sys.Clock.now())
     match input {
         .Key(combo) => {

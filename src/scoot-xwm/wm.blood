@@ -31,6 +31,7 @@ priv enum What {
     Leader
     Pick(PickAsk)
     Dnd(DndAsk)
+    Hand(HandAsk)
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -83,6 +84,7 @@ pub struct Wm {
     priv changes: u32 = 0
     pub picks: Picks = Picks {}
     pub dnd: Dnd = Dnd {}
+    pub hand: Hand = Hand {}
     /// The time, in nanoseconds; whoever calls sets it.
     pub now: u64 = 0
 }
@@ -162,7 +164,7 @@ pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
             _ => {
                 // The keys that are down leave no room for a number.
                 if m[0] & 0x7f != KEYS_DOWN { w.seen = reached(w, u16_at(m, 2)) }
-                happened(mut w, event(m, w.owners))
+                if w.hand.xkb_event != 0 && m[0] == w.hand.xkb_event { map_changed(mut w) } else if m[0] & 0x7f == 10 { if m[8] == 1 { taken(mut w, u32_at(m, 4)) } } else { happened(mut w, event(m, w.owners)) }
             }
         }
     }
@@ -213,11 +215,11 @@ priv fn hello(mut w: Wm, b: [u8]) {
         w.out.intern(NAMES[i].1)
         expect(mut w, 0, .Atom(i))
     }
-    for (name, what) in [("Composite", What.Composite), ("XFIXES", What.Fixes), ("X-Resource", What.Clients)] {
+    for (name, what) in [("Composite", What.Composite), ("XFIXES", What.Fixes), ("X-Resource", What.Clients), ("XTEST", What.Hand(.Xtest)), ("XInputExtension", What.Hand(.Xinput)), ("XKEYBOARD", What.Hand(.Xkb))] {
         w.out.extension(name)
         expect(mut w, 0, what)
     }
-    w.left = NAMES.len() + 3
+    w.left = NAMES.len() + 6
 }
 
 /// One of the answers it takes to begin with is there.
@@ -260,6 +262,7 @@ priv fn named(mut w: Wm) {
     w.out.own(settings, w.atoms.of(.SettingsS0), 0)
     write_settings(mut w)
     begin_picks(mut w)
+    meet_hand(mut w)
     w.out.own(us, w.atoms.of(.CmS0), 0)
     // From here on the server lets others in, who find all of the above.
     w.out.own(us, w.atoms.of(.WmS0), 0)
@@ -311,6 +314,7 @@ fn missed(mut w: Wm, a: Ask) {
         .Leader => if keyed(w, a.key) is .Some(i) { all_read(mut w, i) }
         .Pick(p) => pick_missed(mut w, p, a.key)
         .Dnd(d) => dnd_answered(mut w, d, a.key, [])
+        .Hand(h) => hand_answered(mut w, h, [])
     }
 }
 
@@ -349,6 +353,7 @@ priv fn answered(mut w: Wm, a: Ask, b: [u8]) {
         }
         .Pick(p) => pick_answered(mut w, p, a.key, b)
         .Dnd(d) => dnd_answered(mut w, d, a.key, b)
+        .Hand(h) => hand_answered(mut w, h, b)
     }
 }
 
@@ -408,7 +413,10 @@ fn is_own(w: Wm, id: u32) -> bool { id == w.root || id & ~w.mask == w.base }
 priv fn happened(mut w: Wm, e: Event) {
     match e {
         .MapWanted(id) => if !is_own(w, id) { wanted(mut w, id) }
-        .Mapped { window, loose } => if loose && !is_own(w, window) && index(w, window) is .None { came_loose(mut w, window) }
+        .Mapped { window, loose } => if loose && !is_own(w, window) {
+            if w.hand.shared != 0 { w.hand.popped = window }
+            if index(w, window) is .None { came_loose(mut w, window) }
+        }
         .Unmapped { window, forged } => {
             w.unmaps.retain({ s => s >= w.seen })
             if !forged && w.unmaps.contains(w.seen) { return }

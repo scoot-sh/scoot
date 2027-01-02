@@ -5,6 +5,7 @@ namespace scoot.server
 test "a process's parent is read past any name it gives itself" {
     assert parent_in(b"77 (foot) S 42 77 77 0 -1") == 42
     assert parent_in(b"77 (a) S 1 (b) R 43 77") == 43
+    assert word_in(b"77 (foot) S 42 76 75 0 -1", 3) == 75 && word_in(b"77 (foot) S 42 76", 3) == 0
     for odd in ["", "77", "77 (foot", "77 (foot)", "77 (foot) S", "77 (foot) S x 1", "77 (foot) S 99999999999999999999 1", ")))"] { assert parent_in(std.bytes.of_str(odd)) == 0 }
 }
 

@@ -341,7 +341,9 @@ with your whole desktop in reach. Starting the server is harmless; connecting
 your first X client is the trust decision.
 
 What X clients do not get: keystrokes aimed at Wayland windows, anything
-drawn under the session lock, the clipboard while no X window is focused,
+drawn under the session lock, the clipboard while no X window is focused
+(except for 10 seconds after an agent's
+[input to that app](../msg/requests.md#input-for-one-window)),
 and the keyboard focus of a Wayland window by asking (with the launch
 exceptions [below](#focus-x-windows-ask-scoot-decides)).
 
@@ -925,9 +927,10 @@ in `$XDG_ACTIVATION_TOKEN` (and `$DESKTOP_STARTUP_ID` while XWayland runs),
 so a slow-starting app can still take focus when its window appears.
 
 A refused token is invisible for a fresh launch, since a new window is
-focused anyway. It matters for an app already running (Firefox, Chromium,
-any `GApplication` re-invoked from a launcher): nothing maps, so it is not
-raised. Activation scrolls the window's column into view; scoot has no
+focused anyway, unless an agent's
+[input](../msg/requests.md#input-for-one-window) opened it. It matters for an
+app already running (Firefox, Chromium, any `GApplication` re-invoked from a
+launcher): nothing maps, so it is not raised. Activation scrolls the window's column into view; scoot has no
 urgency state to show instead when it refuses.
 
 ## Window icons (`xdg-toplevel-icon-v1`)

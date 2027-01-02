@@ -314,6 +314,14 @@ test "who was given a key may copy for it while that is new, and until it has lo
     assert d.w.may_copy(0, serial)
     for k in [id, d.w.windows[1].id] { let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: k })); assert d.go() == "" }
     assert !d.w.may_copy(0, serial)
+    // Nor behind the lock.
+    let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: d.w.windows[1].id }))
+    assert d.go() == ""
+    d.w.tap(d.w.windows[0].id, 46)?
+    let serial = d.w.clients[0].lent[7]
+    assert d.w.may_copy(0, serial)
+    d.w.shut()
+    assert !d.w.may_copy(0, serial)
 }
 
 test "a menu asked for late still leaves the keyboard where it is" {
@@ -428,4 +436,81 @@ test "behind the lock no menu waits for the unlock" {
     e.w.settle()
     let (_, _, _) = e.menu(serial)
     assert e.go() == "" && e.w.popups.all({ p => p.phase is .Over && !p.lent })
+}
+
+/// Whether the window that a client opens now has the focus.
+priv fn Desk.comes_forward(mut d: Desk, i: u64) -> bool {
+    let (s, x, _) = d.guests[i].open(mut d.w)
+    d.guests[i].show(mut d.w, s, x, BIG)
+    assert d.go() == ""
+    d.w.focused() == .Some(d.w.windows.len() - 1)
+}
+
+priv fn Desk.type_in(mut d: Desk, i: u64) {
+    let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: d.w.windows[i].id }))
+    assert d.go() == ""
+    d.w.key(5, 30, true)
+    d.w.key(6, 30, false)
+}
+
+test "a new window for such input leaves the focus alone, one for the user's does not" {
+    let d = desk()
+    assert d.w.focused() == .Some(1)
+    d.w.tap(d.w.windows[0].id, 30)?
+    assert d.go() == "" && !d.comes_forward(0) && !d.comes_forward(0)
+    d.w.idle.now += scoot.tokens.STROKE_LIFE
+    assert d.comes_forward(0)
+    // By a click too; and a key or a press at the desk makes it the user's again.
+    for way in 0..3 {
+        let d = desk()
+        d.w.tick(d.w.windows[0].id, 20.0, 20.0)?
+        assert d.go() == ""
+        if way == 1 { d.press_on(0) }
+        if way == 2 { d.type_in(0) }
+        assert d.go() == "" && d.comes_forward(0) == (way != 0)
+    }
+    // Where nothing is in focus nobody is disturbed.
+    let d = desk()
+    d.w.tap(d.w.windows[0].id, 30)?
+    let _ = d.w.act(.FocusWorkspace { dir: .Down })
+    assert d.go() == "" && d.w.focused() is .None && d.comes_forward(0)
+}
+
+test "a program that such input started stays back until the user is in it" {
+    let d = desk()
+    d.w.clients[0].pid = 10
+    d.w.tap(d.w.windows[0].id, 30)?
+    assert d.go() == ""
+    d.w.idle.now += 5 * scoot.tokens.STROKE_LIFE
+    for (pid, stays) in [(30i32, true), (50, true), (40, false), (10, false)] {
+        let g = greet(mut d.w, 60 + pid)
+        d.w.clients[g.c].pid = pid
+        provide { Family } { d.w.note_parent(g.c) }
+        d.guests.push(g)
+        let i = d.guests.len() - 1
+        assert d.comes_forward(i) != stays
+        if !stays { continue }
+        d.type_in(d.w.windows.len() - 1)
+        assert d.go() == "" && d.comes_forward(i)
+    }
+    // Nor does one count that the user types in.
+    d.type_in(0)
+    let g = greet(mut d.w, 60)
+    d.w.clients[g.c].pid = 30
+    provide { Family } { d.w.note_parent(g.c) }
+    assert !d.w.clients[g.c].child_of_aside
+}
+
+test "a client whose window goes while it has the keyboard keeps nothing of such input" {
+    let d = desk()
+    let (s, x, top) = d.guests[0].open(mut d.w)
+    d.guests[0].show(mut d.w, s, x, BIG)
+    assert d.go() == "" && d.w.seat.keyboard.client == 0
+    d.w.clients[0].knows = .Some([1, 1])
+    d.w.clients[0].copies_until = d.w.idle.now + 1
+    scoot.ask.xdg_toplevel_destroy(mut d.guests[0].out, top)
+    scoot.ask.xdg_surface_destroy(mut d.guests[0].out, x)
+    scoot.ask.wl_surface_destroy(mut d.guests[0].out, s)
+    assert d.go() == ""
+    assert d.w.clients[0].knows is .None && d.w.clients[0].copies_until == 0
 }
