@@ -18,6 +18,7 @@ pub const HELP: str = """
            scootlaunch --switcher
            scootlaunch --looks
            scootlaunch --looks-msg REQUEST
+           scootlaunch --copy TEXT
 
       (no command) open the panel: the overlay exclusive-keyboard launcher,
         launching the chosen entry (exit 0), or nothing on dismiss (exit 1)
@@ -54,6 +55,9 @@ pub const HELP: str = """
       --looks-msg REQUEST  one request to the open picker (state, focus NAME,
                              wallpaper NAME|own, query TEXT, move DIR, keep,
                              cancel, watch); its JSON reply on stdout
+      --copy TEXT          put TEXT on the clipboard and stay to answer pastes
+                             until something else is copied; prints `copied`
+                             once it is there. The panel does this for an answer
       --layer overlay      accepted; the panel is always overlay
       --background-color, --text-color, --border-color, --selection-color,
         --selection-text-color, --match-color, --prompt-color (rrggbbaa):
@@ -72,6 +76,6 @@ pub const HELP: str = """
     invocation.
     """
 
-pub const USAGE: str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run, scootlaunch --windows, scootlaunch --switcher, scootlaunch --looks or scootlaunch --looks-msg REQUEST"
+pub const USAGE: str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run, scootlaunch --windows, scootlaunch --switcher, scootlaunch --looks, scootlaunch --looks-msg REQUEST or scootlaunch --copy TEXT"
 
-pub const FLAGS: str = "supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --looks --looks-msg --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"
+pub const FLAGS: str = "supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --looks --looks-msg --copy --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"

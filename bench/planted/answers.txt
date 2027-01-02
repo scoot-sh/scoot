@@ -1,0 +1,78 @@
+# Typed sums, their row in the panel, and the copy that answers for them.
+
+<<<< scootlaunch/sum.blood
+let by = if y.share { x * y.n } else { y.n }
+====
+let by = y.n
+>>>>
+
+<<<< scootlaunch/sum.blood
+if r.see(b) != 0 || !std.f64.is_finite(n) { fail No {} }
+====
+if r.see(b) != 0 { fail No {} }
+>>>>
+
+<<<< scootlaunch/sum.blood
+    if !r.did { return false }
+====
+>>>>
+
+<<<< scootlaunch/sum.blood
+    to == at + 4
+====
+    to >= at + 4
+>>>>
+
+<<<< scootlaunch/sum.blood
+        if n == DIGITS { fail No {} }
+====
+>>>>
+
+<<<< scootlaunch/ui.blood
+{ u.order.push(r) }
+====
+{ u.order.push(0) }
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.answer is .Some(_) { return }
+====
+>>>>
+
+<<<< scootlaunch/draw.blood
+            if p.ui.is_answer(e) { h = mix_all(h, std.bytes.of_str(p.ui.entries[e].name)) }
+====
+>>>>
+
+<<<< scootlaunch/panel.blood
+    if why == "" { a.end = .Gone(0) } else { a.complain(why, mut turn) }
+====
+    a.end = .Gone(0)
+>>>>
+
+<<<< scootlaunch/copy.blood
+{ have.manager = name; have.newer = true }
+====
+have.manager = name
+>>>>
+
+<<<< scootlaunch/copy.blood
+=> if have.seat == 0 { have.seat = name }
+====
+=> have.seat = name
+>>>>
+
+<<<< scootlaunch/copy.blood
+    std.os.fcntl_nonblocking(fd, true) ?? ()
+====
+>>>>
+
+<<<< scootlaunch/copy.blood
+e.object == SOURCE && e.opcode == 1 ||
+====
+>>>>
+
+<<<< scootlaunch/copy.blood
+    std.os.close_quiet(std.os.from_raw(fd))
+====
+>>>>

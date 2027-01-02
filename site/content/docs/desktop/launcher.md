@@ -26,6 +26,10 @@ it is closed. The ranking is kept in
 `$XDG_STATE_HOME/scootlaunch/history`. A `Terminal=true` entry opens in
 your terminal. The binds never fire while the session is locked.
 
+Type a sum (`12 * 7.5`, `20% of 80`) or a conversion (`10 km in miles`)
+and Enter copies the answer: see [Sums and
+units](../scootlaunch/panel.md#sums-and-units).
+
 The menu follows the look. A value in your own `launch.toml` (font,
 width, rows) wins per key, and `theme.targets.launcher.enable = false`
 keeps the look out of the menu.

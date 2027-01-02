@@ -1,0 +1,89 @@
+namespace scootlaunch.copy
+
+/// A global, as the registry tells of it.
+priv fn tell(mut c: scootkit.wire.Wire, name: u32, interface: [u8]) {
+    c.begin(REGISTRY, 0)
+    c.uint(name)
+    c.text(interface)
+    c.uint(1)
+    c.end()
+}
+
+priv fn done(mut c: scootkit.wire.Wire, id: u32) { c.begin(id, 0); c.uint(0); c.end() }
+
+/// What a compositor with `globals` is asked for, `object.request` each, and how that ends.
+priv fn asked(globals: [(u32, str)]) -> str needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno, scootkit.wire.Lost } {
+    let (a, b) = scootkit.sys.pair()?
+    defer std.os.close_quiet(std.os.from_raw(a))
+    defer std.os.close_quiet(std.os.from_raw(b))
+    let (w, c) = (scootkit.wire.Wire.new(a), scootkit.wire.Wire.new(b))
+    // All that it will ever say is there before it is asked.
+    for (name, interface) in globals { tell(mut c, name, std.bytes.of_str(interface)) }
+    done(mut c, FIRST)
+    done(mut c, SECOND)
+    c.flush()?
+    let out = ""
+    let why = try { offer(mut w)?; "" } catch { No { why } => why, _ => ? }
+    while ready(c, 0) { c.fill()? }
+    while c.next()? is .Some(e) {
+        out.push("${e.object}.${e.opcode}")
+        if e.object == REGISTRY { out.push("=${c.word(e, 0)}:${std.text.from_utf8_lossy(c.bytes(e, 1)).replace("\0", "")}") }
+        out.push(" ")
+    }
+    "${out}${why}"
+}
+
+test "the text is offered through whichever clipboard the compositor has, the newer first" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let rest = "5.1 5.0 7.0 7.0 7.0 7.0 7.0 6.0 1.0 "
+        let seat = "2.0=3:wl_seat "
+        assert asked([(3u32, "wl_seat"), (4, "zwlr_data_control_manager_v1"), (5, "ext_data_control_manager_v1")])? == "1.1 1.0 ${seat}2.0=5:ext_data_control_manager_v1 ${rest}"
+        assert asked([(5u32, "ext_data_control_manager_v1"), (4, "zwlr_data_control_manager_v1"), (3, "wl_seat"), (9, "wl_seat")])? == "1.1 1.0 ${seat}2.0=5:ext_data_control_manager_v1 ${rest}"
+        assert asked([(3u32, "wl_seat"), (4, "zwlr_data_control_manager_v1")])? == "1.1 1.0 ${seat}2.0=4:zwlr_data_control_manager_v1 ${rest}"
+        assert asked([(3u32, "wl_seat"), (4, "wl_output")])?.starts_with("1.1 1.0 the compositor offers neither")
+        assert asked([(4u32, "zwlr_data_control_manager_v1")])? == "1.1 1.0 the compositor has no seat"
+    }
+}
+
+test "each who pastes gets the whole text, one who is gone or never reads stops nothing, and another copy ends it" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let _ = scootkit.sys.Sys.signal(13, 1)
+        let (a, b) = scootkit.sys.pair()?
+        defer std.os.close_quiet(std.os.from_raw(a))
+        defer std.os.close_quiet(std.os.from_raw(b))
+        let (w, c) = (scootkit.wire.Wire.new(a), scootkit.wire.Wire.new(b))
+        w.keep()
+        let text = "é".repeat(MAX / 2)
+        let readers: Vec<i32> = []
+        let stuck = -1
+        // One is gone, one never reads and its pipe is full, and two read.
+        for kind in [0u64, 1, 2, 2] {
+            let both: [u8; 8] = [0; 8]
+            let _ = scootkit.sys.Sys.pipe2(mut both, 0x80000)?
+            let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+            if kind == 0 { std.os.close_quiet(std.os.from_raw(from)) } else if kind == 2 { readers.push(from) } else {
+                let _: i64 = std.os.Libc.write(to, Vec.zeroed_u8(65_536))?
+                stuck = from
+            }
+            c.begin(SOURCE, 0)
+            c.text(MIMES[0])
+            c.end_giving(std.os.from_raw(to))
+        }
+        c.begin(SOURCE, 1)
+        c.end()
+        c.flush()?
+        serve(mut w, std.bytes.of_str(text))
+        std.os.close_quiet(std.os.from_raw(stuck))
+        for r in readers {
+            let got: Vec<u8> = []
+            let part: [u8; 4096] = [0; 4096]
+            loop {
+                let n: i64 = std.os.Libc.read(r, mut part)?
+                if n <= 0 { break }
+                got.push_bytes(part[..n.to_u64()])
+            }
+            assert got == std.bytes.of_str(text)
+            std.os.close_quiet(std.os.from_raw(r))
+        }
+    }
+}

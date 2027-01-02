@@ -48,6 +48,8 @@ pub struct Ui {
     priv found: Vec<Found> = []
     /// The hue of each entry's app, once it was wanted.
     priv hues: Vec<Option<u32>> = []
+    /// The table's row for the answer to a typed sum, where those are answered.
+    priv answer: Option<u64> = .None
 }
 
 pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64, rows: i64, of: Of, move line: secret.line.Line) -> Ui {
@@ -58,6 +60,22 @@ pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.hist
     u.search()
     u
 }
+
+/// What the answer's entry is known by.
+pub const ANSWER: str = "answer:"
+
+/// From now on a typed sum is answered, in a row before all others.
+pub fn Ui.answers(mut u: Ui) {
+    if u.answer is .Some(_) { return }
+    u.answer = .Some(u.table.unfound(u.entries.len()))
+    // Hidden from every search: only a sum brings it in.
+    u.entries.push(scootlaunch.entry.Entry { id: ANSWER, name: "", aside: "Enter copies", sign: "=", hidden: .Some(.NoDisplay) })
+    u.seen.push(false)
+    u.hues.push(.Some(scootkit.hue.NONE))
+}
+
+/// Whether entry `e` is the answer.
+pub fn Ui.is_answer(u: Ui, e: u64) -> bool { if u.answer is .Some(r) { u.table.rows[r].entry == e } else { false } }
 
 /// The entry at `row` of the list, and its action if it was that that matched.
 pub fn Ui.at(u: Ui, row: u64) -> (u64, Option<u64>) {
@@ -70,6 +88,7 @@ pub fn Ui.chosen(u: Ui) -> Option<(u64, Option<u64>)> { if u.list.at() is .Some(
 priv fn Ui.search(mut u: Ui) {
     if u.of is .Nothing { return }
     u.order.clear()
+    if u.answer is .Some(r) && scootlaunch.sum.answer(u.line.view(), mut u.entries[u.table.rows[r].entry].name) { u.order.push(r) }
     if u.of is .Lines && u.line.is_empty() { for i in 0..u.table.rows.len() { u.order.push(i) } } else { u.find() }
     u.list.fit(u.order.len(), u.list.rows)
     u.list.choose(0)
@@ -101,6 +120,7 @@ const MAX_MARKS: u64 = 8
 /// come in order.
 priv fn Ui.mark(mut u: Ui, row: u64) {
     let e = u.at(row).0
+    if u.is_answer(e) { return }
     u.name.clear()
     u.name.push_str(u.entries[e].name)
     marks(u.name, u.typed, mut u.folded, mut u.marks)

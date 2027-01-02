@@ -65,7 +65,7 @@ theme, falls back to the tile.
 | typing | filters the list |
 | Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab | move the selection |
 | Page Up / Page Down, Ctrl+Home / Ctrl+End | by page, to the ends |
-| Enter | launch the selection (windows mode: activate the window) |
+| Enter | launch the selection, or copy it when it is an [answer](#sums-and-units) (windows mode: activate the window) |
 | Ctrl+Enter | run the typed text as a command (windows mode: nothing) |
 | Escape, or a click outside the panel (below a short one included) | dismiss (exit 1); with a [motion](#motion) set, Escape fades out first |
 
@@ -81,6 +81,47 @@ goes on to what is under it. Touch does not dismiss. Other compositors may
 leave the panel open; Escape or a second invocation closes it. **A second
 `scootlaunch` while the panel is open dismisses it, so one bind toggles.**
 If the panel's output is unplugged, the panel exits.
+
+## Sums and units
+
+Type a sum and its answer is the first row. Enter, or a click, copies it
+and closes the panel. Programs that match what you typed are still listed
+below it.
+
+| Type | Answer |
+|---|---|
+| `12 * 7.5 + 4` | `94` |
+| `200 + 15%` | `230` |
+| `20% of 80` | `16` |
+| `80 - 25%`, `25% off 80` | `60` |
+| `2^10`, `sqrt 2`, `sin(pi/2)` | `1024`, `1.4142135624`, `1` |
+| `10 km in miles` | `6.213712 mi` |
+| `72 f to c` | `22.222222 °C` |
+| `1.5 GiB in MB` | `1610.612736 MB` |
+| `255 in hex`, `0xff` | `0xff`, `255` |
+
+- Sums take `+ - * / ^`, `mod`, brackets, percentages, `pi` and `e`, and
+  the functions `sqrt`, `cbrt`, `abs`, `round`, `floor`, `ceil`, `exp`,
+  `ln`, `log`, `sin`, `cos`, `tan`, `asin`, `acos` and `atan` (angles in
+  radians).
+- Units are of length, weight, temperature, volume, time, data, speed and
+  area, by symbol or by name. Write `in`, `to` or `as` between them.
+- A comma groups thousands (`1,250 * 3`); a point starts the decimals.
+- A number alone is not a sum, so `7` still finds 7-Zip.
+
+Currencies are not converted: the launcher never goes online. Answers
+appear in the apps panel only, not in `--run`, `--windows`, `--dmenu` or
+`--query`.
+
+The copied text stays on the clipboard until you copy something else. On
+Wayland whoever copied must answer each paste, so a small `scootlaunch
+--copy` process stays until then. The compositor must offer
+`ext-data-control-v1` or `wlr-data-control-unstable-v1`; scoot, sway and
+most others do.
+
+> **Symptom:** the panel says `cannot copy` and stays open.
+> The compositor offers neither protocol. Run `scootlaunch --copy test` in
+> a terminal to see the reason.
 
 ## Config
 

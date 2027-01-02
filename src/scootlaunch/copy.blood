@@ -1,0 +1,158 @@
+/// Puts a text on the clipboard. Wayland has whoever copied answer each paste,
+/// so this is a process of its own that stays until something else is copied or
+/// the compositor goes. The panel starts it and waits for its word.
+namespace scootlaunch.copy
+
+/// What it says once the text is there.
+pub const DONE: str = "copied\n"
+/// The most of a text: so much a pipe takes whole or not at all, however small it is.
+pub const MAX: u64 = 4096
+
+/// How long the compositor may take to answer, and the panel to hear of it.
+priv const PATIENCE_MS: i32 = 1000
+
+priv const MIMES: [[u8]; 5] = [b"text/plain;charset=utf-8", b"text/plain", b"UTF8_STRING", b"STRING", b"TEXT"]
+
+priv struct No { why: str }
+
+// The objects, by number. None is ever ended.
+priv const DISPLAY: u32 = 1
+priv const REGISTRY: u32 = 2
+priv const FIRST: u32 = 3
+priv const SEAT: u32 = 4
+priv const MANAGER: u32 = 5
+priv const DEVICE: u32 = 6
+priv const SOURCE: u32 = 7
+priv const SECOND: u32 = 8
+
+/// A global of the registry: its name there.
+@derive(Copy)
+priv struct Found { seat: u32 = 0, manager: u32 = 0, newer: bool = false }
+
+/// Copies `text` and answers for it. `1` when that cannot be.
+pub fn hold(text: str) -> u8 needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if text.len() > MAX { scootlaunch.start.warn("cannot copy: the text is longer than ${MAX / 1024} KiB"); return 1 }
+    // One who stops reading is no reason to go.
+    let _ = scootkit.sys.Sys.signal(13, 1)
+    let socket = scootkit.wire.dial() catch { scootkit.wire.Lost { why } => { scootlaunch.start.warn("cannot copy: ${why}"); return 1 } }
+    let w = scootkit.wire.Wire.new(socket)
+    w.keep()
+    try { offer(mut w)? } catch {
+        No { why } => { scootlaunch.start.warn("cannot copy: ${why}"); return 1 }
+        scootkit.wire.Lost { why } => { scootlaunch.start.warn("cannot copy: ${why}"); return 1 }
+    }
+    let _: i64 = std.os.Libc.write(1, std.bytes.of_str(DONE)) catch { std.os.Errno { .. } => 0 }
+    serve(mut w, std.bytes.of_str(text))
+    0
+}
+
+priv fn sync(mut w: scootkit.wire.Wire, id: u32) {
+    w.begin(DISPLAY, 0)
+    w.uint(id)
+    w.end()
+}
+
+priv fn bind(mut w: scootkit.wire.Wire, name: u32, interface: [u8], id: u32) {
+    w.begin(REGISTRY, 0)
+    w.uint(name)
+    w.text(interface)
+    w.uint(1)
+    w.uint(id)
+    w.end()
+}
+
+/// Makes the text the clipboard's.
+priv fn offer(mut w: scootkit.wire.Wire) needs { std.os.Libc, scootkit.sys.Sys } fails { No, scootkit.wire.Lost } {
+    w.begin(DISPLAY, 1)
+    w.uint(REGISTRY)
+    w.end()
+    sync(mut w, FIRST)
+    let have = Found {}
+    settle(mut w, FIRST, mut have)?
+    if have.seat == 0 { fail No { why: "the compositor has no seat" } }
+    if have.manager == 0 { fail No { why: "the compositor offers neither ext_data_control_manager_v1 nor zwlr_data_control_manager_v1" } }
+    bind(mut w, have.seat, b"wl_seat", SEAT)
+    if have.newer { bind(mut w, have.manager, b"ext_data_control_manager_v1", MANAGER) } else { bind(mut w, have.manager, b"zwlr_data_control_manager_v1", MANAGER) }
+    // Both have the same requests.
+    w.begin(MANAGER, 1)
+    w.uint(DEVICE)
+    w.uint(SEAT)
+    w.end()
+    w.begin(MANAGER, 0)
+    w.uint(SOURCE)
+    w.end()
+    for m in MIMES { w.begin(SOURCE, 0); w.text(m); w.end() }
+    w.begin(DEVICE, 0)
+    w.uint(SOURCE)
+    w.end()
+    sync(mut w, SECOND)
+    settle(mut w, SECOND, mut have)?
+}
+
+/// Reads until the compositor has done all before `mark`.
+priv fn settle(mut w: scootkit.wire.Wire, mark: u32, mut have: Found) needs { std.os.Libc, scootkit.sys.Sys } fails { No, scootkit.wire.Lost } {
+    w.flush()?
+    loop {
+        while w.next()? is .Some(e) {
+            if e.object == mark { return }
+            if e.object == DISPLAY && e.opcode == 0 { fail No { why: "the compositor refused: ${std.text.from_utf8_lossy(w.bytes(e, 2))}" } }
+            if e.object != REGISTRY || e.opcode != 0 { continue }
+            let name = w.word(e, 0)
+            match std.text.from_utf8_lossy(w.bytes(e, 1)) {
+                "wl_seat\0" => if have.seat == 0 { have.seat = name }
+                "ext_data_control_manager_v1\0" => { have.manager = name; have.newer = true }
+                "zwlr_data_control_manager_v1\0" => if !have.newer { have.manager = name }
+                _ => {}
+            }
+        }
+        if !ready(w, PATIENCE_MS) { fail No { why: "the compositor did not answer in time" } }
+        w.fill()?
+    }
+}
+
+priv fn ready(w: scootkit.wire.Wire, ms: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(w.socket, 1)
+    let n: i32 = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ms) catch { std.os.Errno { code } => if code == std.os.EINTR { 1 } else { 0 } }
+    n != 0
+}
+
+/// Hands the text to each who pastes, until another is copied.
+priv fn serve(mut w: scootkit.wire.Wire, text: [u8]) needs { std.os.Libc, scootkit.sys.Sys } {
+    try {
+        loop {
+            while w.next()? is .Some(e) {
+                if e.object == DISPLAY && e.opcode == 0 || e.object == SOURCE && e.opcode == 1 || e.object == DEVICE && e.opcode == 2 { return }
+                if e.object == SOURCE && e.opcode == 0 { give(w.descriptor(), text) }
+            }
+            if !ready(w, -1) { return }
+            w.fill()?
+        }
+    } catch { scootkit.wire.Lost { .. } => {} }
+}
+
+/// Writes it at once or, to a pipe that somebody filled before, not at all: it waits for nobody.
+priv fn give(fd: i32, text: [u8]) needs { std.os.Libc } {
+    if fd < 0 { return }
+    std.os.fcntl_nonblocking(fd, true) ?? ()
+    let _: i64 = std.os.Libc.write(fd, text) catch { std.os.Errno { .. } => 0 }
+    std.os.close_quiet(std.os.from_raw(fd))
+}
+
+/// Has `program`, which is this one, hold `text` on the clipboard: why it does not, or "".
+pub fn start(program: str, text: str) -> str needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let c = scootkit.proc.stage([program.clone(), "--copy", text.clone()]) catch { std.os.Errno { code } => return "cannot copy: ${scootlaunch.files.told(code)}" }
+    let end = std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000
+    let said: [u8; 16] = [0; 16]
+    let got: i64 = 0
+    while std.sys.Clock.now() < end {
+        let fds = std.os.poll_batch(c.out, 1)
+        let n: i32 = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((end - std.sys.Clock.now()) / 1_000_000 + 1).to_i32()) catch { std.os.Errno { .. } => 0 }
+        if n == 0 { continue }
+        got = std.os.Libc.read(c.out, mut said) catch { std.os.Errno { .. } => 0 }
+        break
+    }
+    let done = got > 0 && said[..got.to_u64()].starts_with(std.bytes.of_str(DONE))
+    if !done { c.end() }
+    c.shut()
+    if done { "" } else { "cannot copy: the compositor offers no clipboard to launchers" }
+}

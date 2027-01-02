@@ -91,6 +91,13 @@ pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history
     t
 }
 
+/// A row that no search finds, for `entry`; its place.
+pub fn Table.unfound(mut t: Table, entry: u64) -> u64 {
+    let none = Field { from: 0, to: 0, bits: 0, weight: 0 }
+    t.rows.push(Row { entry, action: .None, fields: [none, none, none, none], loved: 0 })
+    t.rows.len() - 1
+}
+
 @derive(Copy)
 priv struct Scored { row: u64, score: i32 }
 

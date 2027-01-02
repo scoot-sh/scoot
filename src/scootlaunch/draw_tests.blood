@@ -66,9 +66,12 @@ test "whatever is pressed, a part that is not repainted would look as before" {
         for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
             assert prove.flaw(verify.check(seed: 11, trials: 6) { mut t =>
                 let p = panel(kind, ["Files", "Firefox", "Terminal", "Text\tEditor", "Fire", "Tetris", "X"], if kind == .Rich { .Entries } else { .Lines { only: false } }) catch { scootui.draw.font.Unusable { .. } => return false }
+                if kind == .Rich { p.ui.answers() }
                 let looks: Map<u64, Vec<u8>> = Map.new()
                 for _ in 0..25 {
-                    match t.pick(6) {
+                    match t.pick(8) {
+                        6 => { let _ = p.ui.key('1', false, b"1") }
+                        7 => { let _ = p.ui.key('+', false, b"+") }
                         0 => { let _ = p.ui.key('e', false, b"e") }
                         1 => { let _ = p.ui.key('f', false, b"f") }
                         2 => { let _ = p.ui.key(scootkit.keysyms.BACKSPACE, false, b"") }
