@@ -54,6 +54,8 @@ hides an id across them), and caches the index under
 - Finds open windows, and lock, log out, suspend, restart and shut down,
   beside the apps. See [Windows and session
   commands](./panel.md#windows-and-session-commands).
+- Finds files and folders in your home folder by name. See
+  [Files](./panel.md#files).
 - Chooses the desktop's look and its wallpaper (`--looks`, what
   `scoot look pick` and `Super+Shift+P` open): a column per look, the
   focus previewed live on the desktop. See [The look picker](./looks.md).

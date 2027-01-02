@@ -125,6 +125,8 @@ test "windows and the session's rows are found by typing, and no quick Return en
     assert found(mut u, "log") == "win:0000 do:1 0 "
     // One that is hidden is none of them, and makes no way for it either.
     assert found(mut u, "shutdown") == "shutter do:4 "
+    // A program is found by letters here and there, the others are not.
+    assert found(mut u, "zd") == "1 " && found(mut u, "lgn") == ""
     assert found(mut u, "sign") == "do:1 "
     assert found(mut u, "lock") == "do:0 "
     u.allow("do:0", false)
@@ -140,4 +142,59 @@ test "windows and the session's rows are found by typing, and no quick Return en
     u.allow("do:1", true)
     u.again()
     assert u.chosen() == was && was is .Some(_)
+}
+
+priv fn hit(path: str) -> scootlaunch.scan.Hit { scootlaunch.scan.Hit { path: path.clone(), is_folder: false } }
+
+priv fn said(u: Ui) -> str {
+    let out = ""
+    for i in 0..u.order.len() { out.push("${u.entries[u.at(i).0].name}, ${u.entries[u.at(i).0].aside};") }
+    out
+}
+
+test "files come after all others, fit what is typed, and stay where somebody went to one" {
+    let u = Ui.new(entries(["Notes", "Zed"], false), scootlaunch.history.History.new(), 0, 9, .Entries, secret.line.Line.plain(MAX_TYPED))
+    u.takes_files()
+    u.takes_files()
+    assert found(mut u, "") == "0 1 " && found(mut u, "no") == "0 "
+    u.file([hit("/h/a/my notes.txt"), hit("/h/no.odt"), hit("/h/Not\u{e9}.txt")], "/h")
+    assert said(u) == "Notes, ;my notes.txt, ~/a;no.odt, ~;Not\u{e9}.txt, ~;"
+    // What was found for less is there until the next answer, if it still fits.
+    assert found(mut u, "not") == "0 file:/h/a/my notes.txt file:/h/Not\u{e9}.txt "
+    let _ = u.key('u', true, b"")
+    assert said(u) == "Notes, ;Zed, ;" && found(mut u, "n") == "0 "
+    let _ = found(mut u, "not")
+    let _ = u.key(scootkit.keysyms.DOWN, false, b"")
+    let _ = u.key(scootkit.keysyms.DOWN, false, b"")
+    u.file([hit("/h/other not.txt")], "/h")
+    assert said(u) == "Notes, ;my notes.txt, ~/a;Not\u{e9}.txt, ~;" && u.list.chosen == 2
+    let _ = u.key(scootkit.keysyms.UP, false, b"")
+    let _ = u.key(scootkit.keysyms.UP, false, b"")
+    u.file([hit("/h/other not.txt")], "/h")
+    assert said(u) == "Notes, ;other not.txt, ~;" && u.list.chosen == 0
+    u.file([], "/h")
+    assert said(u) == "Notes, ;"
+    // A file that is the first stays the first for the same text, also where a later answer
+    // has others; for another text the best is.
+    assert found(mut u, "tax") == ""
+    u.file([hit("/h/tax b"), hit("/h/tax c")], "/h")
+    u.file([hit("/h/tax a"), hit("/h/tax b")], "/h")
+    assert said(u) == "tax b, ~;tax a, ~;"
+    u.file([], "/h")
+    assert said(u) == "tax b, ~;" && found(mut u, "tax ") == "file:/h/tax b "
+    u.file([hit("/h/tax a"), hit("/h/tax b")], "/h")
+    assert said(u) == "tax a, ~;tax b, ~;"
+}
+
+test "in a file's name each typed word is marked in one piece" {
+    let (folded, out): (Vec<u32>, Vec<(u64, u64)>) = ([], [])
+    let typed: Vec<u32> = []
+    for (name, text, want) in [("parse_report.txt", "rep", "6-9 "), ("Stra\u{df}e \u{c9}t\u{e9}.txt", "\u{e9}t\u{e9}", "8-13 "), ("Annual report", "rep ann", "0-3 7-10 "), ("abab", "ab aba", "0-3 "), ("\u{df}x", "sx", ""), ("abc", "x", "")] {
+        typed.clear()
+        scootlaunch.rank.fold(std.bytes.of_str(text), mut typed)
+        words(std.bytes.of_str(name), typed, mut folded, mut out)
+        let runs = ""
+        for (a, b) in out { runs.push("${a}-${b} ") }
+        assert "${name} ${text} ${runs}" == "${name} ${text} ${want}"
+    }
 }

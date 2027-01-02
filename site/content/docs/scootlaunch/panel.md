@@ -65,7 +65,7 @@ theme, falls back to the tile.
 | typing | filters the list |
 | Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab | move the selection |
 | Page Up / Page Down, Ctrl+Home / Ctrl+End | by page, to the ends |
-| Enter | launch the selection, focus it when it is a [window](#windows-and-session-commands), or copy it when it is an [answer](#sums-and-units) |
+| Enter | launch the selection, focus it when it is a [window](#windows-and-session-commands), open it when it is a [file](#files), or copy it when it is an [answer](#sums-and-units) |
 | Ctrl+Enter | run the typed text as a command (windows mode: nothing) |
 | Escape, or a click outside the panel (below a short one included) | dismiss (exit 1); with a [motion](#motion) set, Escape fades out first |
 
@@ -127,7 +127,8 @@ most others do.
 ## Windows and session commands
 
 Once you type, the apps panel also finds your open windows and five
-commands. The end of each row says what it is.
+commands. Each word you type must be in the title or name in one piece. The
+end of each row says what it is.
 
 | Row | Found by | Enter |
 |---|---|---|
@@ -150,6 +151,8 @@ A command that cannot work here is not listed:
 - `Suspend`, `Restart` and `Shut down` need logind (or elogind) to allow
   them. If it wants a password first, the panel closes to make way for
   that prompt.
+- Once you have confirmed, Escape only closes the panel; the command still
+  runs.
 
 Windows need `wlr-foreign-toplevel-management`, as
 [windows mode](#windows) does; without it the panel lists none. Neither
@@ -157,7 +160,41 @@ appears in `--run`, `--windows`, `--dmenu` or `--query`.
 
 > **Symptom:** the panel says `logind refused`.
 > Your user may not do that now, or no password prompt (a polkit agent) is
-> running. `loginctl poweroff` in a terminal shows the reason.
+> running. `loginctl poweroff` in a terminal shows the reason. After the
+> panel has closed for a password, a refusal goes to stderr only.
+
+## Files
+
+From two letters on, the apps panel also finds files and folders in your
+home folder by name, below everything else. The end of each row says which
+folder it is in. Enter opens it with `xdg-open`, so in the program set for
+its kind; a folder opens in your file manager.
+
+- Each word you type must be in the name in one piece: `tax 2026` finds
+  `Tax return 2026.pdf`, `txrtn` does not.
+- A name that is what you typed comes first, then names that begin with it,
+  then those with a word that does, then the rest; of names alike in that, the
+  newest. Up to 12 are listed.
+- A slow disk may answer in parts. A file already on the first row stays
+  there, so Enter opens what you saw.
+- The folders are read again each time, from the first letter you type
+  until the panel closes. Nothing is indexed and nothing stays running.
+
+Left out:
+
+- hidden files and folders (names that begin with a dot);
+- `node_modules`, `__pycache__`, `venv` and `site-packages`, folders marked
+  as caches (`CACHEDIR.TAG`), and `target`, `build`, `dist` and `vendor` in
+  a git repository;
+- network disks mounted below your home folder, and other file systems that
+  may hang, such as FUSE mounts;
+- files and folders whose name is not valid UTF-8;
+- what links lead to (the link itself is found);
+- anything more than 12 folders deep, or past the first 100,000 files or 10 seconds of
+  reading.
+
+Without `xdg-open` on `PATH` no files are listed. They never appear in
+`--run`, `--windows`, `--dmenu` or `--query`.
 
 ## Config
 

@@ -3,7 +3,7 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle, Late, Answer, Bus(dbus.Part) }
+enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle, Late, Answer, Files, Bus(dbus.Part) }
 
 /// How it ends.
 @derive(Copy, Eq)
@@ -51,6 +51,11 @@ struct App {
     copier: str = "/proc/self/exe"
     /// Lock, log out and the like, in the list of programs only.
     session: scootlaunch.session.Session = scootlaunch.session.none()
+    /// What opens a file.
+    opener: str = scootlaunch.start.OPENER
+    /// Files by name, in the list of programs only, and for what they were asked last.
+    search: scootlaunch.scan.Search = scootlaunch.scan.none()
+    priv sought: Vec<u8> = []
     /// What is heard now is a key that is still held.
     held: bool = false
 }
@@ -149,12 +154,16 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     if still.settle(STILL_MS) { look.motion.kind = .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
     let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()), session: move session }
-    if kind is .None { app.panel.ui.answers() }
+    if kind is .None {
+        app.panel.ui.answers()
+        if app.disks.path_of(scootlaunch.start.OPENER) is .Some(_) { app.search = scootlaunch.scan.below(app.home()) }
+    }
     app.offer()
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
     app.drive(mut sh, id)?
     app.leave(mut sh, id, mut claim)
+    app.search.close()
     // The panel goes before anything else is done, so that the focus is free.
     sh.close(id)
     if app.session.busy {
@@ -251,6 +260,7 @@ fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootk
     let (door, opens) = a.door.expect(now)
     turn.on(door, scootkit.turn.IN, .Toggle)
     if opens is .Some(at) { turn.wake(.Toggle, at) } else { turn.still(.Toggle) }
+    turn.on(a.search.socket(), scootkit.turn.IN, .Files)
     for (fd, events, part) in a.session.sources() { turn.on(fd, events, .Bus(part)) }
     turn.still(.Repeat)
     if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
@@ -265,6 +275,7 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
             .Wire => sh.read()?
             .Toggle => if scootlaunch.toggle.closed(mut a.door) { a.end = .Gone(1); return }
             .Bus(part) => a.told(part, mut turn)
+            .Files => if a.search.take() is .Some(hits) { a.panel.ui.file(hits, a.home()) }
             .Repeat | .Error | .Asking | .Frame | .Idle | .Late | .Answer => {}
         }
     }
@@ -281,7 +292,7 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
                 a.start("", mut turn)
             }
             .Idle => if idle { sh.learn_keymap() }
-            .Wire | .Toggle | .Frame | .Bus(_) => {}
+            .Wire | .Toggle | .Frame | .Files | .Bus(_) => {}
         }
     }
 }
@@ -346,9 +357,12 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
 
 fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let name = "scootlaunch"
+    // One thing at a time: logind is asked already.
+    if did != .Cancel && a.session.busy { return }
     if did != .Take && did != .Nothing { a.disarm(mut turn) }
     match did {
-        .Nothing | .Changed => return
+        .Nothing => return
+        .Changed => { a.seek(); return }
         .Cancel => { a.end = .Gone(1); return }
         .TakeTyped => match a.kind {
             .Some(.Dmenu) => { a.end = .Typed; return }
@@ -368,9 +382,15 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
                 a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id))
                 return
             }
+            let is_file = a.panel.ui.is_file(e)
             match a.kind {
                 .Some(.Dmenu) => { a.end = .Line(e); return }
                 .Some(.Run) => { a.job = .Some(scootlaunch.start.Job.command([a.panel.ui.entries[e].name.clone()])) }
+                _ if is_file => {
+                    let path = a.panel.ui.entries[e].id[scootlaunch.ui.FILE.len()..].clone()
+                    a.job = .Some(scootlaunch.start.Job.file(path, a.opener))
+                    name = scootlaunch.start.OPENER
+                }
                 _ => {
                     a.job = .Some(scootlaunch.start.Job.entry(a.panel.ui.entries[e], action))
                     name = scootlaunch.launch.app_id(a.panel.ui.entries[e].id)
@@ -379,6 +399,19 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
         }
     }
     if sh.ask_token(id, sh.last(), name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
+}
+
+fn App.home(a: App) -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "" }
+
+/// Looks for files when something else is typed. The folders are read from the first letter on.
+priv fn App.seek(mut a: App) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if !a.search.works() || a.sought.view_of().eq(a.panel.ui.line.view()) { return }
+    a.sought.clear()
+    a.sought.push_bytes(a.panel.ui.line.view())
+    if a.sought.len() == 0 { return }
+    a.search.begin()
+    a.panel.ui.takes_files()
+    a.search.ask(a.sought.view_range(0, if a.sought.len() < scootlaunch.scan.SHORTEST { 0 } else { a.sought.len() }))
 }
 
 /// Lets those rows be found that work here.

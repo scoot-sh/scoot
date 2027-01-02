@@ -1,14 +1,14 @@
 /// Lock, log out and the like in the panel, with a pretended logind.
 namespace scootlaunch.panel
 
-priv fn Rig.write(mut r: Rig, text: str) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Rig.write(mut r: Rig, text: str) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for i in 0..text.len() { r.app.act(r.app.panel.ui.key(text.byte(i).to_u32(), false, std.bytes.of_str(text[i..i + 1])), mut r.sh, r.id, mut r.turn) }
 }
 
-priv fn Rig.enter(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { r.app.act(r.app.panel.ui.key(scootkit.keysyms.RETURN, false, b"\r"), mut r.sh, r.id, mut r.turn) }
+fn Rig.enter(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { r.app.act(r.app.panel.ui.key(scootkit.keysyms.RETURN, false, b"\r"), mut r.sh, r.id, mut r.turn) }
 
 /// What is listed, and how the chosen row is asked about.
-priv fn Rig.listed(r: Rig) -> str {
+fn Rig.listed(r: Rig) -> str {
     let out = ""
     for i in 0..r.app.panel.ui.order.len() { out.push("${r.app.panel.ui.entries[r.app.panel.ui.at(i).0].name}${if r.app.panel.ui.armed == Option<u64>.Some(r.app.panel.ui.at(i).0) { "?" } else { "" }};") }
     out

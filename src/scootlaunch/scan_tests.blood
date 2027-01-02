@@ -1,0 +1,142 @@
+namespace scootlaunch.scan
+
+priv fn low(s: str) -> Vec<u32> { let out: Vec<u32> = []; scootlaunch.rank.fold(std.bytes.of_str(s), mut out); out }
+
+test "a name fits where each typed word is in it, best as a whole, then where it begins" {
+    let cases: [(str, str, u64); 15] = [("Report.pdf", "report", 4), ("report", "REPORT", 4), ("report-2026.pdf", "report", 3), ("my report.pdf", "report", 2), ("myreport.pdf", "report", 1), ("r-e-p-o-r-t", "report", 0),
+        ("Annual report.pdf", "annual rep", 2), ("Annual report.pdf", "rep annual", 2), ("Annual report.pdf", "annual tax", 0), ("a", "", 0), ("a", "  ", 0), ("rerereport", "report", 1), ("x", "xy", 0), ("Stra\u{df}e.txt", "strasse", 4), ("abcab ab", "ab", 3)]
+    for (name, text, want) in cases { assert "${name} ${text} ${fit(low(name), low(text))}" == "${name} ${text} ${want}" }
+    assert place(low("xab ab"), low("ab")) == Option<(u64, u64)>.Some((4, 2))
+}
+
+priv const NEVER: u64 = 0x7fff_ffff_ffff_ffff
+
+/// The paths below `home` of an answer, in order.
+priv fn told(mut f: Finds, text: str, home: str) -> str needs { std.os.Libc, std.sys.Clock } {
+    let out: Vec<u8> = []
+    assert f.answer(std.bytes.of_str(text), mut out, NEVER)
+    let all = ""
+    for h in hits(out) { all.push("${if h.is_folder { "d" } else { "f" }}:${h.path[home.len() + 1..]} ") }
+    all
+}
+
+priv fn make(path: str, at: i64) needs { std.os.Libc, std.sys.Fs } fails { std.os.Errno, std.sys.IoError } {
+    std.os.mkdir_all(path[..scoot_look.rfind(path, "/") ?? 0])?
+    let fd = std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT, 0o644)?
+    std.os.close_quiet(move fd)
+    std.sys.Fs.set_times(path, .Omit, .At { value: std.time.Timestamp { ns: at } })?
+}
+
+test "what is hidden, built or fetched is left out, and the newest of those that fit alike is first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("find") { dir =>
+            for (path, at) in [("note old.txt", 100i64), ("a/b/note new.txt", 300), ("a/note mid.txt", 200), ("a/.note", 900), (".cache/note.txt", 900), ("a/node_modules/note.txt", 900), ("p/.git/note", 900), ("p/target/note.txt", 900), ("p/src/build/note.txt", 900), ("c/CACHEDIR.TAG", 900), ("c/note.txt", 900), ("build/note built.txt", 50)] { make("${dir}/${path}", at * 1_000_000_000)? }
+            std.os.symlink(dir, "${dir}/a/note loop")?
+            let f = Finds.new(dir)
+            while f.reads() { f.step() }
+            let all = told(mut f, "note", dir)
+            // The link was made just now.
+            assert all == "f:a/note loop f:a/b/note new.txt f:a/note mid.txt f:note old.txt f:build/note built.txt "
+            assert told(mut f, "build", dir) == "d:build f:build/note built.txt " || told(mut f, "build", dir) == "d:build "
+            assert told(mut f, "zzz", dir) == ""
+            // What goes away is not told.
+            std.os.unlink("${dir}/note old.txt")?
+            let g = Finds.new(dir)
+            while g.reads() { g.step() }
+            assert !told(mut g, "old", dir).contains("old")
+        }?
+    }
+}
+
+test "there are never more than so many, and a folder that cannot be read harms nobody" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("find") { dir =>
+            for i in 0..MOST + 9 { make("${dir}/x/same ${i}", i.to_i64() * 1_000_000_000)? }
+            let f = Finds.new(dir)
+            while f.reads() { f.step() }
+            let out: Vec<u8> = []
+            assert f.answer(b"same", mut out, NEVER)
+            let ends: u64 = 0
+            for b in out { if b == 0 { ends += 1 } }
+            assert ends == MOST && hits(out)[0].path == "${dir}/x/same ${MOST + 8}"
+            let g = Finds.new("${dir}/nowhere")
+            while g.reads() { g.step() }
+            out.clear()
+            assert g.answer(b"same", mut out, NEVER)
+            assert out.len() == 0
+        }?
+    }
+}
+
+test "of a folder full of names that fit alike the newest is first, be it after more answers than one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("find") { dir =>
+            for i in 0..300 { make("${dir}/IMG_${i}.jpg", ((i * 7) % 300).to_i64() * 1_000_000_000)? }
+            // One that fits better needs no time of the others.
+            for i in 0..MOST { make("${dir}/im.${i}", 1_000_000_000)? }
+            let f = Finds.new(dir)
+            while f.reads() { f.step() }
+            let out: Vec<u8> = []
+            let turns: u64 = 1
+            while !f.answer(b"img", mut out, 0) { out.clear(); turns += 1; assert turns < 9 }
+            // 43 * 7 = 301, and 257 * 7 = 1799 is one before 1800.
+            assert turns == 5 && hits(out)[0].path == "${dir}/IMG_257.jpg"
+            let g = Finds.new(dir)
+            while g.reads() { g.step() }
+            out.clear()
+            assert g.answer(b"im", mut out, 0) && hits(out).len() == MOST && hits(out).all({ h => h.path.contains("/im.") })
+        }?
+    }
+}
+
+test "the process answers what was asked last, again once it has read more, and ends with the panel" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("find") { dir =>
+            make("${dir}/letter.txt", 1_000_000_000)?
+            make("${dir}/deep/er/letter.odt", 2_000_000_000)?
+            provide { std.sys.Clock.Test } {
+                let (ours, theirs) = scootkit.sys.pair()?
+                let w = Worker.new(dir, theirs)
+                let got = Vec.zeroed_u8(MAX_ANSWER)
+                let hear = ""
+                // The clock stands still, so that it reads all there is in its first stint.
+                for (number, text) in [(1u32, "nothing"), (2, "letter")] {
+                    let m: Vec<u8> = []
+                    m.push_u32_le(number)
+                    m.push_str(text)
+                    let _ = scootkit.sys.Sys.send(ours, m, 0)?
+                }
+                let more = false
+                for _ in 0..12 {
+                    if w.size > 4 && !w.new && w.finds.files.len() == w.seen {
+                        if more { break }
+                        // Another folder turns up once the first answer is out.
+                        more = true
+                        make("${dir}-more/letter.new", 3_000_000_000)?
+                        w.finds.folders.push(Folder { path: "${dir}-more", depth: 1, project: false })
+                    }
+                    assert w.turn()
+                    while true {
+                        let n = std.os.Libc.read(ours, mut got) catch { std.os.Errno { .. } => break }
+                        hear.push("${std.bytes.load_u32_le(got, 0)}:")
+                        for h in hits(got.view_of()[4..n.to_u64()]) { hear.push("${h.path[scoot_look.rfind(h.path, "/") ?? 0..]} ") }
+                    }
+                }
+                assert hear == "2:/letter.odt /letter.txt 2:/letter.new /letter.odt /letter.txt "
+                let _ = scootkit.sys.Sys.send(ours, b"", 0)?
+                assert !w.turn()
+                for fd in [ours, theirs] { std.os.close_quiet(std.os.from_raw(fd)) }
+                std.os.unlink("${dir}-more/letter.new")?
+                std.os.rmdir("${dir}-more")?
+            }
+        }?
+    }
+}
+
+test "garbage for an answer is no file, and a row says where a file is" {
+    for (b, want) in [("", 0u64), ("f", 0), ("f\0", 0), ("f/a", 0), ("f/a\0", 1), ("f/a\0d/b\0f", 2), ("\0\0\0", 0)] { assert hits(std.bytes.of_str(b)).len() == want }
+    for (path, want) in [("/srv/me/a.txt", "~"), ("/srv/me/Documents/a.txt", "~/Documents"), ("/srv/mean/a.txt", "/srv/mean"), ("/srv/me/one/twotwotwotwo/threethreethree/fourfour/a", "\u{2026}/threethreethree/fourfour"), ("/srv/me/${"x".repeat(60)}/a", "\u{2026}/${"x".repeat(60)}"),
+        ("/srv/me/\u{414}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{41e}\u{442}\u{447}/a", "~/\u{414}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{41e}\u{442}\u{447}"), ("/srv/me/${"\u{e9}".repeat(30)}/a", "~/${"\u{e9}".repeat(30)}"), ("/srv/me/${"\u{e9}".repeat(30)}/${"\u{1f600}".repeat(20)}/${"\u{6587}".repeat(20)}/a", "\u{2026}/${"\u{6587}".repeat(20)}"), ("/${"\u{e9}".repeat(40)}/\u{e9}/a", "\u{2026}/\u{e9}"), ("/a/${"\u{e9}".repeat(40)}/a", "\u{2026}/${"\u{e9}".repeat(40)}")] { assert place_of(path, "/srv/me") == want }
+    for (path, want) in [("/a/b.PNG", "image-x-generic"), ("/a/b.tar.gz", "package-x-generic"), ("/a/b", "text-x-generic"), ("/a.png/b", "text-x-generic"), ("/a/b.", "text-x-generic")] { assert icon(Hit { path: path.clone(), is_folder: false }) == want }
+    assert icon(Hit { path: "/a/b.png", is_folder: true }) == "folder"
+}

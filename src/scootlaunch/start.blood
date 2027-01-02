@@ -43,6 +43,12 @@ pub fn Job.entry(e: scootlaunch.entry.Entry, action: Option<u64>) -> Job {
     j
 }
 
+/// What opens a file with the program for its kind.
+pub const OPENER: str = "xdg-open"
+
+/// A file, with its program. The history knows nothing of files.
+pub fn Job.file(path: str, opener: str = OPENER) -> Job { Job { key: "", name: OPENER, argv: [opener.clone(), path.clone()] } }
+
 /// A command as it was typed or found on PATH.
 pub fn Job.command(argv: Vec<str>) -> Job { Job { key: "run:${argv[0]}", name: scootlaunch.launch.typed_name(argv[0]), argv: argv.clone() } }
 

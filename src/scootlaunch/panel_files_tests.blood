@@ -1,0 +1,73 @@
+/// Files by name in the panel, with the test as the process that reads the folders.
+namespace scootlaunch.panel
+
+/// What was asked last, as `number text`; "" when nothing was.
+priv fn asked(socket: i32) -> str needs { std.os.Libc } {
+    let m = Vec.zeroed_u8(2048)
+    let last = ""
+    loop {
+        let n = std.os.Libc.read(socket, mut m) catch { std.os.Errno { .. } => return last }
+        if n < 4 { return last }
+        last = "${std.bytes.load_u32_le(m, 0)} ${std.text.from_utf8_lossy(m.view_of()[4..n.to_u64()])}"
+    }
+}
+
+priv fn say(socket: i32, number: u32, paths: [str]) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let m: Vec<u8> = []
+    m.push_u32_le(number)
+    for p in paths { m.push_str("f${p}\0") }
+    let _ = scootkit.sys.Sys.send(socket, m, 0)?
+}
+
+test "files are asked for from two letters on, only the newest answer counts, and Return opens one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("files") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                // What opens files is a program of our own here.
+                std.os.mkdir_all("${dir}/bin")?
+                std.sys.Fs.write("${dir}/bin/xdg-open", b"#!/bin/sh\necho \"$@\" > \"$0.did\"\n")?
+                let _ = scootkit.sys.Sys.chmod(std.bytes.of_str("${dir}/bin/xdg-open\0"), 0o755)?
+                let ends = scootkit.sys.pair()?
+                let (ours, theirs) = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.app.opener = "${dir}/bin/xdg-open"
+                r.app.search = scootlaunch.scan.over(dir, ours)
+                assert r.rest()? && asked(theirs) == ""
+                r.write("t")
+                assert asked(theirs) == "1 "
+                r.write("a")
+                assert asked(theirs) == "2 ta"
+                say(theirs, 1, ["${dir}/tall"])?
+                assert r.rest()? && r.listed() == ""
+                say(theirs, 2, ["${dir}/a/tax.pdf", "${dir}/table"])?
+                assert r.rest()? && r.listed() == "tax.pdf;table;" && r.compare()? == ""
+                // To go up and down asks nothing.
+                r.app.act(r.app.panel.ui.key(scootkit.keysyms.DOWN, false, b""), mut r.sh, r.id, mut r.turn)
+                r.app.act(r.app.panel.ui.key(scootkit.keysyms.UP, false, b""), mut r.sh, r.id, mut r.turn)
+                assert asked(theirs) == ""
+                // Another answer to the same text, on the same rows; the first stays.
+                say(theirs, 2, ["${dir}/a/tab.pdf", "${dir}/tax"])?
+                assert r.rest()? && r.listed() == "tax.pdf;tab.pdf;tax;" && r.compare()? == ""
+                r.enter()
+                assert r.app.end == .Gone(0) && r.app.panel.error == ""
+                let did = ""
+                for _ in 0..1000 {
+                    did = std.text.from_utf8_lossy(std.sys.Fs.read("${dir}/bin/xdg-open.did") ?? [])
+                    if did.ends_with("\n") { break }
+                    // The panel's clock stands still; this waits all the same.
+                    let none = std.os.poll_batch(theirs, 1)
+                    let _ = std.os.Libc.poll(mut none, std.ffi.CNfds.from_u64(1), 10)?
+                }
+                assert did == "${dir}/a/tax.pdf\n"
+                r.app.end = .Not
+                // The process is gone: nothing more is found, and nothing is lost.
+                let _ = scootkit.sys.Sys.send(theirs, b"", 0)?
+                assert r.rest()? && r.app.search.socket() == -1 && !r.app.search.works()
+                r.write("x")
+                assert r.app.end == .Not
+                std.os.close_quiet(std.os.from_raw(theirs))
+                r.close()
+            }
+        }?
+    }
+}

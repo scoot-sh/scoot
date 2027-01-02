@@ -114,7 +114,7 @@ pub struct Finder {
     pub found: Vec<u64> = []
 }
 
-fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c == '/' || c == '.' || c == '(' || c == ':' || c == '+' || c == '\'' }
+pub fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c == '/' || c == '.' || c == '(' || c == ':' || c == '+' || c == '\'' }
 
 /// What the start of a field scores when it is just the query.
 pub fn perfect(chars: u64) -> i32 { if chars == 0 { 0 } else { START + (chars.to_i32()) * (EACH + RUN) - RUN } }
@@ -133,6 +133,8 @@ pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
         let best: i32 = -1
         for field in row.fields {
             if wanted & (field.bits ^ u64.MAX) != 0 { continue }
+            // A window's title is long enough to have nearly any letters in order.
+            if row.typed && scootlaunch.scan.fit(t.chars.view_of()[field.from..field.to], f.query) == 0 { continue }
             let score = f.score(t.chars.view_of()[field.from..field.to])
             if score >= 0 { best = std.num.max(best, score * field.weight / 10) }
         }

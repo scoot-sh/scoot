@@ -35,6 +35,9 @@ Typing also finds open windows by title, and `Lock`, `Log out`, `Suspend`,
 [Windows and session
 commands](../scootlaunch/panel.md#windows-and-session-commands).
 
+From two letters on it also finds [files](../scootlaunch/panel.md#files) in
+your home folder by name, and Enter opens them.
+
 The menu follows the look. A value in your own `launch.toml` (font,
 width, rows) wins per key, and `theme.targets.launcher.enable = false`
 keeps the look out of the menu.

@@ -78,3 +78,11 @@ test "a program is not started from, or in, a folder that does not answer" {
         }?
     }
 }
+
+test "the history knows nothing of files" {
+    let j = Job.file("/home/me/-a b.txt")
+    assert j.key == "" && j.argv.len() == 2 && j.argv[1] == "/home/me/-a b.txt"
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("past") { dir => assert !remember(dir, "", 1000) && remember(dir, "a.desktop", 1000) }?
+    }
+}

@@ -50,6 +50,12 @@ pub struct Ui {
     priv hues: Vec<Option<u32>> = []
     /// The entry that waits for a second press.
     pub armed: Option<u64> = .None
+    /// The table's first row for a file, where those are looked for; the rest follow it.
+    priv files: Option<u64> = .None
+    /// So many of them are filled.
+    priv filed: u64 = 0
+    /// What was typed when they were found.
+    priv filed_for: Vec<u8> = []
     /// The table's row for the answer to a typed sum, where those are answered.
     priv answer: Option<u64> = .None
 }
@@ -81,10 +87,59 @@ pub fn Ui.allow(mut u: Ui, id: str, on: bool) {
     for r in 0..u.table.rows.len() { if u.entries[u.table.rows[r].entry].id == id { u.table.rows[r].off = !on } }
 }
 
+/// From now on files may be listed, after all others.
+pub fn Ui.takes_files(mut u: Ui) {
+    if u.files is .Some(_) { return }
+    u.files = .Some(u.table.rows.len())
+    for _ in 0..scootlaunch.scan.MOST {
+        let _ = u.table.unfound(u.entries.len())
+        u.entries.push(scootlaunch.entry.Entry { id: "", name: "", typed: true })
+        u.seen.push(false)
+        u.hues.push(.Some(scootkit.hue.NONE))
+    }
+}
+
+/// What the id of a file's row begins with; its path follows.
+pub const FILE: str = "file:"
+
+/// Lists `hits` for what is typed. Once somebody has gone to a file, those that are there
+/// stay. More for the same text leaves a file that is the first where it is: whoever
+/// presses Return gets what they saw.
+pub fn Ui.file(mut u: Ui, found: Vec<scootlaunch.scan.Hit>, home: str) {
+    let .Some(first) = u.files else { return }
+    if u.list.chosen > 0 && u.chosen() is .Some((e, _)) && u.is_file(e) { return }
+    let hits: Vec<scootlaunch.scan.Hit> = []
+    if u.filed_for.view_of().eq(u.line.view()) && u.order.len() > 0 && u.is_file(u.at(0).0) {
+        let e = u.at(0).0
+        hits.push(scootlaunch.scan.Hit { path: u.entries[e].id[FILE.len()..].clone(), is_folder: u.entries[e].icon == "folder" })
+    }
+    let kept = if hits.len() > 0 { hits[0].path.clone() } else { "" }
+    for h in found { if h.path != kept && hits.len() < scootlaunch.scan.MOST { hits.push(h.clone()) } }
+    u.filed_for.clear()
+    u.filed_for.push_bytes(u.line.view())
+    for i in 0..hits.len() {
+        let e = u.table.rows[first + i].entry
+        let at = scoot_look.rfind(hits[i].path, "/") ?? 0
+        u.entries[e].id = "${FILE}${hits[i].path}"
+        u.entries[e].name = hits[i].path[at + 1..].clone()
+        u.entries[e].aside = scootlaunch.scan.place_of(hits[i].path, home)
+        u.entries[e].icon = scootlaunch.scan.icon(hits[i])
+    }
+    u.filed = hits.len()
+    u.again()
+}
+
+/// Whether entry `e` is a file's.
+pub fn Ui.is_file(u: Ui, e: u64) -> bool { if u.files is .Some(r) { e >= u.table.rows[r].entry && e < u.table.rows[r].entry + scootlaunch.scan.MOST } else { false } }
+
+/// Whether what entry `e` says changes while the panel is open.
+pub fn Ui.changes(u: Ui, e: u64) -> bool { u.is_answer(e) || u.is_file(e) }
+
 /// Searches again, as more may be found now, and keeps to what was chosen.
 pub fn Ui.again(mut u: Ui) {
     if u.line.is_empty() { return }
-    let was = u.chosen()
+    // The first is nobody's choice yet.
+    let was: Option<(u64, Option<u64>)> = if u.list.chosen > 0 { u.chosen() } else { .None }
     u.search()
     if was is .Some(w) { for i in 0..u.order.len() { if u.at(i) == w { u.list.choose(i); return } } }
 }
@@ -133,6 +188,17 @@ priv fn Ui.find(mut u: Ui) {
         for i in 0..k { u.order[k - i] = u.order[k - i - 1] }
         u.order[0] = row
     }
+    // Those that were found for less than is typed now may still fit.
+    if u.files is .Some(first) {
+        u.typed.clear()
+        scootlaunch.rank.fold(u.line.view(), mut u.typed)
+        if u.typed.len() < scootlaunch.scan.SHORTEST { return }
+        for i in 0..u.filed {
+            u.folded.clear()
+            scootlaunch.rank.fold(std.bytes.of_str(u.entries[u.table.rows[first + i].entry].name), mut u.folded)
+            if scootlaunch.scan.fit(u.folded, u.typed) > 0 { u.order.push(first + i) }
+        }
+    }
 }
 
 const MAX_MARKS: u64 = 8
@@ -144,7 +210,7 @@ priv fn Ui.mark(mut u: Ui, row: u64) {
     if u.is_answer(e) { return }
     u.name.clear()
     u.name.push_str(u.entries[e].name)
-    marks(u.name, u.typed, mut u.folded, mut u.marks)
+    if u.entries[e].typed { words(u.name, u.typed, mut u.folded, mut u.marks) } else { marks(u.name, u.typed, mut u.folded, mut u.marks) }
     for m in u.marks { u.found.push(Found { row, from: m.0, to: m.1 }) }
 }
 
@@ -176,6 +242,46 @@ fn marks(name: [u8], typed: [u32], mut folded: Vec<u32>, mut out: Vec<(u64, u64)
     if run is .Some(start) && whole { out.push((start, name.len())) }
     if want < typed.len() { out.clear() }
     out.truncate(MAX_MARKS)
+}
+
+/// The same where each word of `typed` is found in one piece.
+fn words(name: [u8], typed: [u32], mut folded: Vec<u32>, mut out: Vec<(u64, u64)>) {
+    out.clear()
+    folded.clear()
+    scootlaunch.rank.fold(name, mut folded)
+    let at: u64 = 0
+    while at < typed.len() && out.len() < MAX_MARKS {
+        if typed[at] == ' ' { at += 1; continue }
+        let end = at
+        while end < typed.len() && typed[end] != ' ' { end += 1 }
+        if scootlaunch.scan.place(folded, typed[at..end]) is .Some((from, _)) {
+            let (a, b) = (byte_of(name, from), byte_of(name, from + end - at))
+            if a is .Some(x) && b is .Some(y) { out.push((x, y)) }
+        }
+        at = end
+    }
+    out.sort_unstable_by { a, b => a.0.cmp(b.0) }
+    // They may lie over each other.
+    let kept: u64 = 0
+    for i in 0..out.len() {
+        let (from, to) = out[i]
+        if kept > 0 && from <= out[kept - 1].1 { out[kept - 1] = (out[kept - 1].0, std.num.max(out[kept - 1].1, to)) } else { out[kept] = (from, to); kept += 1 }
+    }
+    out.truncate(kept)
+}
+
+/// Where the letter is in `name` that folds to the one at `place`; not inside of one.
+priv fn byte_of(name: [u8], place: u64) -> Option<u64> {
+    let (at, folds) = (0u64, 0u64)
+    let one: Vec<u32> = []
+    while at < name.len() && folds < place {
+        let from = at
+        let _ = scootkit.text.next_char(name, mut at)
+        one.clear()
+        scootlaunch.rank.fold(name[from..at], mut one)
+        folds += one.len()
+    }
+    if folds == place { .Some(at) } else { .None }
 }
 
 /// The found letters of the name at `row`.
