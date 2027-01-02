@@ -1,0 +1,59 @@
+namespace scootsettings.desk
+
+priv fn at(x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x, y, w, h } }
+
+test "screens are drawn small, in the middle, and as they lie" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 200, 800, 600)]
+    let room = at(10, 20, 600, 150)
+    let p = plan(all, room)
+    let (a, b) = (p.seen(all[0]), p.seen(all[1]))
+    assert a.h <= 150 && a.right() == b.x && a.w == 2 * b.w && b.y > a.y
+    assert a.x - room.x == room.right() - b.right() || (a.x - room.x - room.right() + b.right()).abs() <= 1
+    // A small one is not blown up.
+    assert plan([at(0, 0, 800, 600)], at(0, 0, 900, 900)).seen(at(0, 0, 800, 600)).w == 100
+    assert plan([], room).per == 1.0
+    assert p.far(p.near(all[0], all[1]).0) - 1600 < 8
+}
+
+test "a screen that is let go anywhere touches another and lies over none" {
+    for seed in 0..300u64 {
+        let tape = std.tape.fresh(seed)
+        let all: Vec<scootui.draw.geom.Rect> = []
+        let x: i64 = 0
+        for _ in 0..2 + tape.pick(4) {
+            let w = 400 + tape.pick(3000).to_i64()
+            all.push(at(x, tape.pick(300).to_i64(), w, 400 + tape.pick(2000).to_i64()))
+            x += w
+        }
+        let i = tape.pick(all.len())
+        let to = at(tape.pick(12_000).to_i64() - 4000, tape.pick(8000).to_i64() - 4000, all[i].w, all[i].h)
+        let end = settle(all, i, to)
+        all[i] = end
+        assert is_next(all, i) && (end.w, end.h) == (to.w, to.h)
+        let k = tape.pick(all.len())
+        let other = grown(all, k, 400 + tape.pick(3000).to_i64(), 400 + tape.pick(2000).to_i64())
+        for n in 0..other.len() { for m in 0..n { assert other[n].meet(other[m]).is_empty() } }
+    }
+}
+
+test "near to being in line is in line" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 1600, 1000)]
+    assert settle(all, 1, at(1650, 90, 1600, 1000)) == at(1600, 0, 1600, 1000)
+    assert settle(all, 1, at(-1500, 500, 1600, 1000)) == at(-1600, 500, 1600, 1000)
+    assert settle(all, 1, at(60, 900, 1600, 1000)) == at(0, 1000, 1600, 1000)
+    assert settle([at(5, 5, 10, 10)], 0, at(90, 90, 10, 10)) == at(5, 5, 10, 10)
+}
+
+test "sent to a side, and counted from the first corner unless the config holds one" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600)]
+    for (side, want) in [(Side.Left, at(-800, 0, 800, 600)), (.Right, at(1600, 0, 800, 600)), (.Above, at(800, -600, 800, 600)), (.Below, at(800, 1000, 800, 600))] { assert beside(all, 1, side) == want }
+    assert beside([all[0]], 0, .Left) == all[0]
+    assert placed(all, 1, at(-800, 0, 800, 600), false) == [at(800, 0, 1600, 1000), at(0, 0, 800, 600)]
+    assert placed(all, 1, at(-800, 0, 800, 600), true) == [all[0], at(-800, 0, 800, 600)]
+}
+
+test "what is past a screen stays next to it when that has another size" {
+    let all = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600), at(0, 1000, 800, 600)]
+    assert grown(all, 0, 800, 500) == [at(0, 0, 800, 500), at(800, 0, 800, 600), at(0, 500, 800, 600)]
+    assert grown(all, 1, 1600, 1200) == [all[0], at(1600, 0, 1600, 1200), all[2]]
+}

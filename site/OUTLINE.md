@@ -13,6 +13,7 @@ set.
 |---|---|
 | Install, first run, composing a desktop | `start/` |
 | A compositor config key | `scoot/configure.md` (file, reload, autostart), `layout.md`, `appearance.md`, `outputs.md`, `windows.md`, `xwayland.md`, `backends.md` |
+| The settings window | `scoot/settings-window.md` |
 | A keybinding | `scoot/keybindings.md` (and `desktop/keys.md` for the profile keymap) |
 | A Wayland protocol | `scoot/protocols.md` |
 | An IPC request, action or event | `msg/requests.md`, `msg/actions.md`, `msg/events.md`; socket rules and bounds in `msg/index.md` and `msg/troubleshooting.md` |

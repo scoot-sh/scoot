@@ -1,0 +1,14 @@
+namespace scootsettings.args
+
+test "a page is opened by its name, and everything else is refused by name" {
+    for (words, want) in [
+        (Vec<str>.new(), Ask.Open(.Displays))
+        (["--page", "keyboard"].to_vec(), Ask.Open(.Keyboard))
+        (["--page=Mouse"].to_vec(), Ask.Open(.Mouse))
+        (["--page", "touchpad", "--help"].to_vec(), Ask.Help)
+        (["-V"].to_vec(), Ask.Version)
+        (["--page"].to_vec(), Ask.Wrong("--page needs the name of a page"))
+        (["--page", "sound"].to_vec(), Ask.Wrong("no page sound; there are displays, touchpad, mouse and keyboard"))
+        (["mouse"].to_vec(), Ask.Wrong("unknown argument mouse; see scootsettings --help"))
+    ] { assert read(words) == want }
+}

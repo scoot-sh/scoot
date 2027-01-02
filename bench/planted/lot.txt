@@ -1355,8 +1355,10 @@ pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u
 
 <<<< scootui/toplevel.blood  # Shell.toplevel
     sh.wire.call(id, 6)
+    sh.wire.begin(window, 11)
 ====
     sh.wire.call(id, 7)
+    sh.wire.begin(window, 11)
 >>>>
 
 <<<< scootbar/config_modules.blood  # light

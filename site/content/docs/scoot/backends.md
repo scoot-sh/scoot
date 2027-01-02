@@ -3,7 +3,7 @@ title: Backends and rendering
 description: "Headless, nested and TTY backends; the pixman and GLES tiers; which DRM device runs; VT switching."
 url: /scoot/backends/
 sidebar_label: "Backends and rendering"
-order: 8
+order: 9
 ---
 
 The backend flag chooses how scoot *presents* what it drew; the renderer

@@ -1,0 +1,33 @@
+namespace scootsettings.layouts
+
+priv const LIST: str = "! model\n  pc105   Generic\n\n! layout\n  custom  A user-defined custom Layout\n  us      English (US)\n  de      German\n\n! variant\n  nodeadkeys      de: German (no dead keys)\n  intl            us: English (US, intl., with dead keys)\n  lost            there is no colon\n\n! option\n  grp   Switching: to another\n"
+
+test "the list has each layout before its variants, and nothing that is no layout" {
+    let all = read(std.bytes.of_str(LIST))
+    let said = std.text.join([ "${l.spelled()}=${l.name}" for l in all ], ";")
+    assert said == "us=English (US);us(intl)=English (US, intl., with dead keys);de=German;de(nodeadkeys)=German (no dead keys)"
+    assert read(b"").is_empty() && read(b"! layout\n us\n\xff\xfe zz").len() <= 1
+}
+
+test "what is in use is named, and written as it was read" {
+    let list = read(std.bytes.of_str(LIST))
+    for (layout, variant, names) in [
+        ("us", "", "English (US)")
+        ("us,de", ",nodeadkeys", "English (US);German (no dead keys)")
+        ("de, us", "", "German;English (US)")
+        ("xx,us", "odd,", "xx(odd);English (US)")
+    ] {
+        let all = chosen(layout, variant, list)
+        assert std.text.join([ l.name.clone() for l in all ], ";") == names
+        let (codes, variants) = written(all)
+        assert codes == layout.replace(" ", "") && variants == variant
+    }
+    assert chosen("", "", list).is_empty()
+}
+
+test "this system's own list is found" {
+    provide { std.sys.Host, scootui.keyboard.Xkb } {
+        let all = load()
+        assert all.any({ l => l.code == "us" && l.variant == "" }) && all.any({ l => l.variant != "" })
+    }
+}

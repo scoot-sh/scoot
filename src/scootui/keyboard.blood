@@ -10,6 +10,8 @@ priv const BARE: i32 = 1
 pub extern service Xkb {
     fn context(flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_context_new"
     fn drop_context(c: std.ffi.Ptr<u8>) = "xkb_context_unref"
+    fn folders(c: std.ffi.Ptr<u8>) -> u32 = "xkb_context_num_include_paths"
+    fn folder(c: std.ffi.Ptr<u8>, i: u32) -> Option<std.ffi.CStr> = "xkb_context_include_path_get"
     fn keymap(c: std.ffi.Ptr<u8>, text: [u8], format: i32, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_keymap_new_from_buffer"
     fn drop_keymap(m: std.ffi.Ptr<u8>) = "xkb_keymap_unref"
     fn repeats(m: std.ffi.Ptr<u8>, key: u32) -> i32 = "xkb_keymap_key_repeats"
@@ -203,6 +205,16 @@ pub fn locale_of(matter: str) -> str needs { std.sys.Env } {
         if std.sys.Env.var(name) is .Some(v) { if !v.is_empty() { return v.clone() } }
     }
     "C"
+}
+
+/// The folders that libxkbcommon puts keymaps together from, the user's own first. Its
+/// lists of layouts are in them too.
+pub fn folders() -> Vec<str> needs { Xkb } {
+    let all: Vec<str> = []
+    let .Some(c) = Xkb.context(0) else { return all }
+    for i in 0..Xkb.folders(c) { if Xkb.folder(c, i) is .Some(p) { all.push(p.to_str() ?? "") } }
+    Xkb.drop_context(c)
+    all
 }
 
 /// Takes the keymap in `text`. A NUL at its end is not part of it.

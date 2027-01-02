@@ -3,7 +3,7 @@ title: XWayland
 description: "Running X11 apps — the switch, and the trust model."
 url: /scoot/xwayland/
 sidebar_label: "XWayland"
-order: 9
+order: 10
 ---
 
 X11 apps run under XWayland, which starts only when asked: `--xwayland` or

@@ -3,7 +3,7 @@ title: Protocols
 description: "Which Wayland protocols work and what each means for your apps."
 url: /scoot/protocols/
 sidebar_label: "Protocols"
-order: 12
+order: 13
 ---
 
 Which Wayland protocols scoot speaks, and what each means for your apps,

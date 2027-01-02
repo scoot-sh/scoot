@@ -1,0 +1,163 @@
+namespace scootsettings.ui
+
+priv fn keys(mut u: Ui, all: [u32], order: [What] = []) { for k in all { u.key(k, false, [], order) } }
+
+test "a switch, a step and a line of a list each set one thing" {
+    let u = scootsettings.sample.ui(.Touchpad)
+    u.press(.Row(scootsettings.sample.place(u, "Tap to click")))
+    assert scootsettings.sample.todo(mut u) == "touchpad.tap=false"
+    u.press(.Row(scootsettings.sample.place(u, "Right click")))
+    assert u.list is .Some(_)
+    u.press(.Choice(2))
+    assert u.list is .None && scootsettings.sample.todo(mut u) == "touchpad.click_method=clickfinger"
+    // What is in use already, a line that is not there, and what the config holds.
+    u.press(.Row(scootsettings.sample.place(u, "Right click")))
+    u.press(.Choice(9))
+    assert u.list is .Some(_)
+    u.press(.Choice(0))
+    u.press(.Row(scootsettings.sample.place(u, "Natural scrolling")))
+    u.press(.Row(77))
+    assert scootsettings.sample.todo(mut u) == "" && u.list is .None
+}
+
+test "another resolution is tried, and kept or not" {
+    let u = scootsettings.sample.ui(.Displays)
+    u.press(.Screen(1))
+    u.press(.Row(1))
+    u.press(.Choice(1))
+    assert scootsettings.sample.todo(mut u) == "try outputs.eDP-1.mode=1280x720"
+    let s = scootsettings.sample.settings()
+    s.trial_ms = .Some(15_000)
+    u.learn(s, 1_000_000)
+    assert u.trial == Option<u64>.Some(15_001_000_000)
+    u.press(.Keep)
+    assert u.trial is .None && scootsettings.sample.todo(mut u) == "keep=true"
+    u.learn(s, 0)
+    keys(mut u, [scootkit.keysyms.ESCAPE])
+    assert scootsettings.sample.todo(mut u) == "keep=false"
+    u.press(.Step { row: 2, at: 2 })
+    assert scootsettings.sample.todo(mut u) == "outputs.eDP-1.scale=1.5"
+}
+
+test "screens with places of their own follow one that changes its size" {
+    let u = scootsettings.sample.ui(.Displays)
+    let .Some(i) = u.facts.row("outputs.eDP-1.position") else { assert false; return }
+    u.facts.rows[i].value = .Some("1600,0")
+    u.press(.Step { row: 2, at: 3 })
+    assert scootsettings.sample.todo(mut u) == "outputs.DP-1.scale=2.0 outputs.DP-1.position=0,0 outputs.eDP-1.position=800,0"
+    // Not what the config holds.
+    u.facts.rows[i].source = .Config
+    u.press(.Row(1))
+    u.press(.Choice(1))
+    assert scootsettings.sample.todo(mut u) == "try outputs.DP-1.mode=1280x720 outputs.DP-1.position=0,0"
+}
+
+test "a screen goes where it is let go, and with shift and an arrow to a side" {
+    let u = scootsettings.sample.ui(.Displays)
+    u.focus = .Screen(1)
+    u.key(scootkit.keysyms.LEFT, true, [], [])
+    assert scootsettings.sample.todo(mut u) == "outputs.DP-1.position=1600,0 outputs.eDP-1.position=0,0"
+    u.key(scootkit.keysyms.RIGHT, true, [], [])
+    assert scootsettings.sample.todo(mut u) == ""
+    assert !u.can_move(5)
+    for i in 0..u.facts.rows.len() { if u.facts.rows[i].key == "outputs.eDP-1.position" { u.facts.rows[i].source = .Config } }
+    assert !u.can_move(1) && u.can_move(0)
+    u.focus = .Screen(0)
+    u.key(scootkit.keysyms.RIGHT, true, [], [])
+    assert scootsettings.sample.todo(mut u) == "outputs.DP-1.position=3200,0"
+}
+
+test "a layout is found by what is typed, and added, put first and taken out" {
+    let u = scootsettings.sample.ui(.Keyboard)
+    let add = scootsettings.sample.place(u, "Add a layout")
+    u.focus = .Row(add)
+    keys(mut u, [scootkit.keysyms.RETURN], [.Row(add)])
+    u.key('g', false, b"g", [])
+    u.key('e', false, b"e", [])
+    u.key('r', false, b"r", [])
+    let .Some(l) = u.list else { assert false; return }
+    // German before Algeria, which has the letters within.
+    assert [ l.of[i].label.clone() for i in l.left ] == ["German", "German (Neo 2)", "Arabic (Algeria)"]
+    keys(mut u, [scootkit.keysyms.DOWN, scootkit.keysyms.RETURN])
+    assert scootsettings.sample.todo(mut u) == "keyboard.layout=us,de keyboard.variant=,neo"
+    let s = scootsettings.sample.settings()
+    for i in 0..s.settings.len() { if s.settings[i].key == "keyboard.layout" { s.settings[i].value = .Some("us,de") }; if s.settings[i].key == "keyboard.variant" { s.settings[i].value = .Some(",neo") } }
+    u.learn(s, 0)
+    assert u.focus == What.Row(add + 1)
+    u.press(.Raise(1))
+    assert scootsettings.sample.todo(mut u) == "keyboard.layout=de,us keyboard.variant=neo,"
+    u.press(.Drop(0))
+    assert scootsettings.sample.todo(mut u) == "keyboard.layout=de keyboard.variant=neo"
+    u.press(.Raise(0))
+    u.press(.Drop(9))
+    assert scootsettings.sample.todo(mut u) == ""
+    // One that is there already is not added again.
+    u.press(.Row(scootsettings.sample.place(u, "Add a layout")))
+    u.press(.Choice(0))
+    assert scootsettings.sample.todo(mut u) == "" && u.list is .None
+    // The last one stays.
+    for i in 0..s.settings.len() { if s.settings[i].key == "keyboard.layout" { s.settings[i].value = .Some("de") }; if s.settings[i].key == "keyboard.variant" { s.settings[i].value = .None } }
+    u.learn(s, 0)
+    u.press(.Drop(0))
+    assert scootsettings.sample.todo(mut u) == ""
+}
+
+test "the field of a list takes letters and gives them back, and escape closes it alone" {
+    let u = scootsettings.sample.ui(.Keyboard)
+    u.press(.Row(scootsettings.sample.place(u, "Add a layout")))
+    u.key('x', false, b"x", [])
+    u.key(0, false, std.bytes.of_str("é"), [])
+    let .Some(a) = u.list else { assert false; return }
+    assert a.left.is_empty() && a.sought == Option<str>.Some("xé")
+    keys(mut u, [scootkit.keysyms.RETURN, scootkit.keysyms.DOWN, scootkit.keysyms.BACKSPACE, scootkit.keysyms.BACKSPACE, scootkit.keysyms.BACKSPACE])
+    let .Some(b) = u.list else { assert false; return }
+    assert b.sought == Option<str>.Some("") && b.left.len() == 4
+    keys(mut u, [scootkit.keysyms.ESCAPE])
+    assert u.list is .None && scootsettings.sample.todo(mut u) == ""
+}
+
+test "a level that is held down by a key sends its last place, once scoot has time" {
+    let u = scootsettings.sample.ui(.Mouse)
+    u.focus = .Level(0)
+    for _ in 0..3 { u.key(scootkit.keysyms.RIGHT, false, [], [.Level(0)]) }
+    assert scootsettings.sample.todo(mut u) == "mouse.speed=0.3"
+    assert u.held == Option<(u64, i64)>.Some((0, 13))
+    u.learn(scootsettings.sample.settings(), 0)
+    assert u.held is .None
+    for _ in 0..40 { u.key(scootkit.keysyms.LEFT, false, [], [.Level(0)]) }
+    assert scootsettings.sample.todo(mut u) == "mouse.speed=-1.0"
+}
+
+test "tab goes round, and an open list ends when its row is another" {
+    let u = scootsettings.sample.ui(.Mouse)
+    let order = [What.Level(0), .Row(1), .Page(.Displays)]
+    keys(mut u, [scootkit.keysyms.TAB, scootkit.keysyms.TAB], order)
+    assert u.focus == What.Row(1) && u.ringed
+    keys(mut u, [scootkit.keysyms.LEFT_TAB, scootkit.keysyms.LEFT_TAB], order)
+    assert u.focus == What.Page(.Displays)
+    keys(mut u, [scootkit.keysyms.TAB], [])
+    u.press(.Row(1))
+    assert u.list is .Some(_)
+    u.learn(scootsettings.sample.settings(), 0)
+    assert u.list is .Some(_)
+    u.open(.Keyboard)
+    assert u.list is .None
+}
+
+test "the chosen screen stays chosen when another comes before it, and goes with it" {
+    let u = scootsettings.sample.ui(.Displays)
+    u.press(.Screen(1))
+    u.see([scootsettings.sample.screen("A", 0, 800, 600), scootsettings.sample.screen("eDP-1", 800, 800, 600)])
+    assert u.screen == 1
+    u.see([scootsettings.sample.screen("A", 0, 800, 600), scootsettings.sample.screen("B", 800, 800, 600), scootsettings.sample.screen("eDP-1", 1600, 800, 600)])
+    assert u.screen == 2
+    u.see([scootsettings.sample.screen("A", 0, 800, 600)])
+    assert u.screen == 0 && u.cards.len() == 2
+    u.see([])
+    assert u.cards.is_empty()
+}
+
+test "the file is named as one writes it by hand" {
+    assert short("/home/me/.config/x", "/home/me") == "~/.config/x" && short("/home/mei/x", "/home/me") == "/home/mei/x"
+    assert short("/x", "") == "/x" && short("/x", "/") == "/x" && short("/home/me", "/home/me") == "/home/me"
+}

@@ -1,0 +1,250 @@
+/// What each page lists: cards of rows, made from what scoot says is set, and what
+/// becomes of a row that is used. Nothing here draws or asks.
+namespace scootsettings.model
+
+@derive(Copy, Eq, Show)
+pub enum Page { Displays, Touchpad, Mouse, Keyboard }
+
+pub const PAGES: [Page; 4] = [Page.Displays, Page.Touchpad, Page.Mouse, Page.Keyboard]
+
+pub fn Page.title(p: Page) -> str { match p { .Displays => "Displays", .Touchpad => "Touchpad", .Mouse => "Mouse", .Keyboard => "Keyboard" } }
+
+pub fn page_of(word: str) -> Option<Page> {
+    for p in PAGES { if std.text.lower(p.title()) == std.text.lower(word) { return .Some(p) } }
+    .None
+}
+
+/// What scoot said last.
+pub struct Facts {
+    pub known: bool = false
+    pub rows: Vec<ipc.SettingRow> = []
+    pub screens: Vec<ipc.OutputSnapshot> = []
+    /// The config that goes before what is set here, and whether Nix wrote it.
+    pub config: Option<str> = .None
+    pub nix: bool = false
+    pub layouts: Vec<scootsettings.layouts.Layout> = []
+}
+
+/// One thing to choose, and its value as `set` takes it.
+@derive(Eq)
+pub struct Choice { pub label: str, pub value: str }
+
+@derive(Eq)
+pub enum Control {
+    /// Only its words.
+    Words { said: str }
+    Switch { on: bool }
+    /// One of a list that opens.
+    Pick { of: Vec<Choice>, at: Option<u64> }
+    /// One of a few that are all in sight.
+    Steps { of: Vec<Choice>, at: Option<u64> }
+    /// Somewhere between two ends, in `steps` steps.
+    Level { at: i64, steps: i64, low: str, high: str }
+    /// A layout in use, by its place among them.
+    Layout { at: u64, of: u64 }
+    AddLayout
+    /// The screens as they lie on the desk.
+    Desk
+}
+
+pub struct Row {
+    pub name: str
+    pub hint: str = ""
+    pub key: str = ""
+    pub control: Control
+    /// The config has it: it can only be seen here.
+    pub held: bool = false
+}
+
+pub struct Card { pub head: str = "", pub rows: Vec<Row> = [] }
+
+/// How long a resolution is tried before the one before it comes back.
+pub const TRY_MS: u64 = 15_000
+
+pub fn Facts.row(f: Facts, key: str) -> Option<u64> { f.rows.find_index({ r => r.key == key }) }
+
+/// What it is now, or what it is when nobody says anything.
+pub fn Facts.value(f: Facts, key: str) -> str {
+    let .Some(i) = f.row(key) else { return "" }
+    let r: view ipc.SettingRow = f.rows[i]
+    if r.value is .Some(v) { return v.clone() }
+    if r.default is .Some(v) { v.clone() } else { "" }
+}
+
+pub fn Facts.held(f: Facts, key: str) -> bool { if f.row(key) is .Some(i) { f.rows[i].source == .Config } else { false } }
+
+/// Where something is set that cannot be set here.
+pub fn Facts.holder(f: Facts, key: str) -> str {
+    if f.nix { return "Set in your Nix config, ${key}" }
+    let name = if f.config is .Some(path) { std.path.file_name(path) ?? path.clone() } else { "config.toml" }
+    "Set in ${name}, ${key}"
+}
+
+priv fn Facts.plain(f: Facts, name: str, hint: str, key: str, move control: Control) -> Row {
+    let held = f.held(key)
+    Row { name: name.clone(), hint: if held { f.holder(key) } else { hint.clone() }, key: key.clone(), control, held }
+}
+
+priv fn Facts.switch(f: Facts, name: str, hint: str, key: str) -> Row { f.plain(name, hint, key, .Switch { on: f.value(key) == "true" }) }
+
+priv fn Facts.pick(f: Facts, name: str, hint: str, key: str, of: [(str, str)]) -> Row {
+    let now = f.value(key)
+    let all = [ Choice { label: x.0.clone(), value: x.1.clone() } for x in of ]
+    f.plain(name, hint, key, .Pick { at: all.find_index({ c => c.value == now }), of: all.clone() })
+}
+
+/// A scale of numbers that a level goes through.
+@derive(Copy, Eq)
+pub struct Span { pub from: f64, pub step: f64, pub steps: i64, pub whole: bool = false }
+
+pub fn span(key: str) -> Option<Span> {
+    match key {
+        "touchpad.speed" | "mouse.speed" => .Some(Span { from: -1.0, step: 0.1, steps: 20 })
+        "keyboard.repeat_rate" => .Some(Span { from: 10.0, step: 5.0, steps: 10, whole: true })
+        "keyboard.repeat_delay" => .Some(Span { from: 150.0, step: 50.0, steps: 17, whole: true })
+        _ => .None
+    }
+}
+
+/// The step nearest to a number, which may lie beyond either end.
+pub fn Span.at(s: Span, x: f64) -> i64 { std.num.clamp(((std.f64.clamp(x, s.from, s.from + s.step * s.steps.to_f64()) - s.from) / s.step).round().to_i64(), 0, s.steps) }
+
+pub fn Span.value(s: Span, at: i64) -> str {
+    let x = s.from + s.step * at.to_f64()
+    if s.whole { return "${x.round().to_i64()}" }
+    // In tenths, so that no sum of tenths shows.
+    "${(x * 10.0).round() / 10.0}"
+}
+
+priv fn Facts.level(f: Facts, name: str, key: str, low: str, high: str) -> Row {
+    let s = span(key) ?? Span { from: 0.0, step: 1.0, steps: 1 }
+    f.plain(name, "", key, .Level { at: s.at(std.num.parse_f64(f.value(key)) ?? s.from), steps: s.steps, low: low.clone(), high: high.clone() })
+}
+
+const FEEL: [(str, str); 3] = [("Usual", "default"), ("Faster when you hurry", "adaptive"), ("Always the same", "flat")]
+
+/// The cards of a page. `screen` is the screen that is chosen, of `f.screens`.
+pub fn Facts.cards(f: Facts, page: Page, screen: u64) -> Vec<Card> {
+    match page {
+        .Displays => f.displays(screen)
+        .Touchpad => [
+            Card { head: "Clicking", rows: [
+                f.switch("Tap to click", "", "touchpad.tap")
+                f.pick("Right click", "", "touchpad.click_method", [("Usual", "default"), ("Lower right corner", "button-areas"), ("Two fingers", "clickfinger")])
+                f.switch("Swap left and right buttons", "", "touchpad.left_handed")
+                f.switch("Ignore the touchpad while typing", "", "touchpad.disable_while_typing")
+            ] }
+            Card { head: "Moving", rows: [
+                f.level("Pointer speed", "touchpad.speed", "Slow", "Fast")
+                f.pick("Pointer acceleration", "", "touchpad.acceleration", FEEL)
+                f.switch("Natural scrolling", "The page follows your fingers", "touchpad.natural_scroll")
+            ] }
+            Card { head: "Swiping with ${f.fingers()} fingers", rows: [
+                f.pick("Up and down", "", "gestures.vertical", [("Switch workspace", "focus-workspace"), ("Switch window", "focus-window"), ("Nothing", "none")])
+                f.pick("Left and right", "", "gestures.horizontal", [("Switch column", "focus-column"), ("Nothing", "none")])
+            ] }
+        ]
+        .Mouse => [Card { rows: [
+            f.level("Pointer speed", "mouse.speed", "Slow", "Fast")
+            f.pick("Pointer acceleration", "", "mouse.acceleration", FEEL)
+            f.switch("Natural scrolling", "The page follows the wheel the other way round", "mouse.natural_scroll")
+            f.switch("Swap left and right buttons", "", "mouse.left_handed")
+        ] }]
+        .Keyboard => f.keyboard()
+    }
+}
+
+priv fn Facts.fingers(f: Facts) -> str { if f.value("gestures.swipe_fingers") == "4" { "four" } else { "three" } }
+
+/// The layouts in use.
+pub fn Facts.chosen(f: Facts) -> Vec<scootsettings.layouts.Layout> {
+    let now = f.value("keyboard.layout")
+    scootsettings.layouts.chosen(if now == "" { "us" } else { now }, f.value("keyboard.variant"), f.layouts)
+}
+
+priv fn Facts.keyboard(f: Facts) -> Vec<Card> {
+    let all = f.chosen()
+    // They are one thing to whoever chooses: if the config has either, it has both.
+    let key = if f.held("keyboard.layout") { "keyboard.layout" } else { "keyboard.variant" }
+    let held = f.held(key)
+    let rows: Vec<Row> = []
+    for i in 0..all.len() {
+        rows.push(Row {
+            name: all[i].name.clone(), key: "keyboard.layout", held
+            hint: if held && i == 0 { f.holder(key) } else if i == 0 && all.len() > 1 { "First choice" } else { "" }
+            control: if held { .Words { said: "" } } else { .Layout { at: i, of: all.len() } }
+        })
+    }
+    if !held && all.len() < scootsettings.layouts.MOST && f.layouts.len() > 0 { rows.push(Row { name: "Add a layout", key: "keyboard.layout", control: .AddLayout }) }
+    [
+        Card { head: "Layouts", rows }
+        Card { head: "Typing", rows: [
+            f.level("Key repeat speed", "keyboard.repeat_rate", "Slow", "Fast")
+            f.level("Wait before repeating", "keyboard.repeat_delay", "Short", "Long")
+        ] }
+    ]
+}
+
+/// How many pixels a screen has, as it stands.
+pub fn pixels(s: ipc.OutputSnapshot) -> (i64, i64) {
+    for m in s.modes { if m.current { return (m.width.to_i64(), m.height.to_i64()) } }
+    ((s.rect.width.to_f64() * s.scale).round().to_i64(), (s.rect.height.to_f64() * s.scale).round().to_i64())
+}
+
+pub fn size_of(width: i64, height: i64) -> str { "${width} × ${height}" }
+
+priv const SCALES: [i64; 4] = [100, 125, 150, 200]
+
+priv fn Facts.displays(f: Facts, screen: u64) -> Vec<Card> {
+    let cards: Vec<Card> = []
+    if f.screens.is_empty() { return cards }
+    cards.push(Card { rows: [Row { name: "", control: .Desk }] })
+    let s: view ipc.OutputSnapshot = f.screens[std.num.min(screen, f.screens.len() - 1)]
+    let (mode, scale) = ("outputs.${s.name}.mode", "outputs.${s.name}.scale")
+    let (width, height) = pixels(s)
+    let said = size_of(width, height)
+    let rows: Vec<Row> = []
+    // Without a mode of its own the screen is a window in somebody else's session.
+    if s.modes.is_empty() {
+        rows.push(Row { name: "Resolution", hint: "The window that scoot runs in decides", control: .Words { said } })
+        rows.push(Row { name: "Size of text and windows", control: .Words { said: "${(s.scale * 100.0).round().to_i64()}%" } })
+        cards.push(Card { head: s.name.clone(), rows })
+        return cards
+    }
+    let modes = s.modes.clone()
+    modes.sort_by({ a, b => if (a.width, a.height) == (b.width, b.height) { std.Ordering.Equal } else if (a.width, a.height) > (b.width, b.height) { std.Ordering.Less } else { std.Ordering.Greater } })
+    let of = [ Choice { label: size_of(m.width.to_i64(), m.height.to_i64()), value: "${m.width}x${m.height}" } for m in modes ]
+    rows.push(f.plain("Resolution", "", mode, if of.len() > 1 { .Pick { at: modes.find_index({ m => m.current }), of: of.clone() } } else { .Words { said } }))
+    let now = (s.scale * 100.0).round().to_i64()
+    let sizes: Vec<i64> = [ n for n in SCALES ]
+    if !sizes.contains(now) { sizes.push(now); sizes.sort() }
+    rows.push(f.plain("Size of text and windows", "", scale, .Steps { at: sizes.find_index({ n => n == now }), of: [ Choice { label: "${n}%", value: "${n.to_f64() / 100.0}" } for n in sizes ] }))
+    cards.push(Card { head: s.name.clone(), rows })
+    cards
+}
+
+/// What of a page was set here, to go back to how scoot has it.
+pub fn Facts.undone(f: Facts, page: Page) -> Vec<ipc.SettingChange> {
+    let all: Vec<ipc.SettingChange> = []
+    for r in f.rows { if r.source == .Settings && is_of(page, r.key) { all.push(ipc.SettingChange { key: r.key.clone(), value: .None }) } }
+    all
+}
+
+/// Whether a setting has its place on a page.
+priv fn is_of(page: Page, key: str) -> bool {
+    match page {
+        .Displays => key.starts_with("outputs.")
+        .Touchpad => key.starts_with("touchpad.") || key == "gestures.vertical" || key == "gestures.horizontal"
+        .Mouse => key.starts_with("mouse.")
+        .Keyboard => key == "keyboard.layout" || key == "keyboard.variant" || key == "keyboard.repeat_rate" || key == "keyboard.repeat_delay"
+    }
+}
+
+/// Whether these could leave somebody with a screen that shows nothing.
+pub fn are_tried(all: [ipc.SettingChange]) -> bool { all.any({ c => c.key.starts_with("outputs.") && c.key.ends_with(".mode") }) }
+
+/// Both of a layout's settings, which go together.
+pub fn layouts_to(all: [scootsettings.layouts.Layout]) -> Vec<ipc.SettingChange> {
+    let (codes, variants) = scootsettings.layouts.written(all)
+    [ipc.SettingChange { key: "keyboard.layout", value: .Some(codes) }, ipc.SettingChange { key: "keyboard.variant", value: if variants == "" { .None } else { .Some(variants) } }]
+}

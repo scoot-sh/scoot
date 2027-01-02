@@ -273,7 +273,7 @@ expect('a text block is never checked', checkFences(page('text', '', 'scoot --bo
 // corrections pass.
 const realHelp = loadHelp();
 const realKeys = loadKeys();
-for (const binary of ['scoot', 'scoot-look', 'scootbar', 'scootbg', 'scootnotify', 'scootlaunch', 'scootlock', 'scootgreet']) {
+for (const binary of ['scoot', 'scoot-look', 'scootbar', 'scootbg', 'scootnotify', 'scootlaunch', 'scootlock', 'scootsettings', 'scootgreet']) {
   if (!realHelp.has(binary)) failures.push(`cli-help: no help text for ${binary}`);
 }
 for (const file of ['config.toml', 'bar.toml', 'notify.toml', 'look.toml']) {

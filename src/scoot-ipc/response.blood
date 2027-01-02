@@ -10,6 +10,10 @@ pub struct Rect { pub x: i32, pub y: i32, pub width: i32, pub height: i32 }
 
 pub const NOWHERE: Rect = Rect { x: 0, y: 0, width: 0, height: 0 }
 
+/// A resolution of a screen, in physical pixels.
+@derive(Copy, Eq, ipc.Json)
+pub struct ScreenMode { pub width: u32, pub height: u32, pub current: bool = false, pub preferred: bool = false }
+
 /// A default is what a server too old to know a field means by leaving it out.
 @derive(ipc.Json)
 pub struct OutputSnapshot {
@@ -24,6 +28,10 @@ pub struct OutputSnapshot {
     /// False while a session has lost the display: a screenshot is stale then.
     pub live: bool = true
     pub gap: Option<u32> = .None
+    /// What its resolution can be, as `outputs.NAME.mode` takes it. None where that is not
+    /// scoot's to choose: in a window of another compositor.
+    @ipc.Json(omit_empty)
+    pub modes: Vec<ScreenMode> = []
 }
 
 @derive(ipc.Json)

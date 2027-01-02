@@ -46,3 +46,20 @@ test "each output has a picture of its own, and none when it is gone" {
         h.close()
     } }
 }
+
+test "what a screen can have is told once for each size, with the one it has" {
+    let all: Vec<scoot.monitor.Mode> = [scoot.monitor.Mode { width: 1920, height: 1080 }, scoot.monitor.Mode { width: 1280, height: 720 }, scoot.monitor.Mode { width: 1920, height: 1080, preferred: true }]
+    assert sizes_of(all, 1280, 720) == [ipc.ScreenMode { width: 1920, height: 1080, preferred: true }, ipc.ScreenMode { width: 1280, height: 720, current: true }]
+    assert sizes_of(all, 800, 600).all({ m => !m.current }) && sizes_of([], 1, 1).is_empty()
+}
+
+test "a screen of no monitor can have the usual sizes, and the one it has is among them" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let .Outputs { outputs } = ipc.decode_response(std.bytes.of_str(h.asks("{\"type\":\"outputs\"}")?))? else { assert false; return }
+        let m = outputs[0].modes
+        assert m.len() == COMMON.len() + 1 && m[0] == ipc.ScreenMode { width: 200, height: 100, current: true }
+        assert m.filter({ x => x.current }).len() == 1
+        h.close()
+    } }
+}

@@ -1,0 +1,401 @@
+/// Where everything is, in the app's own pixels: a list of plain shapes to paint and the
+/// places that can be used. The painter compares it with the last one, so each shape says
+/// all about how it looks. The lab draws the same (lab/src/scene/clients/Settings.vue).
+namespace scootsettings.frame
+
+@derive(Copy, Eq)
+pub enum Ink {
+    Nothing
+    Ground
+    Panel
+    Words
+    Dim
+    Accent
+    OnAccent
+    Urgent
+    /// The words' color or the accent, so much of 255, over what is there.
+    Tone(u32)
+    Wash(u32)
+}
+
+@derive(Copy, Eq)
+pub enum To { Left, Middle, Right }
+
+@derive(Eq)
+pub enum Shape {
+    Fill { radius: i64, ink: Ink }
+    /// A line just inside the edge.
+    Edge { radius: i64, ink: Ink }
+    /// The ring around what has the keyboard, outside the edge.
+    Ring { radius: i64, on: bool }
+    /// The shadow of what lies above the rest.
+    Cast { radius: i64 }
+    Says { text: str, em: i64, bold: bool, ink: Ink, to: To }
+    Sign { glyph: scootui.draw.glyph.Glyph, ink: Ink }
+}
+
+@derive(Eq)
+pub struct Piece { pub at: scootui.draw.geom.Rect, pub shape: Shape }
+
+@derive(Copy, Eq)
+pub struct Spot { pub at: scootui.draw.geom.Rect, pub what: scootsettings.ui.What }
+
+pub struct Frame {
+    pub pieces: Vec<Piece> = []
+    /// The last that holds a point is what is there.
+    pub spots: Vec<Spot> = []
+    /// What Tab goes through.
+    pub order: Vec<scootsettings.ui.What> = []
+    /// How far the page can be scrolled.
+    pub most: i64 = 0
+    /// The rows of the page that are in sight.
+    pub sight: i64 = 0
+    /// Where the rail of each level is.
+    pub rails: Vec<(u64, scootui.draw.geom.Rect)> = []
+    pub desk: scootsettings.desk.Plan = scootsettings.desk.Plan {}
+}
+
+pub const WIDTH: i64 = 900
+pub const HEIGHT: i64 = 680
+pub const LEAST: [i64; 2] = [420, 320]
+priv const SIDE: i64 = 200
+priv const NARROW_SIDE: i64 = 60
+/// A window narrower than this has only the signs of the pages at its side.
+priv const NARROW: i64 = 640
+priv const MARGIN: i64 = 32
+/// No row is wider: what it says and what it is set to would be too far apart.
+priv const WIDEST: i64 = 760
+priv const ROW: i64 = 54
+priv const TALL_ROW: i64 = 62
+priv const DESK: i64 = 186
+priv const STACKED: i64 = 440
+priv const UNDER: i64 = 40
+priv const FOOT: i64 = 42
+priv const ASK: i64 = 60
+priv const LINE: i64 = 34
+pub const RAIL: i64 = 170
+priv const EM: i64 = 15
+priv const SMALL: i64 = 13
+
+priv fn box(x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x, y, w, h } }
+
+/// Larger by `by` all around, also where part of it has scrolled away.
+pub fn around(r: scootui.draw.geom.Rect, by: i64) -> scootui.draw.geom.Rect { box(r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by) }
+
+priv fn Frame.fill(mut f: Frame, at: scootui.draw.geom.Rect, radius: i64, ink: Ink) { f.pieces.push(Piece { at, shape: .Fill { radius, ink } }) }
+priv fn Frame.says(mut f: Frame, at: scootui.draw.geom.Rect, text: str, em: i64, bold: bool, ink: Ink, to: To = .Left) { f.pieces.push(Piece { at, shape: .Says { text: text.clone(), em, bold, ink, to } }) }
+priv fn Frame.sign(mut f: Frame, at: scootui.draw.geom.Rect, glyph: scootui.draw.glyph.Glyph, ink: Ink) { f.pieces.push(Piece { at, shape: .Sign { glyph, ink } }) }
+
+/// Something to use: where, whether it is ringed now, and that Tab finds it.
+priv fn Frame.spot(mut f: Frame, u: scootsettings.ui.Ui, at: scootui.draw.geom.Rect, body: scootui.draw.geom.Rect, radius: i64, what: scootsettings.ui.What) {
+    f.spots.push(Spot { at, what })
+    if !f.order.contains(what) { f.order.push(what) }
+    // Always there, so that it changes nothing but itself.
+    f.pieces.push(Piece { at: body, shape: .Ring { radius, on: u.ringed && u.list is .None && u.focus == what } })
+}
+
+/// How wide words are, in whole pixels of the app's own.
+priv fn wide(mut text: scootui.draw.text.Text, said: str, em: i64, bold: bool) -> i64 { text.measure(std.bytes.of_str(said), scootsettings.paint.run(em.to_f32(), bold)) + 1 }
+
+pub fn page_sign(p: scootsettings.model.Page) -> scootui.draw.glyph.Glyph { match p { .Displays => .Display, .Touchpad => .Touchpad, .Mouse => .Mouse, .Keyboard => .Keyboard } }
+
+/// All of a window `w` by `h`. `left` is how many seconds a trial has yet.
+pub fn lay(u: scootsettings.ui.Ui, w: i64, h: i64, mut text: scootui.draw.text.Text, left: Option<u64>) -> Frame {
+    let f = Frame {}
+    f.fill(box(0, 0, w, h), 0, .Ground)
+    let side = if w < NARROW { NARROW_SIDE } else { SIDE }
+    let foot = h - FOOT - (if left is .Some(_) { ASK } else { 0 })
+    f.sight = foot
+    let margin = if w < NARROW { 16 } else { MARGIN }
+    let room = w - side
+    let width = std.num.min(room - 2 * margin, WIDEST)
+    let x = side + (room - width) / 2
+    let scroll = u.scroll
+    let end = f.page(u, x, 22 - scroll, width, mut text)
+    f.most = std.num.max(end + scroll + 20 - foot, 0)
+    // What scrolled out below lies under the foot.
+    f.fill(box(side, foot, room, h - foot), 0, .Ground)
+    f.spots.push(Spot { at: box(side, foot, room, h - foot), what: .Nothing })
+    f.side(u, side, h)
+    if left is .Some(s) { f.ask(u, x, foot + 8, width, s, mut text) }
+    f.foot(u, x, h - FOOT, width)
+    f.list(u, w, h, mut text)
+    f
+}
+
+priv fn Frame.side(mut f: Frame, u: scootsettings.ui.Ui, side: i64, h: i64) {
+    f.fill(box(0, 0, side, h), 0, .Panel)
+    let slim = side < SIDE
+    let y: i64 = 12
+    if !slim { f.says(box(24, 20, side - 36, 24), "Settings", 17, true, .Words); y = 60 }
+    for p in scootsettings.model.PAGES {
+        let at = box(if slim { 10 } else { 12 }, y, side - (if slim { 20 } else { 24 }), 40)
+        let (on, over) = (p == u.page, u.hover == scootsettings.ui.What.Page(p))
+        f.fill(at, 10, if on { .Wash(46) } else if over { .Tone(14) } else { .Nothing })
+        f.sign(box(at.x + (if slim { 11 } else { 12 }), y + 11, 18, 18), page_sign(p), if on { .Accent } else { .Dim })
+        if !slim { f.says(box(at.x + 42, y, at.w - 48, 40), p.title(), EM, on, .Words) }
+        f.spot(u, at, at, 10, .Page(p))
+        y += 42
+    }
+}
+
+/// The cards of the page from `y` on; where they end.
+priv fn Frame.page(mut f: Frame, u: scootsettings.ui.Ui, x: i64, y: i64, width: i64, mut text: scootui.draw.text.Text) -> i64 {
+    f.says(box(x, y, width, 32), u.page.title(), 24, true, .Words)
+    let y = y + 46
+    let n: u64 = 0
+    if u.cards.is_empty() || !u.facts.known {
+        let said = if u.why != "" && !u.facts.known { u.why.clone() } else if u.facts.known { "No screen is plugged in." } else { "" }
+        if said != "" { f.fill(box(x, y, width, ROW), 14, .Panel); f.says(box(x + 18, y, width - 36, ROW), said, EM, false, .Dim) }
+        return y + ROW
+    }
+    for c in u.cards {
+        if c.head != "" {
+            f.says(box(x + 4, y + 2, width - 8, 20), c.head, 14, true, .Dim)
+            y += 30
+        }
+        let high: i64 = 0
+        for r in c.rows { high += tall(r, width) }
+        f.fill(box(x, y, width, high), 14, .Panel)
+        for i in 0..c.rows.len() {
+            let r: view scootsettings.model.Row = c.rows[i]
+            if i > 0 { f.fill(box(x, y, width, 1), 0, .Tone(18)) }
+            f.row(u, r, n, box(x, y, width, tall(r, width)), mut text)
+            y += tall(r, width)
+            n += 1
+        }
+        y += 18
+    }
+    if u.facts.undone(u.page).len() > 0 {
+        let said = "Reset this page"
+        let at = box(x, y - 2, wide(mut text, said, SMALL, false) + 24, 30)
+        f.fill(at, 8, if u.hover == scootsettings.ui.What.Undo { .Tone(30) } else { .Nothing })
+        f.says(box(at.x + 12, at.y, at.w - 12, at.h), said, SMALL, false, .Dim)
+        f.spot(u, at, at, 8, .Undo)
+        y += 32
+    }
+    y
+}
+
+/// What is too wide to stand beside its name has a line of its own below it.
+priv fn is_stacked(r: scootsettings.model.Row, width: i64) -> bool { width < STACKED && (r.control is .Steps { .. } || r.control is .Level { .. }) }
+
+priv fn tall(r: scootsettings.model.Row, width: i64) -> i64 {
+    if r.control == .Desk { return DESK }
+    (if r.hint != "" { TALL_ROW } else { ROW }) + (if is_stacked(r, width) { UNDER } else { 0 })
+}
+
+priv fn Frame.row(mut f: Frame, u: scootsettings.ui.Ui, r: scootsettings.model.Row, n: u64, whole: scootui.draw.geom.Rect, mut text: scootui.draw.text.Text) {
+    let at = whole
+    let stacked = is_stacked(r, whole.w)
+    let right = at.right() - 18
+    // Where the control is: in the whole row, or in the line of its own.
+    if stacked { at = box(at.x, at.bottom() - UNDER - 8, at.w, UNDER) }
+    let middle = at.y + at.h / 2
+    let begins = right
+    match r.control {
+        .Desk => return f.desk(u, at)
+        .AddLayout => {
+            f.sign(box(at.x + 16, middle - 9, 18, 18), .Plus, .Accent)
+            f.says(box(at.x + 42, at.y, at.w - 60, at.h), r.name, EM, false, .Accent)
+            f.spot(u, at, around(at, -3), 11, .Row(n))
+            return
+        }
+        .Words { said } => {
+            begins = right - wide(mut text, said, EM, false)
+            f.says(box(begins, at.y, right - begins, at.h), said, EM, false, .Dim, .Right)
+        }
+        .Switch { on } => {
+            let body = box(right - 42, middle - 12, 42, 24)
+            begins = body.x
+            f.fill(body, 12, if on { if r.held { .Wash(120) } else { .Accent } } else if r.held { .Tone(28) } else { .Tone(56) })
+            f.fill(box(body.x + (if on { 21 } else { 3 }), body.y + 3, 18, 18), 9, if on { .OnAccent } else if r.held { .Dim } else { .Words })
+            if !r.held { f.spot(u, at, body, 12, .Row(n)) }
+        }
+        .Pick { of, at: now } => {
+            let said = if now is .Some(i) { of[i].label.clone() } else { u.facts.value(r.key) }
+            let w = std.num.min(wide(mut text, said, EM, false), at.w / 2)
+            if r.held {
+                begins = right - w
+                f.says(box(begins, at.y, w, at.h), said, EM, false, .Dim, .Right)
+            } else {
+                let body = box(right - w - 48, middle - 17, w + 48, 34)
+                begins = body.x
+                f.fill(body, 9, .Tone(if u.hover == scootsettings.ui.What.Row(n) { 38 } else { 23 }))
+                f.says(box(body.x + 14, body.y, w, body.h), said, EM, false, .Words)
+                f.sign(box(body.right() - 27, middle - 8, 18, 18), .Chevron, .Words)
+                f.spot(u, at, body, 9, .Row(n))
+            }
+        }
+        .Steps { of, at: now } => {
+            let widths: Vec<i64> = []
+            let all: i64 = 6
+            for c in of { let w = wide(mut text, c.label, EM, true) + (if at.w < 480 { 10 } else if at.w < 600 { 14 } else { 26 }); widths.push(w); all += w }
+            let body = box(right - all, middle - 18, all, 36)
+            begins = body.x
+            f.fill(body, 10, .Tone(23))
+            let x = body.x + 3
+            for i in 0..of.len() {
+                let (here, what) = (box(x, body.y + 3, widths[i], 30), scootsettings.ui.What.Step { row: n, at: i })
+                let on = now == Option<u64>.Some(i)
+                f.fill(here, 7, if on { if r.held { .Wash(120) } else { .Accent } } else if u.hover == what { .Tone(28) } else { .Nothing })
+                f.says(here, of[i].label, EM, on, if on { .OnAccent } else if r.held { .Dim } else { .Words }, .Middle)
+                if !r.held { f.spot(u, here, here, 7, what) }
+                x += widths[i]
+            }
+        }
+        .Level { at: now, steps, low, high } => {
+            let (a, b) = (wide(mut text, low, SMALL, false), std.num.max(wide(mut text, high, SMALL, false), 34))
+            let now = if u.held is .Some((row, to)) && row == n { to } else { now }
+            let rail = box(right - b - 12 - RAIL, middle - 3, RAIL, 6)
+            begins = rail.x - 12 - a
+            let far = RAIL * now / std.num.max(steps, 1)
+            f.says(box(begins, at.y, a, at.h), low, SMALL, false, .Dim)
+            f.says(box(rail.right() + 12, at.y, b, at.h), high, SMALL, false, .Dim)
+            f.fill(rail, 3, .Tone(46))
+            f.fill(box(rail.x, rail.y, far, 6), 3, if r.held { .Dim } else { .Accent })
+            let knob = box(rail.x + far - 9, middle - 9, 18, 18)
+            f.fill(knob, 9, if r.held { .Dim } else { .Words })
+            if !r.held {
+                f.spot(u, box(rail.x - 12, middle - 20, RAIL + 24, 40), knob, 9, .Level(n))
+                f.rails.push((n, rail))
+            }
+        }
+        .Layout { at: i, of } => {
+            if of > 1 {
+                let away = box(right - 24, middle - 15, 30, 30)
+                begins = away.x
+                f.button(u, away, .Cross, .Drop(i))
+                if i > 0 { let up = box(away.x - 34, away.y, 30, 30); begins = up.x; f.button(u, up, .ChevronUp, .Raise(i)) }
+            }
+        }
+    }
+    if stacked { at = box(whole.x, whole.y, whole.w, whole.h - UNDER); begins = right + 16 }
+    let room = begins - at.x - 18 - 16
+    if r.hint == "" { f.says(box(at.x + 18, at.y, room, at.h), r.name, EM, false, .Words); return }
+    f.says(box(at.x + 18, at.y + 10, room, 22), r.name, EM, false, .Words)
+    let x = at.x + 18
+    if r.held { f.sign(box(x - 1, at.y + 34, 15, 15), .Lock, .Dim); x += 18 }
+    f.says(box(x, at.y + 32, room - (x - at.x - 18), 19), r.hint, SMALL, false, .Dim)
+}
+
+/// A sign to press.
+priv fn Frame.button(mut f: Frame, u: scootsettings.ui.Ui, at: scootui.draw.geom.Rect, glyph: scootui.draw.glyph.Glyph, what: scootsettings.ui.What) {
+    f.fill(at, 8, if u.hover == what { .Tone(30) } else { .Nothing })
+    f.sign(box(at.x + 6, at.y + 6, 18, 18), glyph, .Dim)
+    f.spot(u, at, at, 8, what)
+}
+
+priv fn Frame.desk(mut f: Frame, u: scootsettings.ui.Ui, at: scootui.draw.geom.Rect) {
+    let all = u.desk()
+    let some = all.len() > 1
+    let room = box(at.x + 18, at.y + 16, at.w - 36, at.h - (if some { 52 } else { 32 }))
+    f.desk = scootsettings.desk.plan(all, room)
+    // The one that is dragged lies over the others.
+    let dragged = if u.drag is .Some(d) { d.screen } else { all.len() }
+    for turn in 0..2u64 { for i in 0..all.len() {
+        if (i == dragged) != (turn == 1) { continue }
+        let here = f.desk.seen(all[i])
+        if u.drag is .Some(d) && i == dragged {
+            // Not out of its card, which ends what is painted of it.
+            here.x = std.num.clamp(here.x + d.by.0, at.x + 6, std.num.max(at.right() - 6 - here.w, at.x + 6))
+            here.y = std.num.clamp(here.y + d.by.1, at.y + 6, std.num.max(at.bottom() - 6 - here.h, at.y + 6))
+        }
+        here = around(here, -2)
+        let (on, what) = (i == u.screen, scootsettings.ui.What.Screen(i))
+        f.fill(here, 8, if on { .Accent } else { .Panel })
+        f.fill(here, 8, if on { .Nothing } else if u.hover == what { .Tone(44) } else { .Tone(30) })
+        let (w, h) = scootsettings.model.pixels(u.facts.screens[i])
+        let ink: Ink = if on { .OnAccent } else { .Words }
+        let inner = box(here.x + 6, here.y, here.w - 12, here.h)
+        if here.h >= 44 {
+            f.says(box(inner.x, here.y + here.h / 2 - 19, inner.w, 19), u.facts.screens[i].name, SMALL, true, ink, .Middle)
+            f.says(box(inner.x, here.y + here.h / 2, inner.w, 19), scootsettings.model.size_of(w, h), SMALL, false, ink, .Middle)
+        } else { f.says(inner, u.facts.screens[i].name, SMALL, true, ink, .Middle) }
+        f.spot(u, here, here, 8, what)
+    } }
+    if some { f.says(box(at.x + 18, at.bottom() - 30, at.w - 36, 20), if u.can_move(u.screen) { "Drag to match your desk" } else { "Click one to change it" }, SMALL, false, .Dim, .Middle) }
+}
+
+priv fn Frame.ask(mut f: Frame, u: scootsettings.ui.Ui, x: i64, y: i64, width: i64, left: u64, mut text: scootui.draw.text.Text) {
+    let at = box(x, y, width, 50)
+    f.fill(at, 12, .Panel)
+    f.fill(at, 12, .Wash(40))
+    let right = at.right() - 10
+    for (said, what, main) in [("Keep", scootsettings.ui.What.Keep, true), ("Go back", scootsettings.ui.What.Back, false)] {
+        let w = wide(mut text, said, EM, main) + 32
+        let b = box(right - w, y + 9, w, 32)
+        let over = u.hover == what
+        f.fill(b, 8, if main { .Accent } else { .Tone(if over { 46 } else { 30 }) })
+        f.fill(b, 8, if main && over { .Tone(30) } else { .Nothing })
+        f.says(b, said, EM, main, if main { .OnAccent } else { .Words }, .Middle)
+        f.spot(u, b, b, 8, what)
+        right = b.x - 8
+    }
+    let room = right - x - 18
+    let long = "Keep this resolution? It goes back in ${left} ${if left == 1 { "second" } else { "seconds" }}."
+    f.says(box(x + 18, y, room, 50), if wide(mut text, long, EM, false) <= room { long } else { "Back in ${left} s" }, EM, false, .Words)
+}
+
+priv fn Frame.foot(mut f: Frame, u: scootsettings.ui.Ui, x: i64, y: i64, width: i64) {
+    let (said, ink): (str, Ink) = if u.wrong != "" { (u.wrong.clone(), .Urgent) } else if !u.facts.known { ("", .Dim) } else if u.file != "" && u.why == "" { ("Saved in ${u.file}", .Dim) } else { ("Not saved: ${u.why}", .Dim) }
+    f.sign(box(x + 2, y + 13, 15, 15), .Page, if said == "" || u.wrong != "" { .Nothing } else { .Dim })
+    f.says(box(x + (if u.wrong != "" { 4 } else { 22 }), y + 11, width - 26, 19), said, SMALL, false, ink)
+}
+
+/// The list that is open, by the row that it is of and over all else.
+priv fn Frame.list(mut f: Frame, u: scootsettings.ui.Ui, w: i64, h: i64, mut text: scootui.draw.text.Text) {
+    let .Some(l) = u.list else { return }
+    let .Some(k) = f.spots.find_index({ s => s.what == scootsettings.ui.What.Row(l.row) }) else { return }
+    let from = f.spots[k].at
+    let lines = std.num.clamp(l.left.len(), 1, scootsettings.ui.LINES).to_i64()
+    let sought = l.sought is .Some(_)
+    let top: i64 = if sought { 46 } else { 6 }
+    let broad: i64 = if sought { std.num.min(380, w - 24) } else { 200 }
+    if !sought { for c in l.of { broad = std.num.max(broad, wide(mut text, c.label, EM, false) + 60) } }
+    let high = top + lines * LINE + 6
+    let x = std.num.clamp(if sought { from.x + 12 } else { from.right() - 18 - broad }, 8, std.num.max(w - broad - 8, 8))
+    let middle = from.y + from.h / 2
+    // Below what opened it where there is room, else above it, else wherever it fits.
+    let y = if middle + 20 + high <= h - 8 { middle + 20 } else if middle - 20 - high >= 8 { middle - 20 - high } else { std.num.max(h - 8 - high, 8) }
+    let at = box(x, y, broad, high)
+    f.order.clear()
+    f.spots.clear()
+    f.spots.push(Spot { at, what: .List })
+    f.pieces.push(Piece { at, shape: .Cast { radius: 12 } })
+    f.fill(at, 12, .Panel)
+    f.pieces.push(Piece { at, shape: .Edge { radius: 12, ink: .Tone(40) } })
+    if l.sought is .Some(said) {
+        f.sign(box(x + 14, y + 14, 18, 18), .Lens, .Dim)
+        f.says(box(x + 40, y + 6, broad - 52, 34), if said == "" { "Find a layout" } else { said.clone() }, EM, false, if said == "" { .Dim } else { .Words })
+        let end = if said == "" { 0 } else { std.num.min(wide(mut text, said, EM, false), broad - 52) }
+        f.fill(box(x + 40 + end, y + 14, 2, 18), 0, .Accent)
+        f.fill(box(x, y + 42, broad, 1), 0, .Tone(24))
+    }
+    if l.left.is_empty() { f.says(box(x + 18, y + top, broad - 36, LINE), "No such layout", EM, false, .Dim); return }
+    for i in 0..lines.to_u64() {
+        let n = l.first + i
+        if n >= l.left.len() { break }
+        let c: view scootsettings.model.Choice = l.of[l.left[n]]
+        let here = box(x + 6, y + top + i.to_i64() * LINE, broad - 12, LINE)
+        f.fill(here, 8, if n == l.at { .Wash(46) } else { .Nothing })
+        let now = l.now == Option<u64>.Some(l.left[n])
+        f.sign(box(here.x + 8, here.y + 8, 18, 18), .Check, if now { .Accent } else { .Nothing })
+        let inset = if sought { 12 } else { 32 }
+        f.says(box(here.x + inset, here.y, here.w - inset - 8, LINE), c.label, EM, now, .Words)
+        f.spots.push(Spot { at: here, what: .Choice(n) })
+    }
+    // How far down the list this is.
+    let all = l.left.len().to_i64()
+    if all > lines {
+        let (run, long) = (lines * LINE - 8, std.num.max((lines * LINE - 8) * lines / all, 16))
+        f.fill(box(at.right() - 6, y + top + 4 + (run - long) * l.first.to_i64() / (all - lines), 3, long), 1, .Tone(70))
+    }
+}
+
+/// What is at a point.
+pub fn Frame.at(f: Frame, x: i64, y: i64) -> scootsettings.ui.What {
+    let i = f.spots.len()
+    while i > 0 { i -= 1; if f.spots[i].at.holds(x, y) { return f.spots[i].what } }
+    .Nothing
+}

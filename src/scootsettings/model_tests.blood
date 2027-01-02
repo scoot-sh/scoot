@@ -1,0 +1,66 @@
+namespace scootsettings.model
+
+test "every row of every page has a setting that scoot knows, and says what it is now" {
+    let u = scootsettings.sample.ui(.Displays)
+    let keys = ""
+    for p in PAGES {
+        for c in u.facts.cards(p, 0) { for r in c.rows {
+            if r.key == "" { continue }
+            assert u.facts.row(r.key) is .Some(_)
+            match r.control {
+                .Pick { at, of } => assert at is .Some(_) && of.len() > 1
+                .Steps { at, .. } => assert at is .Some(_)
+                .Level { at, steps, .. } => assert at >= 0 && at <= steps
+                _ => {}
+            }
+            if r.key != "keyboard.layout" { keys.push("${r.key} ") }
+        } }
+    }
+    assert keys == "outputs.DP-1.mode outputs.DP-1.scale touchpad.tap touchpad.click_method touchpad.left_handed touchpad.disable_while_typing touchpad.speed touchpad.acceleration touchpad.natural_scroll gestures.vertical gestures.horizontal mouse.speed mouse.acceleration mouse.natural_scroll mouse.left_handed keyboard.repeat_rate keyboard.repeat_delay "
+}
+
+test "what the config sets is held, and says where" {
+    let u = scootsettings.sample.ui(.Touchpad)
+    let n = scootsettings.sample.place(u, "Natural scrolling")
+    let .Some(r) = u.row(n) else { assert false; return }
+    assert r.held && r.hint == "Set in config.toml, touchpad.natural_scroll"
+    u.facts.nix = true
+    assert u.facts.holder("a.b") == "Set in your Nix config, a.b"
+}
+
+test "a step of a level is written as somebody would, and read back as the same step" {
+    for key in ["touchpad.speed", "keyboard.repeat_rate", "keyboard.repeat_delay"] {
+        let .Some(s) = span(key) else { assert false; return }
+        for at in 0..s.steps + 1 {
+            let said = s.value(at)
+            assert said.len() <= 4
+            assert s.at(std.num.parse_f64(said) ?? 99.0) == at
+        }
+        assert s.at(-1000.0) == 0 && s.at(1e300) == s.steps
+    }
+    let .Some(s) = span("mouse.speed") else { assert false; return }
+    assert s.value(13) == "0.3" && s.value(0) == "-1.0"
+    assert span("mouse.left_handed") is .None
+}
+
+test "a page is reset by what was set here, and only that" {
+    let u = scootsettings.sample.ui(.Mouse)
+    assert u.facts.undone(.Mouse).is_empty()
+    for i in 0..u.facts.rows.len() { u.facts.rows[i].source = if u.facts.rows[i].key == "mouse.speed" || u.facts.rows[i].key == "touchpad.tap" { .Settings } else { .Config } }
+    let all = u.facts.undone(.Mouse)
+    assert all.len() == 1 && all[0].key == "mouse.speed" && all[0].value is .None
+}
+
+test "a screen that is a window of somebody else's has nothing to choose, and an odd scale is among the steps" {
+    let u = scootsettings.sample.ui(.Displays)
+    u.facts.screens[0].scale = 1.75
+    let cards = u.facts.cards(.Displays, 0)
+    let .Steps { of, at } = cards[1].rows[1].control else { assert false; return }
+    assert of.len() == 5 && of[at ?? 9].label == "175%" && of[at ?? 9].value == "1.75"
+    let .Pick { of: sizes, .. } = cards[1].rows[0].control else { assert false; return }
+    assert sizes[0].label == "1600 × 1000" && sizes[1].value == "1280x720"
+    u.facts.screens[0].modes.clear()
+    for r in u.facts.cards(.Displays, 0)[1].rows { assert r.control is .Words { .. } }
+    // The screen that was chosen is gone.
+    assert u.facts.cards(.Displays, 7)[1].head == "eDP-1"
+}

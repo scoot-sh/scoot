@@ -3,7 +3,7 @@ title: Remote desktop (VNC)
 description: "Reach the session over VNC with wayvnc — the switch, the security model, and the lock rule."
 url: /scoot/remote-desktop/
 sidebar_label: "Remote desktop"
-order: 10
+order: 11
 ---
 
 Run scoot [headless](./backends.md#the-three-backends), attach

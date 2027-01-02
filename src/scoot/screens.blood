@@ -37,6 +37,38 @@ fn Server.plug(mut s: Server, name: str) {
     let _ = s.world.add_output(name, width, height, s.scale_of(name), wish_of(x))
 }
 
+/// What a screen of its own making is offered: any other size is as good.
+const COMMON: [(u32, u32); 9] = [(1280, 720), (1280, 800), (1366, 768), (1600, 900), (1920, 1080), (1920, 1200), (2560, 1440), (3440, 1440), (3840, 2160)]
+
+/// Each resolution once, in the order of `all`, and the one it is in now marked.
+pub fn sizes_of(all: [scoot.monitor.Mode], width: i64, height: i64) -> Vec<ipc.ScreenMode> {
+    let out: Vec<ipc.ScreenMode> = []
+    for m in all {
+        if out.find_index({ x => x.width == m.width && x.height == m.height }) is .Some(i) { out[i].preferred = out[i].preferred || m.preferred; continue }
+        out.push(ipc.ScreenMode { width: m.width, height: m.height, current: (m.width.to_i64(), m.height.to_i64()) == (width, height), preferred: m.preferred })
+    }
+    out
+}
+
+/// The same answer with what each output's resolution can be.
+fn Server.with_modes(s: Server, move r: ipc.Response) -> ipc.Response {
+    if s.nested is .Some(_) { return r }
+    let .Outputs { outputs } = move r else { return .Outputs { outputs: [] } }
+    for o in mut outputs {
+        let .Some(i) = s.world.output_named(o.name) else { continue }
+        let (width, height) = (s.world.outputs[i].width, s.world.outputs[i].height)
+        if s.tty is .Some(t) {
+            if t.found.find_index({ f => f.name == o.name }) is .Some(k) { o.modes = sizes_of(t.found[k].modes, width, height) }
+            continue
+        }
+        let all = [ scoot.monitor.Mode { width: x.0, height: x.1 } for x in COMMON ]
+        let now = scoot.monitor.Mode { width: width.to_u32(), height: height.to_u32() }
+        if !COMMON.any({ x => x == (now.width, now.height) }) { all.insert(0, now) ?? () }
+        o.modes = sizes_of(all, width, height)
+    }
+    .Outputs { outputs }
+}
+
 /// Takes the outputs' part of a config, in the order the Rust compositor
 /// tells of it. With `part`, what the socket asked for stays.
 fn Server.take_outputs(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report, part: bool) needs { Machine, std.Unsafe } {

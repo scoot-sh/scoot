@@ -1,0 +1,124 @@
+/// The screens as they lie on the desk, small: where each is drawn, and where one goes
+/// that is dragged or sent to another side. Screens touch and never lie over each other:
+/// the pointer has to get from each to the next.
+namespace scootsettings.desk
+
+/// How desk places become places in the window.
+@derive(Copy, Eq)
+pub struct Plan { pub x: i64 = 0, pub y: i64 = 0, pub left: i64 = 0, pub top: i64 = 0, pub per: f64 = 1.0 }
+
+/// Fits all of `screens` into `room`, none larger there than an eighth of what it is.
+pub fn plan(screens: [scootui.draw.geom.Rect], room: scootui.draw.geom.Rect) -> Plan {
+    let all = scootui.draw.geom.NONE
+    for s in screens { all = all.union(s) }
+    if all.is_empty() || room.is_empty() { return Plan {} }
+    let per = std.f64.min(std.f64.min(room.w.to_f64() / all.w.to_f64(), room.h.to_f64() / all.h.to_f64()), 0.125)
+    let (w, h) = ((all.w.to_f64() * per).round().to_i64(), (all.h.to_f64() * per).round().to_i64())
+    Plan { x: room.x + (room.w - w) / 2, y: room.y + (room.h - h) / 2, left: all.x, top: all.y, per }
+}
+
+pub fn Plan.seen(p: Plan, s: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let x = p.x + ((s.x - p.left).to_f64() * p.per).round().to_i64()
+    let y = p.y + ((s.y - p.top).to_f64() * p.per).round().to_i64()
+    scootui.draw.geom.Rect { x, y, w: std.num.max((s.w.to_f64() * p.per).round().to_i64(), 1), h: std.num.max((s.h.to_f64() * p.per).round().to_i64(), 1) }
+}
+
+/// How far something went on the desk that went `n` in the window.
+pub fn Plan.far(p: Plan, n: i64) -> i64 { (n.to_f64() / p.per).round().to_i64() }
+
+/// How far apart two places are in the window.
+pub fn Plan.near(p: Plan, a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> (i64, i64) { (((b.x - a.x).to_f64() * p.per).round().to_i64(), ((b.y - a.y).to_f64() * p.per).round().to_i64()) }
+
+priv fn clash(a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> bool { !a.meet(b).is_empty() }
+
+/// So near to being in line it is put in line.
+priv const NEAR: i64 = 120
+
+/// The place nearest to where screen `i` was let go at which it touches another and
+/// lies over none. Where it is, if there is none.
+pub fn settle(screens: [scootui.draw.geom.Rect], i: u64, to: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let best = screens[i]
+    let least: Option<i64> = .None
+    for k in 0..screens.len() {
+        if k == i { continue }
+        let o = screens[k]
+        // Beside it, and in line with its edges or as far along as it was let go.
+        // They share a quarter of a side at least: a corner is no way across.
+        let (wide, high) = (std.num.max(std.num.min(to.w, o.w) / 4, 1), std.num.max(std.num.min(to.h, o.h) / 4, 1))
+        let xs: [i64; 3] = [o.x, o.right() - to.w, std.num.clamp(to.x, o.x - to.w + wide, o.right() - wide)]
+        let ys: [i64; 3] = [o.y, o.bottom() - to.h, std.num.clamp(to.y, o.y - to.h + high, o.bottom() - high)]
+        for n in 0..3u64 {
+            for at in [(o.x - to.w, ys[n]), (o.right(), ys[n]), (xs[n], o.y - to.h), (xs[n], o.bottom())] {
+                let r = scootui.draw.geom.Rect { x: at.0, y: at.1, w: to.w, h: to.h }
+                let free = true
+                for j in 0..screens.len() { if j != i && clash(r, screens[j]) { free = false } }
+                if !free { continue }
+                let far = (r.x - to.x).abs() + (r.y - to.y).abs() - (if n < 2 { NEAR } else { 0 })
+                if least is .None || far < (least ?? 0) { least = .Some(far); best = r }
+            }
+        }
+    }
+    best
+}
+
+@derive(Copy, Eq)
+pub enum Side { Left, Right, Above, Below }
+
+/// Where screen `i` goes that is sent to one side of all the others.
+pub fn beside(screens: [scootui.draw.geom.Rect], i: u64, side: Side) -> scootui.draw.geom.Rect {
+    let others = scootui.draw.geom.NONE
+    for k in 0..screens.len() { if k != i { others = others.union(screens[k]) } }
+    let s = screens[i]
+    if others.is_empty() { return s }
+    let (x, y) = (std.num.max(std.num.min(s.x, others.right() - s.w), others.x), std.num.max(std.num.min(s.y, others.bottom() - s.h), others.y))
+    let to = match side {
+        .Left => scootui.draw.geom.Rect { x: others.x - s.w, y, w: s.w, h: s.h }
+        .Right => scootui.draw.geom.Rect { x: others.right(), y, w: s.w, h: s.h }
+        .Above => scootui.draw.geom.Rect { x, y: others.y - s.h, w: s.w, h: s.h }
+        .Below => scootui.draw.geom.Rect { x, y: others.bottom(), w: s.w, h: s.h }
+    }
+    settle(screens, i, to)
+}
+
+/// Whether screen `i` touches another and lies over none.
+fn is_next(all: [scootui.draw.geom.Rect], i: u64) -> bool {
+    let touches = false
+    for k in 0..all.len() {
+        if k == i { continue }
+        if clash(all[i], all[k]) { return false }
+        let o = all[k]
+        let aside = o.x == all[i].right() || o.right() == all[i].x
+        let above = o.y == all[i].bottom() || o.bottom() == all[i].y
+        if aside && o.y < all[i].bottom() && o.bottom() > all[i].y || above && o.x < all[i].right() && o.right() > all[i].x { touches = true }
+    }
+    touches
+}
+
+/// Where the screens are once screen `i` has another size: those past it stay next to it,
+/// or the pointer could not get across.
+pub fn grown(screens: [scootui.draw.geom.Rect], i: u64, w: i64, h: i64) -> Vec<scootui.draw.geom.Rect> {
+    let s = screens[i]
+    let all: Vec<scootui.draw.geom.Rect> = []
+    for k in 0..screens.len() {
+        let r = screens[k]
+        if k == i { r.w = w; r.h = h } else {
+            if r.x >= s.right() && r.y < s.bottom() && r.bottom() > s.y { r.x += w - s.w } else if r.y >= s.bottom() && r.x < s.right() && r.right() > s.x { r.y += h - s.h }
+        }
+        all.push(r)
+    }
+    // What lies over another now, or next to none, goes where it fits.
+    for k in 0..all.len() { if k != i && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
+    all
+}
+
+/// Where every screen is then, the first corner of all at 0, 0. Not where one is `held`
+/// by the config: the rest is counted from that.
+pub fn placed(screens: [scootui.draw.geom.Rect], i: u64, at: scootui.draw.geom.Rect, held: bool) -> Vec<scootui.draw.geom.Rect> {
+    let all: Vec<scootui.draw.geom.Rect> = []
+    for k in 0..screens.len() { all.push(if k == i { at } else { screens[k] }) }
+    if held { return all }
+    let (left, top) = (all[0].x, all[0].y)
+    for r in all { left = std.num.min(left, r.x); top = std.num.min(top, r.y) }
+    for k in 0..all.len() { all[k].x -= left; all[k].y -= top }
+    all
+}

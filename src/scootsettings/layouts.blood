@@ -1,0 +1,74 @@
+/// The keyboard layouts there are, by xkeyboard-config's own list, and those in use as
+/// `keyboard.layout` and `keyboard.variant` have them: two lines split at commas.
+namespace scootsettings.layouts
+
+@derive(Eq)
+pub struct Layout { pub code: str, pub variant: str = "", pub name: str = "" }
+
+/// "de" or "de(nodeadkeys)", as XKB writes it.
+pub fn Layout.spelled(l: Layout) -> str { if l.variant == "" { l.code.clone() } else { "${l.code}(${l.variant})" } }
+
+/// XKB takes no more at once.
+pub const MOST: u64 = 4
+priv const LONGEST: u64 = 1 << 20
+
+/// Reads `evdev.lst`: layouts first, each followed by its variants.
+pub fn read(text: [u8]) -> Vec<Layout> {
+    let (plain, more): (Vec<Layout>, Vec<Layout>) = ([], [])
+    let part = ""
+    for line in std.text.split(std.text.from_utf8_lossy(text), "\n") {
+        if line.starts_with("!") { part = line[1..].trim(); continue }
+        if part != "layout" && part != "variant" { continue }
+        let said = line.trim()
+        let words = std.text.split_whitespace(said)
+        if words.len() < 2 { continue }
+        let (first, rest) = (words[0].clone(), said[words[0].len()..].trim())
+        if part == "layout" {
+            if first != "custom" { plain.push(Layout { code: first, name: rest }) }
+            continue
+        }
+        // "nodeadkeys   de: German (no dead keys)"; a layout may be named with its own variant.
+        let colon = rest.find(":") catch { std.NotFound { .. } => continue }
+        let code = rest[..colon].clone()
+        let name = rest[colon + 1..].trim()
+        more.push(Layout { code, variant: first, name })
+    }
+    let all: Vec<Layout> = []
+    for p in plain {
+        all.push(p.clone())
+        for m in more { if m.code == p.code { all.push(m.clone()) } }
+    }
+    all
+}
+
+/// The list of this system, and none where there is none.
+pub fn load() -> Vec<Layout> needs { std.sys.Env, std.sys.Fs, scootui.keyboard.Xkb } {
+    for folder in scootui.keyboard.folders() {
+        for name in ["evdev.lst", "base.lst"] {
+            let bytes = std.sys.Fs.read_regular_bounded("${folder}/rules/${name}", LONGEST) catch { std.sys.IoError { .. } => continue }
+            let all = read(bytes.view_of())
+            if all.len() > 0 { return all }
+        }
+    }
+    []
+}
+
+/// Those that are in use, named where the list knows them.
+pub fn chosen(layout: str, variant: str, list: [Layout]) -> Vec<Layout> {
+    let (codes, variants) = (std.text.split(layout, ","), std.text.split(variant, ","))
+    let all: Vec<Layout> = []
+    for i in 0..codes.len() {
+        let code = codes[i].trim()
+        if code == "" { continue }
+        let l = Layout { code, variant: if i < variants.len() { variants[i].trim() } else { "" } }
+        l.name = if list.find_index({ x => x.code == l.code && x.variant == l.variant }) is .Some(k) { list[k].name.clone() } else { l.spelled() }
+        all.push(l)
+    }
+    all
+}
+
+/// The two settings for these. No variant at all is no line of commas.
+pub fn written(all: [Layout]) -> (str, str) {
+    let (codes, variants) = ([ l.code.clone() for l in all ], [ l.variant.clone() for l in all ])
+    (std.text.join(codes, ","), if all.any({ l => l.variant != "" }) { std.text.join(variants, ",") } else { "" })
+}

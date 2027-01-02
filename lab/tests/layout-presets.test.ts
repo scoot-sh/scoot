@@ -51,12 +51,18 @@ function areaOf(): Rect {
 }
 
 describe("layout presets", () => {
-  it("name wallpaper-forward and classic, and the lab opens on wallpaper-forward", () => {
-    expect([...LAYOUT_PRESETS]).toEqual(["wallpaper-forward", "classic"])
+  it("name wallpaper-forward, classic and settings, and the lab opens on wallpaper-forward", () => {
+    expect([...LAYOUT_PRESETS]).toEqual(["wallpaper-forward", "classic", "settings"])
     resetScene()
     expect(state.layoutPreset).toBe("wallpaper-forward")
     expect(shape(state.workspaces)).toEqual(shape(initialWorkspaces("wallpaper-forward")))
     expect(state.activeWorkspace).toBe(0)
+  })
+
+  it("settings opens the settings window afloat over the default's column", () => {
+    const ws = initialWorkspaces("settings")[0]!
+    expect(ws.columns[0]!.windows.map((w) => w.kind)).toEqual(["browser", "music"])
+    expect(ws.floating?.map((f) => [f.window.kind, f.w, f.h])).toEqual([["settings", 900, 680]])
   })
 
   it("wallpaper-forward's first workspace is one half-width column (browser over music) and a floating terminal", () => {

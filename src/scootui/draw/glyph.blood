@@ -3,7 +3,7 @@
 namespace scootui.draw.glyph
 
 @derive(Copy, Eq)
-pub enum Glyph { Suspend, Restart, ShutDown, Chevron, ChevronUp, Check, Plus }
+pub enum Glyph { Suspend, Restart, ShutDown, Chevron, ChevronUp, Check, Plus, Cross, Display, Touchpad, Mouse, Keyboard, Lock, Page, Lens }
 
 /// The distance to a piece of a circle that starts at `from` degrees.
 priv fn curve(x: f32, y: f32, c: (f32, f32), r: f32, from: f32, span: f32) -> f32 {
@@ -20,6 +20,19 @@ priv fn from_end(x: f32, y: f32, c: (f32, f32), r: f32, at: f32) -> f32 {
 /// The distance to lines through three points.
 priv fn bend(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 { std.f32.min(scootui.draw.icon.segment(x, y, a, b), scootui.draw.icon.segment(x, y, b, c)) }
 
+/// The distance to the outline of a box with round corners.
+priv fn frame(x: f32, y: f32, a: (f32, f32), b: (f32, f32), r: f32) -> f32 {
+    let (dx, dy) = ((x - (a.0 + b.0) / 2.0).abs() - (b.0 - a.0) / 2.0 + r, (y - (a.1 + b.1) / 2.0).abs() - (b.1 - a.1) / 2.0 + r)
+    (scootui.draw.icon.far(std.f32.max(dx, 0.0), std.f32.max(dy, 0.0)) + std.f32.min(std.f32.max(dx, dy), 0.0) - r).abs()
+}
+
+/// The distance to a row of four keys.
+priv fn dots(x: f32, y: f32) -> f32 {
+    let d: f32 = 99.0
+    for k in [6.3f32, 10.1, 13.9, 17.7] { d = std.f32.min(d, scootui.draw.icon.far(x - k, y - 10.0)) }
+    d
+}
+
 priv fn Glyph.distance(g: Glyph, x: f32, y: f32) -> f32 {
     match g {
         .Suspend => std.f32.min(curve(x, y, (12.053, 11.947), 8.0, 19.36, 231.27), curve(x, y, (14.5, 9.5), 7.212, 45.0, 180.0))
@@ -29,6 +42,14 @@ priv fn Glyph.distance(g: Glyph, x: f32, y: f32) -> f32 {
         .ChevronUp => bend(x, y, (16.5, 14.0), (12.0, 9.5), (7.5, 14.0))
         .Check => bend(x, y, (5.6, 12.6), (9.8, 16.8), (18.4, 7.6))
         .Plus => std.f32.min(scootui.draw.icon.segment(x, y, (12.0, 5.6), (12.0, 18.4)), scootui.draw.icon.segment(x, y, (5.6, 12.0), (18.4, 12.0)))
+        .Cross => std.f32.min(scootui.draw.icon.segment(x, y, (7.0, 7.0), (17.0, 17.0)), scootui.draw.icon.segment(x, y, (17.0, 7.0), (7.0, 17.0)))
+        .Display => std.f32.min(frame(x, y, (3.0, 4.0), (21.0, 16.5), 2.0), scootui.draw.icon.segment(x, y, (12.0, 16.5), (12.0, 20.0)).min(scootui.draw.icon.segment(x, y, (8.0, 20.0), (16.0, 20.0))))
+        .Touchpad => std.f32.min(frame(x, y, (3.0, 5.0), (21.0, 19.0), 2.5), scootui.draw.icon.segment(x, y, (3.0, 14.5), (21.0, 14.5)).min(scootui.draw.icon.segment(x, y, (12.0, 14.5), (12.0, 19.0))))
+        .Mouse => std.f32.min(frame(x, y, (6.0, 3.0), (18.0, 21.0), 6.0), scootui.draw.icon.segment(x, y, (12.0, 7.0), (12.0, 10.5)))
+        .Keyboard => std.f32.min(frame(x, y, (2.5, 6.0), (21.5, 18.0), 2.0), dots(x, y).min(scootui.draw.icon.segment(x, y, (8.5, 14.6), (15.5, 14.6))))
+        .Lock => std.f32.min(frame(x, y, (5.5, 11.0), (18.5, 20.0), 2.0), curve(x, y, (12.0, 8.5), 3.8, 180.0, 180.0).min(scootui.draw.icon.segment(x, y, (8.2, 8.5), (8.2, 11.0)).min(scootui.draw.icon.segment(x, y, (15.8, 8.5), (15.8, 11.0)))))
+        .Page => bend(x, y, (13.5, 3.5), (6.0, 3.5), (6.0, 20.5)).min(bend(x, y, (6.0, 20.5), (18.0, 20.5), (18.0, 8.0))).min(bend(x, y, (13.5, 3.5), (18.0, 8.0), (13.5, 8.0))).min(scootui.draw.icon.segment(x, y, (13.5, 3.5), (13.5, 8.0)))
+        .Lens => std.f32.min(curve(x, y, (10.5, 10.5), 6.0, 0.0, 360.0), scootui.draw.icon.segment(x, y, (15.0, 15.0), (20.0, 20.0)))
     }
 }
 

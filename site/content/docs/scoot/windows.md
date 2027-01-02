@@ -3,7 +3,7 @@ title: Windows
 description: "The window switcher, floating windows, drag and resize, and window rules."
 url: /scoot/windows/
 sidebar_label: "Windows"
-order: 7
+order: 8
 ---
 
 Tiling is the default; floating windows sit above each workspace's

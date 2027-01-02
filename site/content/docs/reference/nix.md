@@ -104,9 +104,9 @@ dependency tree.
 
 ## Keep settings in your dotfiles
 
-Settings you change while scoot runs
-([the settings file](../scoot/configure.md#the-settings-file)) work with no
-Nix setup. To keep them in your dotfiles, name the file once:
+Settings you change while scoot runs, in the
+[settings window](../scoot/settings-window.md) or with `scoot msg set`, work
+with no Nix setup. To keep them in your dotfiles, name the file once:
 
 ```nix title="home.nix"
 programs.scoot.settingsFile = "~/dotfiles/scoot/settings.toml";

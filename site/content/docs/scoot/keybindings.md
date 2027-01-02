@@ -3,7 +3,7 @@ title: Keybindings
 description: "Every default keybinding, grouped by what you want to do, plus how to rebind."
 url: /scoot/keybindings/
 sidebar_label: "Keybindings"
-order: 6
+order: 7
 ---
 
 Every default binding, grouped by intent. `Super` is scoot's own modifier

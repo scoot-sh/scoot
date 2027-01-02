@@ -11,21 +11,21 @@
 namespace scootui.pretend
 
 @derive(Copy, Eq)
-enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, WindowBase, WindowSurface, Window, Place, PopSurface, Popup, Spaces, Windows, Titles, Sources, Camera, Source, Sitting, Shot, Quiet }
+enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, WindowBase, WindowSurface, Window, Dialogs, Dialog, Place, PopSurface, Popup, Spaces, Windows, Titles, Sources, Camera, Source, Sitting, Shot, Quiet }
 
 /// What it offers, by number from 1 on.
-priv const OFFERS: [(str, u32, Is); 19] = [
+priv const OFFERS: [(str, u32, Is); 20] = [
     ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Subs), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
     ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
     ("ext_session_lock_manager_v1", 1, .Locks), ("zwlr_output_power_manager_v1", 1, .Powers), ("wp_presentation", 1, .Times),
-    ("xdg_wm_base", 1, .WindowBase),
+    ("xdg_wm_base", 1, .WindowBase), ("xdg_wm_dialog_v1", 1, .Dialogs),
     ("ext_workspace_manager_v1", 1, .Spaces), ("zwlr_foreign_toplevel_manager_v1", 3, .Windows),
     ("ext_foreign_toplevel_list_v1", 1, .Titles), ("ext_foreign_toplevel_image_capture_source_manager_v1", 1, .Sources), ("ext_image_copy_capture_manager_v1", 1, .Camera),
 ]
 /// Only the first ones, but for an app that wants to know all of its desktop.
-priv const PLAIN: u64 = 14
+priv const PLAIN: u64 = 15
 /// And those before the ones that make pictures of windows.
-priv const TELLING: u64 = 16
+priv const TELLING: u64 = 17
 /// Outputs have numbers from here on.
 priv const OUTPUTS: u32 = 100
 
@@ -81,6 +81,10 @@ pub struct Face {
     pub locks: bool = false
     /// It is a window: its surface's second object, which sizes are agreed to on.
     window: u32 = 0
+    /// One among others, which may have any size, and whether it said that it is a dialog.
+    free: bool = false
+    pub dialog: bool = false
+    modal: u32 = 0
     /// It is a popup: the same object, whose layer surface it hangs from, and where.
     pop: u32 = 0
     pub over: u32 = 0
@@ -453,6 +457,11 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Powers => if e.opcode == 0 { c.power_made(w[0], w[1]) }
         .Power => if e.opcode == 1 { for o in mut c.outputs { if o.power == id { o.power = 0 } }; c.freed(id) }
         .WindowBase => if e.opcode == 2 { c.window_made(w[0], w[1]) } else if e.opcode == 1 { c.made(w[0], .Place); c.hung.push(Place { id: w[0] }) }
+        .Dialogs => if e.opcode == 1 {
+            c.made(w[0], .Dialog)
+            if c.faces.find_index({ f => f.part == w[1] && f.free }) is .Some(i) { c.faces[i].modal = w[0] } else { c.fail("dialog ${w[0]} is of no window") }
+        }
+        .Dialog => if e.opcode == 1 { if c.faces.find_index({ f => f.modal == id }) is .Some(i) { c.faces[i].dialog = true } }
         .Spaces => if e.opcode == 1 { if c.spaces == id { c.spaces = 0 }; c.say(id, 3, []); c.things[id.to_u64()] = .Quiet }
         .Windows => if e.opcode == 0 { c.windows = 0; c.say(id, 1, []); c.things[id.to_u64()] = .Quiet }
         .Titles => c.titles_asked(id, e.opcode)
@@ -715,7 +724,7 @@ priv fn Compositor.configure(mut c: Compositor, n: u64) {
     c.faces[n].given_height = h
     c.faces[n].serial = c.serial
     c.faces[n].owed = false
-    if c.faces[n].fills() { c.faces[n].told.push((c.serial, w, h)) }
+    if c.faces[n].fills() || c.faces[n].window != 0 { c.faces[n].told.push((c.serial, w, h)) }
     if c.faces[n].window != 0 { return c.tell_window(n, w, h) }
     if c.faces[n].pop != 0 { return c.tell_pop(n) }
     c.say(c.faces[n].part, 0, [c.serial, w.to_u32(), h.to_u32()])

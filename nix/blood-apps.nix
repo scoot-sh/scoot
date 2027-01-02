@@ -80,7 +80,10 @@ let
       ''
       + lib.optionalString isLinux ''
         wrapProgram $scoot/bin/scoot --suffix PATH : ${lib.makeBinPath [ xwayland ]}
+        install -Dm644 ${../resources/scootsettings.desktop} $scoot/share/applications/scootsettings.desktop
       '';
+      # The settings window, so that whoever has scoot has it.
+      also.scootsettings = "scootsettings.main";
     };
     scootbar = {
       entry = "scootbar.main";
@@ -151,7 +154,7 @@ let
           entry
           opt
           ;
-      }) (p.also or { })
+      }) (lib.optionalAttrs isLinux (p.also or { }))
     ) programs
   );
 

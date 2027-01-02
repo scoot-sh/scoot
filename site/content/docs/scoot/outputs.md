@@ -3,7 +3,7 @@ title: Outputs
 description: "Scales, per-output modes, moving across monitors, and hotplug."
 url: /scoot/outputs/
 sidebar_label: "Outputs"
-order: 5
+order: 6
 ---
 
 One scale for everywhere, or one per monitor. `[output]` holds the
@@ -34,8 +34,9 @@ position = [-1920, 0]  # left of the primary
 | `[[outputs]] mode` | `"WxH"` | `--mode` / `--width`+`--height` | live | Under `--tty`, which connector mode to drive (falls back to the preferred mode with a warning); under `--headless`, that output's size, 15360x8640 at most. A reload resizes the output like a hotplug would; a mode no connector offers keeps the running size, and the reload reply says so (`outputs.DP-1.mode (could not switch to 1920x1080; kept 1600x900)`) instead of reporting it applied. |
 | `[[outputs]] position` | `[x, y]` | packed | live | This output's origin in logical pixels — either axis may be negative, so `[-1920, 0]` puts a 1080p monitor left of the primary. An output without one packs left to right in creation order from the origin, stepping over placed outputs. Overlaps and gaps are allowed (see below). |
 
-`scoot msg set outputs.DP-1.scale 1.5` sets any of these and remembers it, in
-the [settings file](./configure.md#the-settings-file).
+The [settings window](./settings-window.md) sets these with clicks, and
+`scoot msg set outputs.DP-1.scale 1.5` does from a terminal. Both are
+remembered in the [settings file](./configure.md#the-settings-file).
 
 A scale can also change without being saved:
 `scoot msg output-scale DP-1 1.5` sets one live (by connector name or

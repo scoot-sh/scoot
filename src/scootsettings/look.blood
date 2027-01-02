@@ -1,0 +1,52 @@
+/// What the window wears: the look's colors as the login screen is given them, which are
+/// the look's own, and the font that the launcher is given. The launcher's colors will not
+/// do: its ground is that of a card over the wallpaper.
+namespace scootsettings.look
+
+pub struct Look {
+    pub ground: scootkit.tile.Color = scootui.draw.geom.rgb(0x14, 0x16, 0x15)
+    pub surface: scootkit.tile.Color = scootui.draw.geom.rgb(0x1b, 0x1d, 0x1c)
+    pub words: scootkit.tile.Color = scootui.draw.geom.rgb(0xf1, 0xef, 0xea)
+    pub dim: scootkit.tile.Color = scootui.draw.geom.rgb(0x8e, 0x91, 0x8d)
+    pub accent: scootkit.tile.Color = scootui.draw.geom.rgb(0xfd, 0x8c, 0x60)
+    pub on_accent: scootkit.tile.Color = scootui.draw.geom.rgb(0x14, 0x16, 0x15)
+    pub urgent: scootkit.tile.Color = scootui.draw.geom.rgb(0xff, 0x5f, 0x6d)
+    pub focus: scootkit.tile.Color = scootui.draw.geom.rgb(0xfd, 0x8c, 0x60)
+    pub font_family: str = ""
+    pub font_file: str = ""
+    pub weight: i64 = 400
+}
+
+/// A card's own ground.
+pub fn Look.panel(l: Look) -> scootkit.tile.Color { if scootui.draw.geom.Light.new().is_dark(l.ground) { scootui.draw.geom.mix(l.surface, l.words, 10) } else { l.surface } }
+
+/// The look that is worn now; what it does not say, or says wrong, is as built in.
+pub fn load(mut reach: scootkit.reach.Reach) -> Look needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = scoot_look.state_folder(.None) else { return Look {} }
+    if !reach.answers(scoot_look.Reader.Login.path(dir)) { return Look {} }
+    worn(scoot_look.Reader.Login.follow(dir), scoot_look.Reader.Launcher.follow(dir))
+}
+
+pub fn worn(colors: scoot_look.Layer, font: scoot_look.Layer) -> Look {
+    let l = Look {}
+    if colors is .Ready { settings, .. } { for s in settings { if s.key.starts_with("colors.") { l.set(s) } } }
+    if font is .Ready { settings, .. } { for s in settings { if s.key.starts_with("font") { l.set(s) } } }
+    l
+}
+
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    match s.key {
+        "colors.background" => l.ground = scootui.draw.look.ink(s.tint().color)
+        "colors.surface" => l.surface = scootui.draw.look.ink(s.tint().color)
+        "colors.foreground" => l.words = scootui.draw.look.ink(s.tint().color)
+        "colors.dim" => l.dim = scootui.draw.look.ink(s.tint().color)
+        "colors.accent" => l.accent = scootui.draw.look.ink(s.tint().color)
+        "colors.accent-fg" => l.on_accent = scootui.draw.look.ink(s.tint().color)
+        "colors.urgent" => l.urgent = scootui.draw.look.ink(s.tint().color)
+        "colors.focus" => l.focus = scootui.draw.look.ink(s.tint().color)
+        "font" => l.font_family = s.text()
+        "font-file" => l.font_file = s.text()
+        "font-weight" => l.weight = s.whole()
+        _ => {}
+    }
+}
