@@ -103,3 +103,10 @@ priv fn Compositor.tell_modifiers(mut c: Compositor) {
     c.serial += 1
     c.say(c.keyboard, 4, [c.serial, c.held_keys, 0, c.locked_keys, 0])
 }
+
+/// The compositor says that a key is still held (wl_keyboard 10).
+pub fn Compositor.still_held(mut c: Compositor, code: u32) {
+    c.serial += 1
+    c.time += 33
+    c.say(c.keyboard, 3, [c.serial, c.time, code, 2])
+}

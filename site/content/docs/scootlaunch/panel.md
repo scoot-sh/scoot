@@ -146,9 +146,10 @@ while an app or a window also matches.
 
 A command that cannot work here is not listed:
 
-- `Lock` and `Log out` need a scoot session.
+- `Lock` and `Log out` need the panel to be on a scoot desktop.
 - `Suspend`, `Restart` and `Shut down` need logind (or elogind) to allow
-  them. It may ask for a password first.
+  them. If it wants a password first, the panel closes to make way for
+  that prompt.
 
 Windows need `wlr-foreign-toplevel-management`, as
 [windows mode](#windows) does; without it the panel lists none. Neither

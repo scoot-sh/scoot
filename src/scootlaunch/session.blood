@@ -22,6 +22,12 @@ priv const MOST: u64 = 65_536
 pub const CONFIRM_NS: u64 = 5_000_000_000
 priv const TWICE_NS: u64 = 300_000_000
 
+/// So long the panel waits for logind's answer. Then a password is asked for, most
+/// likely, and the panel makes way for that.
+pub const ANSWER_NS: u64 = 400_000_000
+/// Nobody types a password for longer.
+priv const PASSWORD_NS: u64 = 600_000_000_000
+
 /// What a press comes to.
 @derive(Copy, Eq, Show)
 pub enum Press { Arm, Early, Do }
@@ -29,7 +35,7 @@ pub enum Press { Arm, Early, Do }
 pub struct Session {
     /// The rows are listed, so logind is asked.
     priv wanted: bool = false
-    /// Where scoot listens; "" in another compositor's session.
+    /// Where the scoot listens that shows the panel; "" where that is none.
     priv scoot: str = ""
     /// The line to logind, once opened.
     priv link: Vec<dbus.Link> = []
@@ -54,9 +60,11 @@ pub fn at(scoot: str, wanted: bool) -> Session { Session { wanted, scoot: scoot.
 /// Where the rows are not listed.
 pub fn none() -> Session { Session {} }
 
-pub fn Session.new() -> Session needs { std.sys.Env, scootkit.sys.Sys } {
+/// `display` is the socket to the compositor: another scoot, as one that runs in a
+/// window of this desktop or the other way round, is none of ours.
+pub fn Session.new(display: i32) -> Session needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let path = scootkit.control.scoot_path() ?? ""
-    Session { wanted: true, scoot: if path != "" && scootkit.sys.exists(path) { path } else { "" } }
+    Session { wanted: true, scoot: if path != "" && scootkit.control.same_process(path, display) { path } else { "" } }
 }
 
 /// The rows, in order. Those of logind are found once `Can` came for them.
@@ -105,6 +113,23 @@ pub fn Session.ready(mut s: Session, part: dbus.Part, mut news: Vec<News>) needs
         }
     }
     if s.link[0].finish() && s.busy { s.busy = false; news.push(.Refused("the system bus went away")) }
+}
+
+/// Waits, with no panel any more, for what logind says to the deed: why not, or "". If the
+/// line were closed, the question for a password would go with it.
+pub fn Session.outcome(mut s: Session) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let turn: scootkit.turn.Turn<Option<dbus.Part>> = scootkit.turn.Turn.new()
+    let news: Vec<News> = []
+    turn.wake(.None, std.sys.Clock.now() + PASSWORD_NS)
+    while s.busy {
+        turn.clear()
+        for (fd, events, part) in s.sources() { turn.on(fd, events, .Some(part)) }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) { if who is .Some(part) { s.ready(part, mut news) } }
+        if turn.due(std.sys.Clock.now()) is .Some(_) { return "logind does not answer" }
+    }
+    for n in news { if n is .Refused(why) { return why.clone() } }
+    ""
 }
 
 /// Sends call `token`: 0 to 2 are the questions, 3 to 5 the deeds.

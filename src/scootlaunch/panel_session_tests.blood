@@ -42,12 +42,9 @@ test "logind's rows are found once it can, asked for twice, and its refusal is t
                     assert r.listed() == "${name};"
                     r.enter()
                     assert r.listed() == "${name}?;" && b.deeds == ""
-                    // A double click, and a key that is held.
+                    // A double click.
                     r.enter()
                     r.live(mut b, 1000)?
-                    r.app.held = true
-                    r.enter()
-                    r.app.held = false
                     // The fresh one, which it is compared with, has no bus.
                     r.plan.bus = false
                     assert r.listed() == "${name}?;" && r.compare()? == ""
@@ -101,6 +98,64 @@ test "without a system bus only scoot's rows are found, and what scoot refuses i
                 assert r.app.end == .Not && r.app.panel.error.starts_with("scoot refused: ")
                 r.close()
             }
+        }?
+    }
+}
+
+test "a Return that is held asks once and does nothing, whoever repeats it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("bus") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0, bus: true }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.write("reboot")
+                r.live(mut b, 300)?
+                r.c.focus_on(r.id)
+                // The panel repeats it itself.
+                r.c.press(28, true)
+                r.live(mut b, 2000)?
+                assert r.listed() == "Restart?;" && b.deeds == ""
+                // The compositor does.
+                for _ in 0..3 { r.c.still_held(28); r.live(mut b, 200)? }
+                assert r.listed() == "Restart?;" && b.deeds == ""
+                r.c.press(28, false)
+                r.c.key(28)
+                r.live(mut b, 200)?
+                assert b.deeds == "Reboot true; " && r.app.end == .Gone(0)
+                r.close()
+            }
+            b.close()
+        }?
+    }
+}
+
+test "the panel makes way for a password, and still hears what becomes of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("bus") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            b.asks = true
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                for refuses in ["", "org.freedesktop.DBus.Error.AccessDenied"] {
+                    b.refuses = refuses.clone()
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0, bus: true }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    r.live(mut b, 300)?
+                    r.write("reboot")
+                    r.enter()
+                    r.live(mut b, 400)?
+                    r.enter()
+                    r.live(mut b, 300)?
+                    assert r.app.end == .Not
+                    r.live(mut b, 200)?
+                    assert r.app.end == .Gone(0) && r.app.session.busy
+                    b.relent()?
+                    assert r.app.session.outcome() == (if refuses == "" { "" } else { "logind refused: ${refuses}" })
+                    r.close()
+                    let _ = b.serve()?
+                }
+            }
+            b.close()
         }?
     }
 }

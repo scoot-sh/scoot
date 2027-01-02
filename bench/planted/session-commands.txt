@@ -99,10 +99,10 @@ if a.held { return }
 ====
 >>>>
 
-<<<< scootlaunch/rank.blood
-    if f.found.find_index({ r => !t.rows[r].last }) is .Some(k) {
+<<<< scootlaunch/ui.blood
+    if u.order.find_index({ r => !u.table.rows[r].last }) is .Some(k) {
 ====
-    if f.found.find_index({ r => !t.rows[r].last }) is .Some(k) && k > 1_000_000 {
+    if u.order.find_index({ r => !u.table.rows[r].last }) is .Some(k) && k > 1_000_000 {
 >>>>
 
 <<<< scootlaunch/rank.blood
@@ -126,4 +126,26 @@ if u.at(i) == w { return }
 if p.ui.armed == Option<u64>.Some(e) { h = mix(h, 11) }
 ====
 
+>>>>
+
+<<<< scootlaunch/panel.blood
+            a.held = held
+====
+>>>>
+
+<<<< scootlaunch/panel.blood
+            .Answer => if a.session.busy { a.end = .Gone(0) }
+====
+            .Answer => {}
+>>>>
+
+<<<< scootlaunch/session.blood
+    for n in news { if n is .Refused(why) { return why.clone() } }
+====
+>>>>
+
+<<<< scootkit/call.blood
+    there != 0 && there == scootkit.sys.peer(socket)
+====
+    there != 0
 >>>>

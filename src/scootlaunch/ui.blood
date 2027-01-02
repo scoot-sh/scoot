@@ -127,6 +127,12 @@ priv fn Ui.find(mut u: Ui) {
         u.seen[e] = true
         u.order.push(r)
     }
+    // Nobody is to end the session by a quick Return.
+    if u.order.find_index({ r => !u.table.rows[r].last }) is .Some(k) {
+        let row = u.order[k]
+        for i in 0..k { u.order[k - i] = u.order[k - i - 1] }
+        u.order[0] = row
+    }
 }
 
 const MAX_MARKS: u64 = 8

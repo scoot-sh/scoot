@@ -3,7 +3,7 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle, Late, Bus(dbus.Part) }
+enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle, Late, Answer, Bus(dbus.Part) }
 
 /// How it ends.
 @derive(Copy, Eq)
@@ -123,8 +123,8 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
         }
     }
     let windows = kind is .Some(.Windows)
-    let session = if kind is .None { scootlaunch.session.Session.new() } else { scootlaunch.session.none() }
     let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows: windows || kind is .None, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
+    let session = if kind is .None { scootlaunch.session.Session.new(sh.wire.socket) } else { scootlaunch.session.none() }
     if windows {
         if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
         sh.round_trip()?
@@ -155,9 +155,20 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     app.panel.prompt = move prompt
     app.drive(mut sh, id)?
     app.leave(mut sh, id, mut claim)
-    app.session.close()
     // The panel goes before anything else is done, so that the focus is free.
     sh.close(id)
+    if app.session.busy {
+        // The next launcher is not to be told that this one is open.
+        if claim is .Some(c) { c.release() }
+        claim = .None
+        sh.flush() catch { scootui.shell.Lost { .. } => () }
+        std.os.close_quiet(std.os.from_raw(sh.wire.socket))
+        let why = app.session.outcome()
+        app.session.close()
+        if why == "" { return 0 }
+        fail No { why }
+    }
+    app.session.close()
     match app.end {
         .Window(i) => {
             sh.round_trip()?
@@ -254,15 +265,16 @@ fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootki
             .Wire => sh.read()?
             .Toggle => if scootlaunch.toggle.closed(mut a.door) { a.end = .Gone(1); return }
             .Bus(part) => a.told(part, mut turn)
-            .Repeat | .Error | .Asking | .Frame | .Idle | .Late => {}
+            .Repeat | .Error | .Asking | .Frame | .Idle | .Late | .Answer => {}
         }
     }
     while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
     let now = std.sys.Clock.now()
     while turn.due(now) is .Some(who) {
         match who {
-            .Repeat => if sh.due(now) is .Some(news) { a.held = true; a.hear(news, mut sh, id, mut turn); a.held = false }
+            .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
             .Late => a.disarm(mut turn)
+            .Answer => if a.session.busy { a.end = .Gone(0) }
             .Error => { a.panel.error = "" }
             .Asking => {
                 if sh.size(id) is .None { fail No { why: "the surface never configured" } }
@@ -323,7 +335,11 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
         _ if a.job is .Some(_) => {}
         .Button { button: LEFT, down: true } => if a.panel.row_at(a.y) is .Some(r) { a.act(a.panel.ui.click(r), mut sh, id, mut turn) }
         .Wheel(by) => a.panel.ui.roll(if by > 0 { 1 } else { -1 })
-        .Key { keysym, .. } => a.act(a.panel.ui.key(keysym, sh.keyboard.ctrl(), sh.keyboard.typed()), mut sh, id, mut turn)
+        .Key { keysym, held } => {
+            a.held = held
+            a.act(a.panel.ui.key(keysym, sh.keyboard.ctrl(), sh.keyboard.typed()), mut sh, id, mut turn)
+            a.held = false
+        }
         _ => {}
     }
 }
@@ -382,7 +398,7 @@ fn App.press(mut a: App, e: u64, r: u64, mut turn: scootkit.turn.Turn<Source>) n
             let why = a.session.perform(r)
             let waits = a.session.busy
             a.disarm(mut turn)
-            if why != "" { a.complain(why, mut turn) } else if !waits { a.end = .Gone(0) }
+            if why != "" { a.complain(why, mut turn) } else if waits { turn.wake(.Answer, now + scootlaunch.session.ANSWER_NS) } else { a.end = .Gone(0) }
         }
     }
 }

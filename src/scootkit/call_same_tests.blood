@@ -1,0 +1,13 @@
+namespace scootkit.control
+
+test "who listens at a path is known from a socket to the same process" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("call") { dir =>
+            let door = std.os.into_raw(std.os.unix_listen("${dir}/door", 4)?)
+            let (a, b) = scootkit.sys.pair()?
+            assert scootkit.sys.peer(a) == scootkit.sys.Sys.getpid()
+            assert same_process("${dir}/door", a) && !same_process("${dir}/none", a) && !same_process("${dir}/door", -1)
+            for fd in [a, b, door] { std.os.close_quiet(std.os.from_raw(fd)) }
+        }?
+    }
+}

@@ -22,7 +22,7 @@ priv struct Field { from: u64, to: u64, bits: u64, weight: i32 }
 
 /// An entry, or one of its actions.
 @derive(Copy)
-pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64, typed: bool, last: bool, pub off: bool = false }
+pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64, typed: bool, pub last: bool, pub off: bool = false }
 
 pub struct Table {
     pub rows: Vec<Row> = []
@@ -141,12 +141,6 @@ pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
     }
     f.scored.sort_unstable_by { a, b => b.score.cmp(a.score).then(a.row.cmp(b.row)) }
     for s in f.scored { f.found.push(s.row) }
-    // Nobody is to end the session by a quick Return.
-    if f.found.find_index({ r => !t.rows[r].last }) is .Some(k) {
-        let row = f.found[k]
-        for i in 0..k { f.found[k - i] = f.found[k - i - 1] }
-        f.found[0] = row
-    }
 }
 
 /// With nothing typed: the entries, the most loved first, then by name.

@@ -113,14 +113,18 @@ priv fn found(mut u: Ui, text: str) -> str {
 test "windows and the session's rows are found by typing, and no quick Return ends the session" {
     let all = entries(["Slog outer", "Zed"], false)
     for (id, name) in [("win:0000", "Login page"), ("win:0001", "Zed")] { all.push(scootlaunch.entry.Entry { id: id.clone(), name: name.clone(), aside: "Window", typed: true }) }
+    all.push(scootlaunch.entry.Entry { id: "hidden", name: "Shutdown helper", exec: ["x"], hidden: .Some(.NoDisplay) })
+    all.push(scootlaunch.entry.Entry { id: "shutter", name: "Auto shutter download", exec: ["x"] })
     all.append_move(scootlaunch.session.entries())
     let u = Ui.new(move all, scootlaunch.history.History.new(), 0, 4, .Entries, secret.line.Line.plain(MAX_TYPED))
-    assert found(mut u, "") == "0 1 "
+    assert found(mut u, "") == "shutter 0 1 "
     // A program goes before a window of the same name.
     assert found(mut u, "zed") == "1 win:0001 "
     // By itself it is the first, and with anything else it is not, however well it fits.
     assert found(mut u, "log out") == "0 do:1 "
     assert found(mut u, "log") == "win:0000 do:1 0 "
+    // One that is hidden is none of them, and makes no way for it either.
+    assert found(mut u, "shutdown") == "shutter do:4 "
     assert found(mut u, "sign") == "do:1 "
     assert found(mut u, "lock") == "do:0 "
     u.allow("do:0", false)
