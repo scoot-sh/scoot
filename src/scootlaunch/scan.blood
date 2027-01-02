@@ -1,0 +1,329 @@
+/// Finds files and folders by name below the home folder. A process of its own does
+/// it, from the first letter that is typed until the panel goes: no disk holds up a
+/// key, and nothing is kept or runs afterwards. It is told each text that is typed,
+/// and answers with the best so far, again while it still reads folders.
+///
+/// Nearer folders are read first. Names that begin with a dot, what is built or
+/// fetched, and disks that may not answer are left out; links are not followed.
+namespace scootlaunch.scan
+
+/// The word that has this program do it.
+pub const WORD: str = "--find-files"
+/// The most that an answer holds.
+pub const MOST: u64 = 12
+/// Shorter texts find too much.
+pub const SHORTEST: u64 = 2
+
+const MAX_FILES: u64 = 100_000
+const MAX_DEPTH: u32 = 12
+/// Of those that fit, so many are asked how new they are.
+const CANDIDATES: u64 = 256
+/// Folders are read for no longer than this.
+priv const READ_NS: u64 = 10_000_000_000
+/// So long it reads before it looks whether something was typed.
+priv const STINT_NS: u64 = 2_000_000
+/// How often a better answer is given to the same text.
+priv const AGAIN_NS: u64 = 80_000_000
+/// The most of a text, and of an answer: `MOST` of the longest paths there are.
+priv const MAX_TEXT: u64 = 1024
+const MAX_ANSWER: u64 = 65_536
+
+priv const FETCHED: [str; 4] = ["node_modules", "__pycache__", "venv", "site-packages"]
+/// What these hold is built, but only within a project.
+priv const BUILT: [str; 4] = ["target", "build", "dist", "vendor"]
+
+priv struct Folder { path: str, depth: u32, project: bool }
+
+@derive(Copy)
+priv struct File {
+    folder: u64
+    /// Its name, and that with its letters made alike.
+    from: u64
+    to: u64
+    low: u64
+    low_to: u64
+    is_folder: bool
+    /// When it was last changed; `None` until it was asked.
+    time: Option<i64> = .None
+}
+
+@derive(Copy)
+priv struct Fit { file: u64, score: u64, time: i64 }
+
+pub struct Finds {
+    priv mounts: scootkit.mounts.Mounts
+    /// The home folder itself is on a disk of another machine.
+    priv far: bool
+    /// The first `next` were read.
+    priv folders: Vec<Folder>
+    priv next: u64 = 0
+    priv names: Vec<u8> = []
+    priv low: Vec<u32> = []
+    files: Vec<File> = []
+    priv fits: Vec<Fit> = []
+}
+
+pub fn Finds.new(home: str) -> Finds needs { std.sys.Fs } {
+    let mounts = scootkit.mounts.read()
+    let far = mounts.may_hang(home)
+    Finds { mounts, far, folders: [Folder { path: home.clone(), depth: 0, project: false }] }
+}
+
+/// Whether there are folders left to read.
+pub fn Finds.reads(f: Finds) -> bool { f.next < f.folders.len() && f.files.len() < MAX_FILES }
+
+/// Reads one folder.
+pub fn Finds.step(mut f: Finds) needs { std.os.Libc, std.sys.Fs } {
+    let (path, depth, project) = (f.folders[f.next].path.clone(), f.folders[f.next].depth, f.folders[f.next].project)
+    let at = f.next
+    f.next += 1
+    if at > 0 && !f.far && f.mounts.may_hang(path) { return }
+    let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
+    for i in inside {
+        // Whoever makes a cache says so (bford.info/cachedir), cargo for one.
+        if i.name == "CACHEDIR.TAG" { return }
+        if i.name == ".git" { project = true }
+    }
+    for i in inside {
+        if f.files.len() >= MAX_FILES { return }
+        if i.name.starts_with(".") || i.name == "" { continue }
+        let is_folder = i.kind == .Dir
+        if is_folder && (FETCHED.any({ x => x == i.name }) || project && BUILT.any({ x => x == i.name })) { continue }
+        let (from, low) = (f.names.len(), f.low.len())
+        f.names.push_bytes(std.bytes.of_str(i.name))
+        scootlaunch.rank.fold(std.bytes.of_str(i.name), mut f.low)
+        f.files.push(File { folder: at, from, to: f.names.len(), low, low_to: f.low.len(), is_folder })
+        if is_folder && depth < MAX_DEPTH { f.folders.push(Folder { path: scootlaunch.files.join(path, i.name), depth: depth + 1, project }) }
+    }
+}
+
+/// Where `word` is in `name` first, or best: at its start, then at a word's. With
+/// how good that is, from 1 to 3.
+pub fn place(name: [u32], word: [u32]) -> Option<(u64, u64)> {
+    if word.len() == 0 || word.len() > name.len() { return .None }
+    let found: Option<(u64, u64)> = .None
+    for i in 0..name.len() - word.len() + 1 {
+        if name[i] != word[0] || !name[i..i + word.len()].eq(word) { continue }
+        if i == 0 { return .Some((0, 3)) }
+        if scootlaunch.rank.parts(name[i - 1]) { return .Some((i, 2)) }
+        if found is .None { found = .Some((i, 1)) }
+    }
+    found
+}
+
+/// How well a name fits a text, both with their letters made alike: each of the text's
+/// words is in it. 0 if it does not.
+pub fn fit(name: [u32], text: [u32]) -> u64 {
+    let (all, words, at) = (0u64, 0u64, 0u64)
+    while at < text.len() {
+        if text[at] == ' ' { at += 1; continue }
+        let end = at
+        while end < text.len() && text[end] != ' ' { end += 1 }
+        let .Some((_, good)) = place(name, text[at..end]) else { return 0 }
+        all += good
+        words += 1
+        at = end
+    }
+    // The whole name, or all of it before its ending.
+    if words == 1 && all == 3 && (text.len() >= name.len() || name[text.len()] == '.') { return 4 }
+    if words == 0 { 0 } else { all / words }
+}
+
+priv fn Finds.path(f: Finds, i: u64) -> str {
+    let x = f.files[i]
+    scootlaunch.files.join(f.folders[x.folder].path, std.text.from_utf8_lossy(f.names.view_range(x.from, x.to)))
+}
+
+/// Puts the best for `text` into `out`: for each a letter, `d` for a folder and `f` for
+/// what is none, its path and a 0.
+pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>) needs { std.os.Libc } {
+    let low: Vec<u32> = []
+    scootlaunch.rank.fold(text, mut low)
+    f.fits.clear()
+    for i in 0..f.files.len() {
+        let score = fit(f.low.view_of()[f.files[i].low..f.files[i].low_to], low)
+        if score > 0 { f.fits.push(Fit { file: i, score, time: 0 }) }
+    }
+    // They were read from near to far.
+    f.fits.sort_unstable_by { a, b => b.score.cmp(a.score).then(a.file.cmp(b.file)) }
+    f.fits.truncate(CANDIDATES)
+    for k in 0..f.fits.len() {
+        let i = f.fits[k].file
+        if f.files[i].time is .None {
+            let path = f.path(i)
+            // A link tells of itself, wherever it leads.
+            f.files[i].time = .Some(try { std.sys.stat_meta(std.os.lstat_bytes(std.bytes.of_str(path))?).modified.ns } catch { std.os.Errno { .. } => GONE })
+        }
+        f.fits[k].time = f.files[i].time ?? GONE
+    }
+    f.fits.sort_unstable_by { a, b => b.score.cmp(a.score).then(b.time.cmp(a.time)).then(a.file.cmp(b.file)) }
+    let count: u64 = 0
+    for k in 0..f.fits.len() {
+        if count == MOST { return }
+        if f.fits[k].time == GONE { continue }
+        let path = f.path(f.fits[k].file)
+        if out.len() + path.len() + 2 > MAX_ANSWER { return }
+        out.push_byte(if f.files[f.fits[k].file].is_folder { 'd' } else { 'f' })
+        out.push_str(path)
+        out.push_byte(0)
+        count += 1
+    }
+}
+
+/// The time of what is not there any more.
+priv const GONE: i64 = -0x7fff_ffff_ffff_ffff
+
+/// What the process does: on `socket`, each message it gets is a number of four bytes and
+/// a text, and each it sends that number and an answer. It ends when the other end closes.
+pub fn serve(home: str, socket: i32) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let w = Worker.new(home, socket)
+    while w.turn() {}
+    0
+}
+
+pub struct Worker {
+    priv finds: Finds
+    priv socket: i32
+    /// What came last, `size` bytes of it, and whether that was answered yet.
+    priv asked: Vec<u8>
+    priv size: u64 = 0
+    priv new: bool = false
+    /// When it was answered, and how many files there were then.
+    priv last: u64 = 0
+    priv seen: u64 = 0
+    priv end: u64
+    priv out: Vec<u8> = []
+}
+
+pub fn Worker.new(home: str, socket: i32) -> Worker needs { std.sys.Clock, std.sys.Fs } { Worker { finds: Finds.new(home), socket, asked: Vec.zeroed_u8(MAX_TEXT + 4), end: std.sys.Clock.now() + READ_NS } }
+
+/// Hears, or answers and reads on. False when nobody asks any more.
+pub fn Worker.turn(mut w: Worker) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.now()
+    let reads = w.finds.reads() && now < w.end
+    let more = w.size > 4 && w.finds.files.len() > w.seen
+    let fds = std.os.poll_batch(w.socket, 1)
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), if reads || more || w.new { 0 } else { -1 }) ?? 0) > 0 {
+        let n = std.os.Libc.read(w.socket, mut w.asked) catch { std.os.Errno { code } => if code == std.os.EINTR { return true } else { 0 } }
+        if n < 4 { return false }
+        w.size = n.to_u64()
+        w.new = true
+        return true
+    }
+    if w.size > 4 && (w.new || more && (!reads || now >= w.last + AGAIN_NS)) {
+        w.last = now
+        w.seen = w.finds.files.len()
+        w.out.clear()
+        w.out.push_bytes(w.asked.view_range(0, 4))
+        w.finds.answer(w.asked.view_of()[4..w.size], mut w.out)
+        let _ = scootkit.sys.Sys.send(w.socket, w.out, scootkit.sys.MSG_NOSIGNAL) catch { std.os.Errno { .. } => return false }
+    }
+    w.new = false
+    while reads && w.finds.reads() && std.sys.Clock.now() < now + STINT_NS { w.finds.step() }
+    true
+}
+
+/// The other end, in the panel.
+pub struct Search {
+    priv child: scootkit.proc.Child = scootkit.proc.Child.none()
+    priv home: str = ""
+    /// The program to start: this one.
+    priv program: str = ""
+    priv number: u32 = 0
+    priv out: Vec<u8> = []
+    priv got: Vec<u8> = []
+}
+
+/// Something that was found.
+pub struct Hit { pub path: str, pub is_folder: bool }
+
+/// One that finds nothing.
+pub fn none() -> Search { Search {} }
+
+pub fn below(home: str, program: str = "/proc/self/exe") -> Search { Search { home: if home == "/" { "" } else { home.clone() }, program: program.clone() } }
+
+/// One whose process is whoever holds the other end of `socket`, for tests.
+pub fn over(home: str, socket: i32) -> Search { Search { home: home.clone(), child: scootkit.proc.Child { out: socket }, got: Vec.zeroed_u8(MAX_ANSWER + 4) } }
+
+pub fn Search.works(s: Search) -> bool { s.home != "" }
+
+/// It is readable when an answer is there; -1 while nobody looks.
+pub fn Search.socket(s: Search) -> i32 { s.child.out }
+
+/// Has somebody read the folders from now on.
+pub fn Search.begin(mut s: Search) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if s.home == "" || s.child.out >= 0 { return }
+    s.child = scootkit.proc.converse([s.program.clone(), WORD, s.home.clone()], []) catch { std.os.Errno { .. } => { s.home = ""; return } }
+    s.got = Vec.zeroed_u8(MAX_ANSWER + 4)
+}
+
+/// Asks for `text`. What comes for an earlier one is not taken any more.
+pub fn Search.ask(mut s: Search, text: [u8]) needs { std.os.Libc, scootkit.sys.Sys } {
+    s.number = s.number.wrapping_add(1)
+    if s.child.out < 0 || text.len() > MAX_TEXT { return }
+    s.out.clear()
+    s.out.push_u32_le(s.number)
+    s.out.push_bytes(text)
+    // Full, or gone, it finds nothing; the panel does without.
+    let _ = scootkit.sys.Sys.send(s.child.out, s.out, scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
+}
+
+/// The newest answer to what was asked last, if one is there.
+pub fn Search.take(mut s: Search) -> Option<Vec<Hit>> needs { std.os.Libc } {
+    let found: Option<Vec<Hit>> = .None
+    while s.child.out >= 0 {
+        let n = std.os.Libc.read(s.child.out, mut s.got) catch { std.os.Errno { code } => if code == std.os.EAGAIN { return found } else if code == std.os.EINTR { continue } else { 0 } }
+        if n < 4 { s.close(); s.home = ""; return found }
+        if std.bytes.load_u32_le(s.got, 0) == s.number { found = .Some(hits(s.got.view_range(4, n.to_u64()))) }
+    }
+    found
+}
+
+fn hits(b: [u8]) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let at: u64 = 0
+    while at < b.len() && out.len() < MOST {
+        let end = b.find_byte(at, b.len(), 0)
+        if end > at + 1 && end < b.len() { out.push(Hit { path: std.text.from_utf8_lossy(b[at + 1..end]), is_folder: b[at] == 'd' }) }
+        at = end + 1
+    }
+    out
+}
+
+pub fn Search.close(mut s: Search) needs { std.os.Libc } {
+    for fd in [s.child.out, s.child.ended] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+    s.child = scootkit.proc.Child.none()
+}
+
+/// The folder of `path` as a row says it: from `~` on, and of a long one the end.
+pub fn place_of(path: str, home: str) -> str {
+    let at = scoot_look.rfind(path, "/") ?? 0
+    let folder = path[..at].clone()
+    if folder == home { return "~" }
+    if folder.starts_with("${home}/") { folder = "~${folder[home.len()..]}" }
+    while folder.len() > PLACE {
+        let from: u64 = if folder.starts_with("\u{2026}/") { 4 } else { 0 }
+        let cut = std.text.find(folder[from + 1..], "/") catch { std.NotFound { .. } => return folder }
+        folder = "\u{2026}${folder[from + 1 + cut..]}"
+    }
+    folder
+}
+priv const PLACE: u64 = 36
+
+priv const KINDS: [(str, str); 7] = [
+    ("image-x-generic", " png jpg jpeg gif webp svg bmp tif tiff heic avif xcf raw "),
+    ("audio-x-generic", " mp3 flac ogg opus wav m4a aac "),
+    ("video-x-generic", " mp4 mkv webm mov avi m4v "),
+    ("x-office-document", " pdf doc docx odt rtf epub "),
+    ("x-office-spreadsheet", " xls xlsx ods csv "),
+    ("x-office-presentation", " ppt pptx odp "),
+    ("package-x-generic", " zip tar gz xz zst bz2 7z rar deb rpm "),
+]
+
+/// The name of its picture in the icon theme, by how its name ends.
+pub fn icon(h: Hit) -> str {
+    if h.is_folder { return "folder" }
+    let end = h.path[(scoot_look.rfind(h.path, ".") ?? h.path.len() - 1) + 1..].lower()
+    for (name, ends) in KINDS { if end != "" && ends.contains(" ${end} ") { return name.clone() } }
+    "text-x-generic"
+}

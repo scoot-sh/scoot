@@ -66,8 +66,8 @@ fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig nee
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
-    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), disks: scootkit.disks.Disks.new(500), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare), scootkit.reach.patient(500)), copier: "/nowhere", session: if bare { scootlaunch.session.none() } else { scootlaunch.session.at("/nowhere", p.bus) } }
-    if !bare { app.panel.ui.answers(); app.offer() }
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), disks: scootkit.disks.Disks.new(500), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare), scootkit.reach.patient(500)), copier: "/nowhere", opener: "/nowhere", session: if bare { scootlaunch.session.none() } else { scootlaunch.session.at("/nowhere", p.bus) } }
+    if !bare { app.panel.ui.answers(); app.offer(); app.panel.ui.takes_files() }
     app.panel.nothing = if bare { "" } else { "No applications" }
     if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
     Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }
@@ -166,7 +166,13 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str {
         11 | 12 => { r.c.button(if t.pick(4) == 0 { 0x111 } else { 0x110 }, true); r.c.button(0x110, false); "press" }
         13 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
         14 => { if t.pick(3) == 0 { r.c.focus_on(r.id); r.c.key([28u32, 28, 1][t.pick(3)]); "enter or escape" } else { r.c.focus_on(r.id); "focus" } }
-        _ => match t.pick(4) {
+        _ => match t.pick(6) {
+            4 | 5 => {
+                let hits: Vec<scootlaunch.scan.Hit> = []
+                for i in 0..t.pick(scootlaunch.scan.MOST + 1) { hits.push(scootlaunch.scan.Hit { path: "/home/me/${["Quiz", "a/zq 2", "zoo/qzq"][t.pick(3)]}${i + t.pick(3)}", is_folder: t.pick(3) == 0 }) }
+                r.app.panel.ui.file(hits, "/home/me")
+                "files"
+            }
             0 => { r.c.focus_on(0); "the focus goes" }
             1 => { if r.c.outputs.len() > 0 { r.c.pull(0, t.pick(2) == 0) }; "the output goes" }
             _ => { r.app.panel.error = if r.app.panel.error == "" { "It failed" } else { "" }; "an error" }

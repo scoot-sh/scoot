@@ -16,12 +16,16 @@ export const SESSION: SessionRow[] = [
   { name: "Shut down", words: ["shutdown power off poweroff halt"], aside: "System", twice: true },
 ]
 
-/** Whether the letters of `text` are in `name` or its words, in order. */
-export function finds(text: string, name: string, words: string[] = []): boolean {
+/** Whether the letters of `text` are in `name`, in order: how programs are found. */
+export function finds(text: string, name: string): boolean {
   const q = text.toLowerCase()
-  return [name, ...words].some((field) => {
-    let i = 0
-    for (const ch of field.toLowerCase()) if (ch === q[i]) i++
-    return i === q.length
-  })
+  let i = 0
+  for (const ch of name.toLowerCase()) if (ch === q[i]) i++
+  return i === q.length
+}
+
+/** Whether each word of `text` is in one piece in one of `fields`: how windows, commands and files are. */
+export function holds(text: string, ...fields: string[]): boolean {
+  const words = text.toLowerCase().split(" ").filter(Boolean)
+  return words.length > 0 && fields.some((f) => words.every((w) => f.toLowerCase().includes(w)))
 }

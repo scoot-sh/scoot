@@ -40,7 +40,7 @@ if r.see(b) != 0 { fail No {} }
 >>>>
 
 <<<< scootlaunch/draw.blood
-            if p.ui.is_answer(e) { h = mix_all(h, std.bytes.of_str(p.ui.entries[e].name)) }
+            if p.ui.changes(e) { h = mix_all(mix_all(h, std.bytes.of_str(p.ui.entries[e].name)), std.bytes.of_str(p.ui.entries[e].id)) }
 ====
 >>>>
 

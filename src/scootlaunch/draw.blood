@@ -160,7 +160,7 @@ fn Panel.plan(mut p: Panel, now: u64) {
             let e = p.ui.at(row).0
             h = mix(mix(SEED, e), if p.lit(i) { 5 } else { 7 })
             if p.ui.armed == Option<u64>.Some(e) { h = mix(h, 11) }
-            if p.ui.is_answer(e) { h = mix_all(h, std.bytes.of_str(p.ui.entries[e].name)) }
+            if p.ui.changes(e) { h = mix_all(mix_all(h, std.bytes.of_str(p.ui.entries[e].name)), std.bytes.of_str(p.ui.entries[e].id)) }
             // The 9 tells the mark from found letters, which are two numbers too.
             if p.mark is .Some(m) && p.marked(i, m) is .Some(y) { h = mix(mix(mix(h, 9), (y + p.layout.row_h).to_u64()), p.ui.at(p.ui.list.first + m.row.to_u64()).0) }
             p.ui.marks(row, mut p.marks)

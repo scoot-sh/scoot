@@ -8,6 +8,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
         words.push(word)
     }
     if provide { scootkit.sys.Sys } { scootkit.reach.helped(words) } is .Some(code) { return code }
+    if words.len() == 2 && words[0] == scan.WORD {
+        // It may be held up by a disk, and whoever reads what the panel says waits for the last who can.
+        for fd in [1i32, 2] { std.os.close_quiet(std.os.from_raw(fd)) }
+        scootkit.base.fill_std()
+        return provide { scootkit.sys.Sys } { scan.serve(words[1], 0) }
+    }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
     provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         scootkit.sys.small_pages()

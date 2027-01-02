@@ -11,13 +11,14 @@
 // app's wash across the selected row (look.rs Look::row_wash), both behind
 // `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
 // look's motion. A typed sum is answered in a first row of its own; open
-// windows, and lock, log out and the like, are found after the programs.
+// windows, and lock, log out and the like, are found after the programs, and files last.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
 import { rgba } from "../tokens/color"
 import { launcherSelection } from "./drawn"
-import { SESSION, finds } from "./session-rows"
+import { filesFor } from "./files"
+import { SESSION, finds, holds } from "./session-rows"
 import { sum } from "./sum"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -80,16 +81,17 @@ const answer = computed(() => sum(state.launcherQuery))
 const matches = computed(() => {
   const q = state.launcherQuery.toLowerCase()
   if (!q) return APPS.length
-  return (answer.value ? 1 : 0) + APPS.filter((a) => finds(q, a)).length + windows.value.length + session.value.length
+  return (answer.value ? 1 : 0) + APPS.filter((a) => finds(q, a)).length + windows.value.length + session.value.length + files.value.length
 })
 // Found only once something is typed, windows by title.
 const windows = computed(() => {
   const q = state.launcherQuery
   if (!q) return []
   const all = state.workspaces.flatMap((w) => w.columns.flatMap((c) => c.windows))
-  return all.filter((w) => finds(q, w.title, [w.app])).sort((a, b) => a.title.localeCompare(b.title))
+  return all.filter((w) => holds(q, w.title, w.app)).sort((a, b) => a.title.localeCompare(b.title))
 })
-const session = computed(() => (state.launcherQuery ? SESSION.filter((s) => finds(state.launcherQuery, s.name, s.words)) : []))
+const session = computed(() => (state.launcherQuery ? SESSION.filter((s) => holds(state.launcherQuery, s.name, ...s.words)) : []))
+const files = computed(() => filesFor(state.launcherQuery))
 // What ends the session or stops the machine waits 5 s for a second Return.
 const armed = ref("")
 let forget: ReturnType<typeof setTimeout> | undefined
@@ -280,6 +282,11 @@ function tabMoves(e: KeyboardEvent) {
           <span class="tile">{{ s.name[0] }}</span>
           <CommandItemText class="name">{{ armed === s.name ? `${s.name}? Enter again` : s.name }}</CommandItemText>
           <span v-if="armed !== s.name" class="kind">{{ s.aside }}</span>
+        </CommandItem>
+        <CommandItem v-for="f in files" :key="`${f.folder}/${f.name}`" :value="`file:${f.folder}/${f.name}`" :keywords="[query]" class="row">
+          <span class="tile">{{ f.name[0]!.toUpperCase() }}</span>
+          <CommandItemText class="name">{{ f.name }}</CommandItemText>
+          <span class="kind">{{ f.folder }}</span>
         </CommandItem>
       </CommandList>
       <CommandEmpty class="empty">No applications</CommandEmpty>
