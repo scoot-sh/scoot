@@ -21,6 +21,7 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
                scootkit   -> scoot-common                                 Wayland's client side, the loop, processes, shapes
                scoot-zone -> scootkit                                     the time zone, read by a process of its own
                scoot-ipc, scoot-look, scoot-core, scoot-cursor -> scoot-common
+    on a Mac   scoot-mac  -> scoot-tiler -> scoot-core                    a trial: src/scoot-mac/README.md
     alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg
     tools      scoot-protocols (writes scoot/protocol from XML), scoot-prove (for tests)
 
@@ -33,6 +34,8 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
 - **A package that others take from is no program**: Blood gives the machine to a `main` only where no package has it in
   its `deps`, and the probes in `bench/` take from the programs. So `scootlock-main`, `scootnotify-main`, `scootbg-main`,
   `scoot-greet-main`, `scoot-look-main` and `scootctl-main` only grant what the program needs and call its `start`.
+- **A platform is a rim.** Windows that another system owns are tiled by `scoot-tiler`, which has no I/O and is tested on Linux;
+  `scoot-mac` only makes the Mac's calls. Nothing else of scoot knows of either.
 - **`scoot` is one package on purpose.** With the wire and the protocols apart, `blood check` after an edit took 27 s
   of processor time, not 3, and the tests no less (f2a481eed). What an edit waits for is the tests that run each time.
 

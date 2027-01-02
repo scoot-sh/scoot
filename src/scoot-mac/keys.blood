@@ -1,0 +1,15 @@
+/// The Mac's numbers for keys: where they sit on the keyboard, whatever is printed on them.
+namespace scoot_mac
+
+priv const CODES: [(str, u32); 19] = [
+    ("h", 4), ("l", 37), ("j", 38), ("k", 40), ("r", 15), ("m", 46), ("e", 14), ("Left", 123), ("Right", 124), ("Down", 125), ("Up", 126), ("Next", 121),
+    ("Prior", 116), ("bracketleft", 33), ("bracketright", 30), ("comma", 43), ("period", 47), ("Return", 36), ("space", 49),
+]
+
+/// Of 1 to 9.
+pub const DIGITS: [u32; 9] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+
+pub fn key_code(name: str) -> Option<u32> {
+    for c in CODES { if c.0 == name { return .Some(c.1) } }
+    .None
+}

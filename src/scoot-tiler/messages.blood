@@ -1,0 +1,30 @@
+/// What a platform tells the tiler, and what it is told to do.
+namespace scoot_tiler
+
+/// Something the platform saw. Places are in points, from the top left of the main screen.
+@derive(Eq)
+pub enum News {
+    Screen { id: scoot_core.OutputId, area: scoot_core.Rect, usable: scoot_core.Rect }
+    ScreenGone { id: scoot_core.OutputId }
+    Opened { id: scoot_core.WindowId, info: scoot_core.WindowInfo, frame: scoot_core.Rect, focus: bool }
+    Closed { id: scoot_core.WindowId }
+    /// It is still there, but hidden, in the Dock or in full screen. It may be `Opened` again.
+    SetAside { id: scoot_core.WindowId }
+    /// A window has the keyboard.
+    Focused { id: scoot_core.WindowId }
+    /// Something that is not tiled has it.
+    Away
+    /// Where a window is, once order number `after` was carried out; zero before any.
+    Framed { id: scoot_core.WindowId, frame: scoot_core.Rect, after: u64 }
+    /// Whether a mouse button is down: until it is let go, windows stay where the hand puts them.
+    Hand { down: bool }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Order {
+    /// Without `resize` the size is right already, and only the place is to be set: by far the cheaper of the two.
+    Place { id: scoot_core.WindowId, rect: scoot_core.Rect, resize: bool, number: u64 }
+    Focus { id: scoot_core.WindowId }
+    /// An empty workspace is shown: what is typed must not reach a window that is hidden.
+    FocusNone
+}

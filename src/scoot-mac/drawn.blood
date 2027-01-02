@@ -1,0 +1,47 @@
+/// What shows of scoot itself: a border around the window with the keyboard, and a bar.
+namespace scoot_mac
+
+priv fn draw(mut d: Desk) needs { std.sys.Host, Mac } {
+    let ring = d.tiler.outline()
+    if ring != d.ring {
+        d.ring = ring
+        if ring is .Some(r) { Mac.border(1, r.x, r.y, r.w, r.h) } else { Mac.border(0, 0, 0, 0, 0) }
+    }
+    if !d.wishes.bar { return }
+    let .Some(output) = d.tiler.world().focused_output() else { return }
+    let left = spots(d, output)
+    let right = ""
+    if d.tiler.world().focused_window() is .Some(w) { right = title(mut d, w.n) }
+    for s in d.displays {
+        if s.id != output.n { continue }
+        // It goes where the keyboard is.
+        let at = scoot_core.Rect { x: s.ux + GAP, y: s.uy + GAP, w: std.num.max(s.uw - 2 * GAP, 1), h: BAR }
+        if left == d.left && right == d.right && at == d.bar { return }
+        Mac.bar(1, at.x, at.y, at.w, at.h, terminated(left), terminated(right))
+        d.bar = at
+        d.left = move left
+        d.right = move right
+        return
+    }
+}
+
+/// A spot for each workspace: full for the one that is shown.
+priv fn spots(d: Desk, output: scoot_core.OutputId) -> str {
+    let out = ""
+    let .Some(all) = d.tiler.world().workspaces(output) else { return out }
+    for i in 0..all.count { out.push(if i == all.active { "● " } else { "○ " }) }
+    out
+}
+
+/// One line a window, for scripts: its number, what is known of it, and where it is to be.
+priv fn list(mut d: Desk) needs { std.sys.Host, Mac } {
+    let out = ""
+    for id in d.tiler.world().windows() {
+        let .Some(r) = d.tiler.spot(id) else { continue }
+        let app = bundle(mut d, id.n)
+        let keyboard = d.tiler.world().focused_window() == Option<scoot_core.WindowId>.Some(id)
+        out.push("${id.n}\t$app\t${r.x},${r.y} ${r.w}x${r.h}\t${if keyboard { "focused" } else { "-" }}\n")
+    }
+    out.push("\n")
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => () }
+}

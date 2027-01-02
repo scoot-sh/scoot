@@ -49,7 +49,7 @@ power cut the old one or the new one is there, whole. Linux flushes the folder t
 Otherwise there: a socket's path has 103 bytes; the socket itself never waits, as `send` heeds no flag for that; `look watch` looks
 at the files five times a second, as there is no inotify; and a program that runs is found by `ps`.
 
-No CI job runs on a Mac (`dev/ci.md`). What holds the client instead:
+No CI job runs the client on a Mac (`dev/ci.md`). What holds the client instead:
 
 | | Where | Proves |
 |---|---|---|

@@ -1,0 +1,27 @@
+/// Where a window goes that is not to be seen, on a system that takes none off its screens.
+namespace scoot_tiler
+
+/// How much of a hidden window stays on its screen, each way. macOS pulls a window back that shows none.
+pub const SLIVER: i32 = 1
+
+@derive(Copy, Eq, Show)
+pub struct Screen { pub id: scoot_core.OutputId, pub area: scoot_core.Rect, pub usable: scoot_core.Rect }
+
+/// Points of `r` that the screens show, but for the one named.
+pub fn shown_on(screens: Vec<Screen>, r: scoot_core.Rect, but: Option<scoot_core.OutputId>) -> i64 {
+    let sum: i64 = 0
+    for s in screens {
+        if but == Option<scoot_core.OutputId>.Some(s.id) { continue }
+        let over = s.area.intersection(r)
+        sum = sum.saturating_add(over.w.to_i64() * over.h.to_i64())
+    }
+    sum
+}
+
+/// A lower corner of its own screen: the one from which least of it reaches another.
+pub fn parked(screens: Vec<Screen>, home: Screen, size: scoot_core.Size) -> scoot_core.Rect {
+    let y = home.usable.bottom().saturating_sub(SLIVER)
+    let right = scoot_core.Rect { x: home.usable.right().saturating_sub(SLIVER), y, w: size.w, h: size.h }
+    let left = scoot_core.Rect { x: home.usable.x.saturating_sub(size.w).saturating_add(SLIVER), ..right }
+    if shown_on(screens, left, .Some(home.id)) < shown_on(screens, right, .Some(home.id)) { left } else { right }
+}

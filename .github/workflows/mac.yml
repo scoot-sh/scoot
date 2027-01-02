@@ -1,0 +1,36 @@
+# scoot on a real Mac. Only what a Mac alone can show: src/scoot-tiler, which holds all
+# the rules, is tested with the rest on Linux. It is started by hand, and nothing waits for it.
+name: Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: macos-27 may have to wait for hours
+        default: macos-26
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: live
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: scripts/mac-build /tmp/out
+      - run: SCOOT_LIVE=yes python3 src/scoot-mac/live/live.py /tmp/out/Scoot.app/Contents/MacOS/scoot-mac /tmp/pictures
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-pictures
+          path: |
+            /tmp/pictures/*.png
+            /tmp/out

@@ -1,0 +1,10 @@
+/// scoot's windows on a Mac, a trial: asks the tiler, and does as it says by Apple's public calls.
+Package {
+    name: "scoot_mac"
+    entry: "scoot_mac.main"
+    ffi: Ffi {
+        symbols: ["smac_*"]
+        macos: Link { c_sources: ["mac.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "ApplicationServices", "Carbon", "QuartzCore"] }
+    }
+    deps: [Dep { name: "scoot_tiler", source: .Path { path: "../scoot-tiler" } }, Dep { name: "scoot_core", source: .Path { path: "../scoot-core" } }]
+}

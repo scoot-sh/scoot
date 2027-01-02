@@ -1,0 +1,5 @@
+/// Tiles windows that another system owns, as on a Mac: news in, orders out, with no I/O and no name of any platform.
+Package {
+    name: "scoot_tiler"
+    deps: [Dep { name: "scoot_core", source: .Path { path: "../scoot-core" } }, Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
+}

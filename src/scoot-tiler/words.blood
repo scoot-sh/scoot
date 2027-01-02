@@ -1,0 +1,61 @@
+/// The words and keys by which a tiler is told what to do: those of scoot, as far as they mean something here.
+namespace scoot_tiler
+
+/// Which keys do what, with one pair of modifiers in front; "shift+" is a third.
+pub const KEYS: [(str, str); 23] = [
+    ("h", "focus-column left"), ("l", "focus-column right"), ("j", "focus-window down"), ("k", "focus-window up"),
+    ("Left", "focus-column left"), ("Right", "focus-column right"), ("Down", "focus-window down"), ("Up", "focus-window up"),
+    ("shift+h", "move-column left"), ("shift+l", "move-column right"), ("shift+j", "move-window down"), ("shift+k", "move-window up"),
+    ("bracketleft", "consume-or-expel left"), ("bracketright", "consume-or-expel right"),
+    ("Next", "focus-workspace down"), ("Prior", "focus-workspace up"), ("shift+Next", "move-window-to-workspace down"), ("shift+Prior", "move-window-to-workspace up"),
+    ("r", "cycle-column-width"), ("m", "toggle-maximize"), ("comma", "focus-output-left"), ("period", "focus-output-right"), ("shift+e", "quit"),
+]
+
+pub struct Unknown { pub text: str }
+
+pub fn action(text: str) -> scoot_core.Action fails { Unknown } {
+    let words = text.trim().split(" ")
+    let what = words[0]
+    let last = if words.len() > 1 { words[1] } else { "" }
+    if words.len() > 2 { fail Unknown { text: text.clone() } }
+    match what {
+        "focus-column" => .FocusColumn(across(text, last)?)
+        "move-column" => .MoveColumn(across(text, last)?)
+        "consume-or-expel" => .ConsumeOrExpel(across(text, last)?)
+        "focus-window" => .FocusWindow(along(text, last)?)
+        "move-window" => .MoveWindow(along(text, last)?)
+        "focus-workspace" => .FocusWorkspace(along(text, last)?)
+        "move-window-to-workspace" => .MoveWindowToWorkspace(along(text, last)?)
+        "focus-workspace-index" => .FocusWorkspaceIndex(count(text, last)?)
+        "move-window-to-workspace-index" => .MoveWindowToWorkspaceIndex(count(text, last)?)
+        _ => {
+            if last != "" { fail Unknown { text: text.clone() } }
+            match what {
+                "cycle-column-width" => .CycleColumnWidth
+                "toggle-maximize" => .ToggleMaximize
+                "focus-output-left" => .FocusOutputDirection(.Left)
+                "focus-output-right" => .FocusOutputDirection(.Right)
+                "quit" => .Quit
+                _ => { fail Unknown { text: text.clone() } }
+            }
+        }
+    }
+}
+
+priv fn across(text: str, word: str) -> scoot_core.Horizontal fails { Unknown } {
+    match word {
+        "left" => .Left
+        "right" => .Right
+        _ => { fail Unknown { text: text.clone() } }
+    }
+}
+
+priv fn along(text: str, word: str) -> scoot_core.Vertical fails { Unknown } {
+    match word {
+        "up" => .Up
+        "down" => .Down
+        _ => { fail Unknown { text: text.clone() } }
+    }
+}
+
+priv fn count(text: str, word: str) -> u64 fails { Unknown } { std.num.parse_u64(word) catch { _ => fail Unknown { text: text.clone() } } }

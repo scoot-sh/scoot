@@ -1,0 +1,172 @@
+/// A Mac for tests: late answers, windows that refuse sizes, and a system that pulls back what leaves its screens.
+namespace scoot_tiler
+
+@derive(Copy)
+priv struct Pane {
+    id: scoot_core.WindowId
+    frame: scoot_core.Rect = scoot_core.Rect { x: 100, y: 100, w: 640, h: 480 }
+    min: scoot_core.Size = scoot_core.Size {}
+    /// Its sizes are multiples of this, as a terminal's.
+    cell: i32 = 1
+    /// It goes back to where it was, whatever it is told.
+    stubborn: bool = false
+    done: u64 = 0
+}
+
+priv struct Late { at: u64, news: News }
+
+struct Mac {
+    tiler: Tiler
+    panes: Vec<Pane> = []
+    screens: Vec<Screen> = []
+    late: Vec<Late> = []
+    now: u64 = 1
+    seed: u64
+    keyboard: Option<scoot_core.WindowId> = .None
+    /// How many orders there were of each kind since this was last set to zero.
+    moves: u64 = 0
+    resizes: u64 = 0
+    focuses: u64 = 0
+    orders: Vec<Order> = []
+}
+
+priv fn new_mac(seed: u64) -> Mac { Mac { tiler: Tiler.new(scoot_core.Config {}), seed: seed * 2 + 1 } }
+
+fn Mac.dice(mut m: Mac, sides: u64) -> u64 {
+    m.seed = m.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    (m.seed >> 33) % sides
+}
+
+fn Mac.tell(mut m: Mac, move news: News) { m.tiler.hear(move news, m.now) }
+
+/// It reaches the tiler in 1 to 60 ms, and after all that was said before.
+fn Mac.later(mut m: Mac, move news: News) {
+    let at = m.now + 1_000_000 + m.dice(60) * 1_000_000
+    for l in m.late { at = std.num.max(at, l.at) }
+    m.late.push(Late { at, news: move news })
+}
+
+fn Mac.screen(mut m: Mac, n: u64, x: i32, y: i32, w: i32, h: i32) {
+    let s = Screen { id: scoot_core.OutputId { n }, area: scoot_core.Rect { x, y, w, h }, usable: scoot_core.Rect { x, y: y + 38, w, h: h - 38 } }
+    m.screens.retain { o => o.id != s.id }
+    m.screens.push(s)
+    m.tell(.Screen { id: s.id, area: s.area, usable: s.usable })
+}
+
+fn Mac.open(mut m: Mac, n: u64) { m.open_as(Pane { id: scoot_core.WindowId { n } }) }
+
+fn Mac.open_as(mut m: Mac, pane: Pane) {
+    let (id, frame) = (pane.id, pane.frame)
+    m.panes.push(pane)
+    m.keyboard = .Some(id)
+    m.tell(.Opened { id, info: scoot_core.WindowInfo { app_id: "app" }, frame, focus: true })
+    m.later(.Focused(id))
+}
+
+fn Mac.close(mut m: Mac, n: u64) {
+    let id = scoot_core.WindowId { n }
+    m.panes.retain { p => p.id != id }
+    let had = m.keyboard == Option<scoot_core.WindowId>.Some(id)
+    if had { m.keyboard = .None }
+    // Either may be told first.
+    if had && m.dice(2) == 0 {
+        m.tell(.Away)
+        m.tell(.Closed(id))
+    } else {
+        m.tell(.Closed(id))
+        if had { m.later(.Away) }
+    }
+}
+
+/// The user clicks a window.
+fn Mac.click(mut m: Mac, n: u64) {
+    let id = scoot_core.WindowId { n }
+    m.keyboard = .Some(id)
+    m.later(.Focused(id))
+}
+
+/// As macOS: a window that shows nothing is put 40 points inside, and a title bar of 32 stays above the Dock.
+priv fn pulled_back(screens: Vec<Screen>, r: scoot_core.Rect) -> scoot_core.Rect {
+    if screens.is_empty() { return r }
+    for s in screens { if shown_on([s], r, .None) > 0 && r.y >= s.area.y { return scoot_core.Rect { y: std.num.min(r.y, s.usable.bottom() - 32), ..r } } }
+    if shown_on(screens, r, .None) > 0 { return r }
+    let u = screens[0].usable
+    scoot_core.Rect { x: std.num.clamp(r.x, u.x - r.w + 40, u.right() - 40), y: std.num.clamp(r.y, u.y, u.bottom() - 32), ..r }
+}
+
+fn Mac.carry_out(mut m: Mac) {
+    let todo = std.mem.take(mut m.orders)
+    for o in todo {
+        match o {
+            .Place { id, rect, resize, number } => {
+                if resize { m.resizes += 1 } else { m.moves += 1 }
+                for i in 0..m.panes.len() {
+                    if m.panes[i].id != id { continue }
+                    let p = m.panes[i]
+                    if !p.stubborn {
+                        let size = if resize { scoot_core.Size { w: std.num.max(rect.w / p.cell * p.cell, p.min.w), h: std.num.max(rect.h / p.cell * p.cell, p.min.h) } } else { p.frame.size() }
+                        m.panes[i].frame = pulled_back(m.screens, scoot_core.Rect { x: rect.x, y: rect.y, w: size.w, h: size.h })
+                    }
+                    m.panes[i].done = number
+                    let frame = m.panes[i].frame
+                    m.later(.Framed { id, frame, after: number })
+                }
+            }
+            .FocusNone => {
+                m.focuses += 1
+                m.keyboard = .None
+                m.later(.Away)
+            }
+            .Focus(id) => {
+                m.focuses += 1
+                if m.panes.any({ p => p.id == id }) {
+                    m.keyboard = .Some(id)
+                    m.later(.Focused(id))
+                }
+            }
+        }
+    }
+}
+
+/// Lets time pass until nothing is left to do; false when that takes more than `most` rounds.
+fn Mac.rest(mut m: Mac, most: u64 = 400) -> bool {
+    for _ in 0..most {
+        m.tiler.orders(m.now, mut m.orders)
+        let idle = m.orders.is_empty()
+        m.carry_out()
+        let next: Option<u64> = m.tiler.alarm(m.now)
+        for l in m.late { if next is .None || next is .Some(at) && l.at < at { next = .Some(l.at) } }
+        let .Some(at) = next else {
+            if idle { return true }
+            continue
+        }
+        m.now = std.num.max(m.now, at)
+        let have = std.mem.take(mut m.late)
+        for l in move have { if l.at <= m.now { m.tell(move l.news) } else { m.late.push(move l) } }
+    }
+    false
+}
+
+/// What is wrong with what the user sees now; "" for nothing.
+fn Mac.wrong(mut m: Mac) -> str {
+    let plan = m.tiler.world.arrange()
+    if plan.placements.len() != m.panes.len() { return "${plan.placements.len()} windows laid out, ${m.panes.len()} there" }
+    for p in plan.placements {
+        let .Some(pane) = m.panes.find({ q => q.id == p.id }) else { return "no window ${p.id.n}" }
+        if pane.stubborn { continue }
+        let f = pane.frame
+        if p.visible && shown_on(m.screens, p.rect, .Some(p.output)) == 0 {
+            if f.x != p.rect.x || f.y != p.rect.y { return "window ${p.id.n} is at ${f.x},${f.y} and not ${p.rect.x},${p.rect.y}" }
+            if f.w > p.rect.w + NEAR || p.rect.w - f.w >= pane.cell { return "window ${p.id.n} is ${f.w} wide and not ${p.rect.w}" }
+        } else {
+            let shown = shown_on(m.screens, f, .Some(p.output))
+            if shown > 0 && m.screens.len() < 3 { return "hidden window ${p.id.n} shows on another screen" }
+            let home = m.screens.find({ s => s.id == p.output })
+            if home is .Some(s) && s.area.intersection(f).w > 1 { return "hidden window ${p.id.n} shows ${s.area.intersection(f).w} wide" }
+        }
+    }
+    if m.keyboard != plan.focused { return "the keyboard is with ${said(m.keyboard)} and not ${said(plan.focused)}: ${m.tiler.attention}" }
+    ""
+}
+
+priv fn said(id: Option<scoot_core.WindowId>) -> str { if id is .Some(w) { "window ${w.n}" } else { "none" } }
