@@ -111,17 +111,7 @@ priv fn Look.reads(l: Look, on: scootkit.tile.Color) -> bool { scootkit.hue.cont
 priv fn Look.reads_on(l: Look, g: scootui.draw.layer.Grade, wash: scootkit.tile.Color, share: u32) -> bool { l.reads(g.top) && l.reads(g.bottom) && l.reads(scootui.draw.geom.mix(g.top, wash, share)) }
 
 pub fn letter_of(app: str) -> str {
-    let at: u64 = 0
-    while at < app.len() {
-        let here = at
-        let _ = scootkit.text.next_char(app, mut at)
-        for c in app[here..at].chars() {
-            if std.text.is_alphanumeric(c) {
-                let out: Vec<u8> = []
-                scootkit.text.push_char(mut out, std.text.upper_char(c))
-                return std.text.from_utf8_lossy(out)
-            }
-        }
-    }
-    "•"
+    let out: Vec<u8> = []
+    scootkit.text.push_char(mut out, scootkit.text.initial(app))
+    std.text.from_utf8_lossy(out)
 }

@@ -10,6 +10,8 @@ pub struct Stopped { pub why: str }
 /// The kinds of events there are to subscribe to.
 pub const MODULE: u32 = 1
 pub const OUTPUT: u32 = 2
+/// What is asked of whoever tells of work: nobody subscribes to it.
+const ACTIVITY: u32 = 4
 
 pub struct Bar {
     link: scootbar.link.Link
@@ -40,6 +42,10 @@ pub struct Bar {
     basis: scootbar.config.Basis
     glide: scootbar.fade.Glide = scootbar.fade.Glide.rest()
     server: scootkit.control.Server
+    /// The client that tells what work goes on, by its number; 0 for none. And until when
+    /// that had no room.
+    worker: u64 = 0
+    cramped: u64 = 0
     hidden: bool = false
     /// Whether it is to be hidden, by the last request.
     hide: bool = false
@@ -101,6 +107,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         b.link.wire.flush()?
         b.hear_all()?
         b.follow_wish()
+        b.mind_work()
         b.headlines()
         b.spread()
         if b.started && !b.stop {
@@ -113,6 +120,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
                 b.draw_all()?
                 b.pump()?
             }
+            b.measure_work()
         }
         b.server.reap()
     }

@@ -119,7 +119,7 @@ priv fn Bar.open_center(mut b: Bar, n: u64, m: scootbar.module.Module) -> str ne
 
 /// Where the pointer is in `m` on output `n`, from what it shows on, in device
 /// pixels.
-priv fn Bar.inside(b: Bar, n: u64, m: scootbar.module.Module) -> i64 {
+fn Bar.inside(b: Bar, n: u64, m: scootbar.module.Module) -> i64 {
     let .Some(slot) = b.screens[n].slot(m) else { return -1 }
     b.screens[n].device_at(b.pointer.at) - b.screens[n].items[slot].span.lo - b.screens[n].device(b.config.look.padding)
 }
@@ -170,6 +170,7 @@ priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: sc
         }
         // Its list opens on a click, bound or not.
         .Looks => if trigger == .Click { b.act(n, m, "popup", .None, 1) } else { "" }
+        .Activities => if trigger == .Click { b.click_work(n) } else { "" }
         .Clock | .Battery | .Power | .Agent => ""
     }
 }
@@ -213,6 +214,7 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
             let (argv, why) = b.modules.looks.act(b.config.looks, action, arg ?? 0)
             if argv.len() > 0 { b.modules.launcher.launch(argv, [], std.sys.Clock.now()) } else { why }
         }
+        .Activities => b.open_work(arg ?? 0)
         .Clock | .Battery | .Agent | .Custom(_) => "no such action"
     }
 }

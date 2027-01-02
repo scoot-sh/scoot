@@ -46,9 +46,9 @@ v.device.level } else { v.device.level }
 >>>>
 
 <<<< scootbar/module.blood
-.Bluetooth, .Tray, .Power, .Looks, .Agent]
+.Bluetooth, .Tray, .Power, .Looks, .Agent, .Activities]
 ====
-.Bluetooth, .Tray, .Power, .Power, .Agent]
+.Bluetooth, .Tray, .Power, .Power, .Agent, .Activities]
 >>>>
 
 <<<< scootbar/module.blood

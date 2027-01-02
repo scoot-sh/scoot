@@ -9651,6 +9651,10 @@ let
       true
     )
     (
+      assert hmDeskBar.config.programs.scootbar.settings.center == [ "activities" ];
+      true
+    )
+    (
       assert
         hmDeskBar.config.programs.scootbar.settings.right == [
           "agent"

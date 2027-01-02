@@ -7,7 +7,8 @@
 // no rule; a 36 px app tile with a soft halo of the app's color at the left,
 // the app's color washed faintly into the fill, the summary at title.weight (600) over the
 // body, quiet buttons, and a meta line last ("app · now"). A non-critical
-// card whose latest update carries a value is the one-row capsule: a 24 px
+// card whose latest update carries a value is a ring in the bar (activities.ts)
+// or, where no bar shows that, the one-row capsule: a 24 px
 // tile, one summary line and a progress ring, with the buttons, the close
 // and the tether where the card keeps them. Under the pointer the card
 // lifts, the meta line reads "Go to app →" and a close button shows in the
@@ -25,6 +26,7 @@ import { tetherPlan } from "./layout"
 import { cssEasing } from "./motion"
 import NotifyCardBody from "./NotifyCardBody.vue"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
+import { barShowsActivities } from "./activities"
 import { fillOf, frostLayerStyle, useOffsets } from "./frost"
 import { frostWorstFill } from "../tokens/resolve"
 /** The wash's strength where card text begins (scootnotify wash_at at the text column, about 40/255). */
@@ -91,7 +93,8 @@ const deck = computed(() => direction.value === "deck")
 const fanned = computed(() => !deck.value || state.notifyFan)
 // state.notifyCount sample events; past the three shown (the default
 // max_visible), the rest fold into the overflow pill, as the native stack.
-const live = computed(() => liveAfter(Math.max(1, state.notifyCount)))
+// Work with a ring in the bar has no card while it goes on (src/scootnotify/rings.blood).
+const live = computed(() => liveAfter(Math.max(1, state.notifyCount)).filter((c) => !(isCapsule(c) && barShowsActivities(t.value.bar))))
 const shown = computed(() => live.value.slice(0, 3))
 const hidden = computed(() => live.value.length - shown.value.length)
 // The card under the pointer (or keyboard focus) feeds the bar minimap's

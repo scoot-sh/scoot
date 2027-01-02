@@ -1,6 +1,8 @@
 /// The control socket: who asks, what is done about it and what is said back.
 namespace scootbar.bar
 
+const SUBSCRIBED: str = "a subscribed connection serves no further requests: it carries events only (open another connection for requests)"
+
 /// Answers what client `i` asked, as far as it reads the answers.
 pub fn Bar.serve(mut b: Bar, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     b.server.receive(i)
@@ -29,13 +31,14 @@ priv fn Bar.error(mut b: Bar, why: str) {
 priv fn Bar.done(mut b: Bar, why: str) { if why == "" { b.reply.push_str("{\"type\":\"ok\"}\n") } else { b.error(why) } }
 
 priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    if b.server.subscribed(client) {
-        return b.error("a subscribed connection serves no further requests: it carries events only (open another connection for requests)")
-    }
+    // It goes on telling, and does nothing else.
+    let tells = b.worker != 0 && b.server.id(client) == b.worker
+    if b.server.subscribed(client) && !tells { return b.error(SUBSCRIBED) }
     let doc = try { scootkit.strict.read(b.line)? } catch {
         std.json.Bad { at, .. } => return b.error("malformed request: not JSON at byte ${at}")
     }
     let request = try { scootbar.request.read(doc.root())? } catch { scootbar.request.Wrong { why } => return b.error(why) }
+    if tells && request != .Activities { return b.error(SUBSCRIBED) }
     match request {
         .Query(id) => b.query(id)
         .Layout => b.write_layout()
@@ -78,6 +81,10 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
         }
         .Invoke(what) => {
             let why = b.invoke(what)
+            b.done(why)
+        }
+        .Activities => {
+            let why = b.hear_work(client, doc.root())
             b.done(why)
         }
         // It is a popup of its own, under the module it is about.

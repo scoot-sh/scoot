@@ -1,0 +1,235 @@
+/// Work that goes on is a ring in the bar, and whatever becomes of the bar, the user
+/// has it before the eyes or can find it.
+namespace scootnotify
+
+priv fn work(app: str, value: u8, over: u32 = 0, expire: i32 = -1) -> Arrival { Arrival { note: Note { app: app.clone(), summary: "${app} at ${value}", value: .Some(value) }, replaces: over, expire } }
+
+priv fn ring_time(ms: u64) -> Now { Now { at: ms, wall: 1000 + ms } }
+
+/// A desk, and a bar that does as it is told.
+priv struct Pair {
+    d: Desk = Desk {}
+    r: Rings = Rings {}
+    at: u64 = 0
+    /// What the bar was told and has not answered; what it shows.
+    told: str = ""
+    shows: str = ""
+}
+
+priv fn Pair.turn(mut p: Pair) {
+    match p.r.step(mut p.d, p.at) {
+        .Dial | .Say => p.told = std.text.from_utf8_lossy(p.r.line)
+        .Hang => { p.told = ""; p.shows = "" }
+        .Nothing => {}
+    }
+}
+
+/// The bar takes what it was told.
+priv fn Pair.answer(mut p: Pair) {
+    if p.told == "" { return }
+    p.shows = std.mem.replace(mut p.told, "")
+    p.r.took(mut p.d, ring_time(p.at))
+}
+
+priv fn Pair.goes(mut p: Pair, again: u64) {
+    p.told = ""
+    p.shows = ""
+    p.r.lost(mut p.d, p.at + again)
+}
+
+priv fn Pair.say(mut p: Pair, a: Arrival) -> u32 {
+    let id = p.d.notify(a.clone(), ":1", ring_time(p.at))
+    p.turn()
+    p.answer()
+    p.turn()
+    id
+}
+
+priv fn Pair.up(p: Pair) -> Vec<u32> { p.d.cards.filter({ c => c.stands() }).map({ c => c.id }) }
+
+/// What the user can neither see nor find; "" if nothing.
+priv fn Pair.lost(p: Pair) -> str {
+    for c in p.d.cards {
+        if c.stands() { continue }
+        if p.r.strand is .Off { return "${c.id} is nowhere, and there is no bar" }
+        if c.stay is .Ring(_) && p.r.due() is .None && !p.shows.contains("{\"id\":${c.id},") { return "the bar does not show ${c.id}" }
+        if c.opened { return "${c.id} was opened, and is not there" }
+        if c.stay == .Bound && p.r.due() is .None { return "${c.id} waits for nobody" }
+    }
+    ""
+}
+
+test "work that goes on is in the bar, and what comes of it is a card" {
+    let p = Pair {}
+    let id = p.say(work("files", 10))
+    assert p.up() == [] && p.shows == "{\"protocol\":1,\"type\":\"activities\",\"items\":[{\"id\":${id},\"app\":\"files\",\"hue\":${scootkit.hue.of("files")},\"value\":10,\"summary\":\"files at 10\"}]}\n"
+    assert Count.of(p.d).unread == 0
+    let plain = p.say(Arrival { note: Note { app: "mail" } })
+    p.at = 500
+    assert p.say(work("files", 60, id)) == id && p.shows.contains("\"value\":60") && p.up() == [plain]
+    p.at = 900
+    assert p.say(Arrival { note: Note { app: "files", summary: "Done" }, replaces: id }) == id
+    // As the newest, and as of now.
+    assert p.up() == [plain, id] && p.d.cards[1].created == 1900 && p.shows == "" && p.r.strand == .Off
+    let other = p.say(work("disk", 99))
+    assert p.say(work("disk", 100, other)) == other && p.up() == [plain, id, other]
+}
+
+test "only work is a ring: no level, no alarm and nothing that asks to be gone" {
+    let p = Pair {}
+    let held = Arrival { note: Note { app: "a", value: .Some(5) }, expire: BRIEF.to_i32() }
+    let critical = work("b", 5)
+    critical.note.urgency = .Critical
+    let transient = work("c", 5)
+    transient.transient = true
+    let passing = work("d", 5)
+    passing.passing = true
+    for a in [held, critical, transient, passing, work("e", 100), Arrival { note: Note { app: "f" } }] {
+        let id = p.say(a)
+        if p.d.card(id) is .Some(i) { assert p.d.cards[i].stands() }
+    }
+    assert p.up().len() == 6 && p.r.strand == .Off
+    // A rule that says for how long counts as its sender's word.
+    p.d.rules = [Rule { app: .Some("g"), stay: .Some(5000) }]
+    let _ = p.say(work("g", 5))
+    assert p.up().len() == 7
+}
+
+test "without a bar that shows them they are cards, and it is not asked all the time" {
+    let p = Pair {}
+    let id = p.d.notify(work("files", 10), ":1", ring_time(0))
+    assert p.r.step(mut p.d, 0) == .Dial && p.up() == []
+    p.goes(LATER_AGAIN)
+    assert p.up() == [id] && p.d.out.contains(.Moved(id)) && p.r.step(mut p.d, 9999) == .Nothing && p.up() == [id]
+    // One that does not answer.
+    assert p.r.step(mut p.d, 10_000) == .Dial && p.r.step(mut p.d, 10_999) == .Nothing
+    assert p.r.due() == Option<u64>.Some(11_000) && p.r.step(mut p.d, 11_000) == .Hang && p.up() == [id]
+    assert p.r.step(mut p.d, 20_999) == .Nothing && p.r.step(mut p.d, 21_000) == .Dial
+    p.r.took(mut p.d, ring_time(21_000))
+    assert p.up() == []
+    // One that showed them may take longer.
+    let _ = p.d.notify(work("files", 11, id), ":1", ring_time(21_000))
+    assert p.r.step(mut p.d, 21_000) == .Say && p.r.step(mut p.d, 23_999) == .Nothing && p.r.step(mut p.d, 24_000) == .Hang && p.up() == [id]
+}
+
+test "a card on the stack stays there until the bar has it, and under the pointer" {
+    let p = Pair {}
+    p.r.lost(mut p.d, 1000)
+    let id = p.say(work("files", 10))
+    p.d.presented(id, ring_time(10))
+    p.at = 1000
+    p.d.pause(true, 1000)
+    p.turn()
+    assert p.up() == [id] && p.told == ""
+    p.d.pause(false, 1000)
+    p.turn()
+    assert p.up() == [id] && p.told != ""
+    p.answer()
+    assert p.up() == []
+}
+
+test "a ring that nothing is heard of goes to the history, unless it was to stay" {
+    for (expire, first, news) in [(-1i32, FIRST, NEWS), (20_000, 20_000, 20_000), (0, 0, 0)] {
+        let p = Pair {}
+        let id = p.say(work("files", 10, 0, expire))
+        assert (p.d.due() ?? 0) == first
+        p.at = 100
+        let _ = p.say(work("files", 11, id, expire))
+        if expire == 0 { assert p.d.due() is .None; continue }
+        assert p.d.due() == Option<u64>.Some(100 + news)
+        p.d.expire(99 + news)
+        assert p.d.cards.len() == 1
+        p.d.expire(100 + news)
+        assert p.d.cards.len() == 0 && p.d.past.len() == 1 && !p.d.past[0].seen
+        // As a card from there it is no work.
+        let back = p.d.restore(.None, ring_time(p.at)) ?? 0
+        p.turn()
+        assert p.up() == [back]
+    }
+}
+
+test "a ring that is opened is a card for a while, and then a ring again" {
+    let p = Pair {}
+    let (one, two) = (p.say(work("files", 10, 0, 0)), p.say(work("disk", 20, 0, 0)))
+    assert !p.d.take_out(99) && p.d.take_out(one) && !p.d.take_out(one)
+    p.turn()
+    p.answer()
+    assert p.up() == [one] && !p.shows.contains("files") && p.shows.contains("disk")
+    p.d.presented(one, ring_time(0))
+    let end = p.d.limits.stay_normal.to_u64()
+    assert p.d.due() == Option<u64>.Some(end)
+    // News does not keep it there.
+    p.at = 50
+    let _ = p.say(work("files", 15, one, 0))
+    assert p.up() == [one] && p.d.due() == Option<u64>.Some(end)
+    p.at = end
+    p.d.expire(end)
+    p.turn()
+    p.answer()
+    assert p.up() == [] && p.shows.contains("files") && p.shows.contains("disk")
+    // A result while it is open is a card as any.
+    assert p.d.take_out(two)
+    p.d.presented(two, ring_time(end))
+    let _ = p.say(Arrival { note: Note { app: "disk" }, replaces: two, expire: 0 })
+    assert p.up() == [two] && !p.d.cards[1].opened && p.d.cards[1].stay == .Ever
+}
+
+test "a script that always names an id of its own has one ring, and one card at the end" {
+    let p = Pair {}
+    let id = p.say(work("build", 0, 9999))
+    for v in [20u8, 40, 60] { assert p.say(work("build", v, 9999)) == id }
+    assert p.say(work("other", 1, 9999)) != id && p.d.cards.len() == 2
+    assert p.say(Arrival { note: Note { app: "build" }, replaces: 9999 }) == id && p.up() == [id]
+    assert p.say(work("build", 0, 9999)) != id
+}
+
+test "clearing the stack leaves the bar's alone" {
+    let p = Pair {}
+    let _ = p.say(work("files", 10))
+    for _ in 0..3 { let _ = p.say(Arrival { note: Note { app: "mail" } }) }
+    p.d.dismiss_stack()
+    assert p.d.cards.len() == 1 && p.up() == []
+    p.d.dismiss_all()
+    p.turn()
+    assert p.d.cards.len() == 0 && p.shows == ""
+}
+
+test "no more are told than a line has room for, and the rest are cards" {
+    let p = Pair {}
+    p.d.limits.burst = 1000
+    for i in 0..MAX_RINGS + 3 {
+        let a = work("app${i}", 1)
+        a.note.summary = "\u{1}\"\\ü".repeat(200)
+        let _ = p.say(a)
+    }
+    assert p.up().len() == 3 && p.shows.len() < 65_536
+}
+
+test "what the bar says is understood, and nothing else" {
+    for (line, word) in [("{\"type\":\"ok\"}", Word.Took), ("{\"type\":\"error\",\"message\":\"no\"}", .Refused), ("{\"type\":\"activity\",\"action\":\"open\",\"id\":7}", .Open(7)), ("{\"type\":\"activity\",\"action\":\"shut\",\"id\":7}", .Other), ("{\"type\":\"activity\",\"action\":\"open\",\"id\":4294967296}", .Other), ("{\"type\":\"activity\",\"action\":\"open\"}", .Other), ("{\"type\":\"dropped\"}", .Other), ("[", .Other), ("", .Other)] { assert read_word(line) == word }
+}
+
+test "in any order of news, clicks, time and a bar that comes and goes, no work is out of sight" {
+    assert prove.flaw(verify.check(seed: 31, trials: 2000) { mut t =>
+        let p = Pair {}
+        p.d.limits.live = 2 + t.pick(6)
+        for _ in 0..60 {
+            let id = if p.d.cards.len() == 0 { 0 } else { p.d.cards[t.pick(p.d.cards.len())].id }
+            match t.pick(12) {
+                0 | 1 | 2 => { let _ = p.d.notify(work(["a", "b"][t.pick(2)], [0u8, 40, 99, 100][t.pick(4)], if t.pick(2) == 0 { id } else { 0 }, [-1i32, 0, 20_000, 500][t.pick(4)]), ":1", ring_time(p.at)) }
+                3 => { let _ = p.d.notify(Arrival { note: Note { app: "a" }, replaces: id }, ":1", ring_time(p.at)) }
+                4 | 5 | 6 => p.answer()
+                7 => p.goes([SOON_AGAIN, LATER_AGAIN][t.pick(2)])
+                8 => { let _ = p.d.take_out(id) }
+                9 => { let _ = p.d.dismiss(id) }
+                10 => p.d.pause(t.pick(2) == 0, p.at)
+                _ => p.at += [1u64, 700, 3000, 40_000][t.pick(4)]
+            }
+            p.d.expire(p.at)
+            p.turn()
+            if p.lost() != "" { return false }
+            for c in p.d.cards.clone() { if c.stands() && t.pick(2) == 0 { p.d.presented(c.id, ring_time(p.at)) } }
+        }
+        true
+    }) == ""
+}

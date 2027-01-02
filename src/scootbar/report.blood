@@ -59,7 +59,7 @@ fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { std.sys.Cl
             b.modules.look_at_looks(b.config)
             b.modules.load(m)
         }
-        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Agent | .Custom(_) => b.modules.load(m)
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Agent | .Activities | .Custom(_) => b.modules.load(m)
     }
 }
 

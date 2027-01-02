@@ -817,9 +817,9 @@ priv fn breaks_after(c: u32) -> bool { c >= 0x2e80 && c <= 0x9fff && c >= 0xac00
     let size: Option<(i64, i64)> = if s.sh.size(s.surface) is .Some(z) { .Some((s.place.width, std.num.min(s.place.height, (z.height * 120 + z.scale120 / 3) / z.scale120))) } else { Option<(i64, i64)>.None }
 >>>>
 <<<< scootnotify/stack.blood  # stack
-    for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 1)) {
+    for back in 1..=std.num.min(up.len(), std.num.max(d.visible, 1)) {
 ====
-    for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 2)) {
+    for back in 1..=std.num.min(up.len(), std.num.max(d.visible, 2)) {
 >>>>
 <<<< scootnotify/stack.blood  # shaped
             let r = Rect { x: right - IMAGE, y: std.num.max(top + std.num.max(at - top - IMAGE, 0) / 2, close.bottom() + 2), w: IMAGE, h: IMAGE }

@@ -34,7 +34,7 @@ priv fn Config.set_module(mut c: Config, m: scootbar.module.Module, option: str,
         .Power => power(mut c.power, option, key, value)?
         .Looks => if option == "icon" { c.looks.icon = glyph(key, value)? } else { return unknown(key)? }
         .Agent => if option == "max-width" { c.agent.width = whole(key, value, 32, 1024)? } else { return unknown(key)? }
-        .Custom(_) => return unknown(key)?
+        .Activities | .Custom(_) => return unknown(key)?
     }
 }
 

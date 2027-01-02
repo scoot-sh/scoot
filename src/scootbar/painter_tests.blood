@@ -107,8 +107,10 @@ priv struct Stage {
 
 const SIZE: u64 = 400 * 160 * 4
 
-priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
-    let config = scootbar.config.parse(std.bytes.of_str(BAR.replace("[bar]", "[bar]\n${look}")))?
+priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } { stage_of(BAR, look)? }
+
+priv fn stage_of(bar: str, look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
+    let config = scootbar.config.parse(std.bytes.of_str(bar.replace("[bar]", "[bar]\n${look}")))?
     let text = square_text()?
     let screen = scootbar.screen.Screen.new(1, 1, 4)
     screen.settle(config, scootbar.module.Set.none())
@@ -321,5 +323,40 @@ test "two buffers painted at once get the same picture, and all of it" {
             for f in files { scootkit.sys.close(f) }
             s.shared.unmap()
         }
+    }
+}
+
+test "rings are painted in the apps' colors with their letters, without memory, and alone as in the whole bar" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let s = stage_of(BAR.replace("\"two\"", "\"activities\""), "")?
+        let slot = s.screen.places.find_index({ p => p.module == .Activities }) ?? 99
+        whole(mut s)
+        // Nothing goes on: nothing is there.
+        assert s.screen.items[slot].span.hi == s.screen.items[slot].span.lo
+        let all = scootkit.tile.Span { lo: 0, hi: 400 }
+        let widths: Vec<i64> = []
+        for n in [1u64, 2, 4, 5] {
+            let text = "{\"items\":["
+            for i in 0..n { text.push("${if i > 0 { "," } else { "" }}{\"id\":${i + 1},\"app\":\"x\",\"hue\":${i * 120},\"value\":50}") }
+            text.push("]}")
+            let doc = std.json.Doc.parse(text)?
+            assert s.mods.activities.take(doc.root()) == ""
+            s.mods.look_at_activities()
+            whole(mut s)
+            again(mut s)
+            s.painter.paint(s.screen, all, [s.shared], mut s.mods, s.config)
+            let bar = s.painter.tile.clone()
+            let span = s.screen.items[slot].span
+            widths.push(span.hi - span.lo)
+            // The upper right of each ring is full of its own color.
+            let row = scootbar.activities.Row.of(s.screen.em(), 28)
+            let colors: Vec<u32> = []
+            for i in 0..std.num.min(n, 4) { colors.push(bar.pixel(span.lo + 6 + row.at(i) + row.side - 1 - row.side / 7, 14 - row.side / 2 + row.side / 7 + 1)) }
+            for i in 0..std.num.min(colors.len(), 3) { for k in 0..i { assert colors[i] != colors[k] } }
+            s.painter.paint(s.screen, span, [s.shared], mut s.mods, s.config)
+            for y in 0..28i64 { for x in span.lo..span.hi { assert s.painter.tile.pixel(x, y) == bar.pixel(x, y) } }
+        }
+        assert widths[0] < widths[1] && widths[1] < widths[2] && widths[2] < widths[3]
+        s.shared.unmap()
     }
 }

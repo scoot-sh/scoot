@@ -7,14 +7,14 @@ import { barLook, resolveLook } from "../src/tokens/resolve"
 import { appColor } from "../src/tokens/app-color"
 import { moduleView, type Sample } from "../src/scene/bar/modules"
 
-const sample: Sample = { title: "Field Notes", app: "firefox", clock: "09:41", look: "afterglow", volume: 40, showAll: false, unread: 0, dnd: false, agent: null }
+const sample: Sample = { title: "Field Notes", app: "firefox", clock: "09:41", look: "afterglow", volume: 40, showAll: false, unread: 0, dnd: false, agent: null, activities: [] }
 
 describe("scootbar's built-in default bar (no bar.toml)", () => {
   it("is read from the file the binary embeds: three sections, the activities slot empty", () => {
     const file = parse(DEFAULT_BAR_SOURCE) as Record<string, unknown>
     const bar = builtInBar()
     expect(bar.left).toEqual(["workspaces", "minimap", "window-title"])
-    expect(bar.center).toEqual([])
+    expect(bar.center).toEqual(["activities"])
     expect(bar.right).toEqual(["agent", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"])
     expect(bar.left).toEqual(file.left)
     expect(bar.right).toEqual(file.right)
@@ -36,6 +36,15 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     // margin = "gap", resolved: the layout gap on every side (the default 12).
     expect(bar.margin).toEqual([12, 12, 12, 12])
     expect(bar.right).toContain("notifications")
+  })
+
+  it("gives work that goes on room only while it does", () => {
+    const bar = builtInBar()
+    const p = presetByName("afterglow")!
+    const look = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar })
+    expect(moduleView("activities", look, sample, false)).toBeNull()
+    const work = [{ app: "foot", value: 63, summary: "a build" }, { app: "firefox", value: 5, summary: "a download" }]
+    expect(moduleView("activities", look, { ...sample, activities: work }, false)!.text).toBe("foot 63% · firefox 5%")
   })
 
   it("gives an agent's chip room only while one is at work", () => {

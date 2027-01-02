@@ -23,6 +23,8 @@ import Icon from "../Icon.vue"
 import BarPopup from "./BarPopup.vue"
 import { ALL_MODULES, moduleView, type ModView } from "./modules"
 import { appColor } from "../../tokens/app-color"
+import { activities, initial, MOST_RINGS, ringRow, type Activity } from "../activities"
+import { RING_TRACK_ALPHA } from "../../tokens/notify"
 import { LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, pillSpan, separatorLine } from "./shape"
 
 const t = useTheme()
@@ -56,6 +58,7 @@ const sections = computed(() => {
     unread: state.center.empty ? 0 : 3,
     dnd: state.center.dnd,
     agent: state.surfaces.agent ? "running the tests" : null,
+    activities: activities(),
   }
   const views = (ids: string[]) =>
     ids.map((id) => moduleView(id, t.value.bar, sample, t.value.desktop.bar.networkText)).filter((m): m is ModView => m !== null)
@@ -261,6 +264,17 @@ const mini = computed(() => {
 // `agent` event tells: its alpha goes unread, as natively.
 const agentColor = computed(() => splitAlpha(t.value.comp.agentColor).hex)
 
+// scootbar's rings (src/scootbar/painter.blood paint_rings): the value
+// clockwise from the top in the app's color, the rest in the foreground at
+// the progress ring's track, the app's letter inside.
+const ring = computed(() => ringRow(t.value.bar.fontSize, t.value.bar.height))
+function ringOf(a: Activity) {
+  const c = t.value.bar.colors
+  const { side, stroke } = ring.value
+  const r = (side - stroke) / 2
+  return { r, length: 2 * Math.PI * r, ink: appColor(a.app, c.background, c.foreground)?.fill ?? c.accent, letter: initial(a.app), title: `${a.summary}\n${a.app} ${a.value}%` }
+}
+
 // --- popup anchoring ---------------------------------------------------------
 const HOST: Record<PopupKind, string[]> = {
   volume: ["volume"],
@@ -442,6 +456,27 @@ defineExpose({ rgba })
           <!-- an agent at work -->
           <div v-else-if="m.kind === 'agent'" class="module agent" :data-module="m.id" role="img" :aria-label="m.text">
             <span class="agent-chip" :style="{ '--agent': agentColor, maxWidth: `${m.maxWidth}px` }"><i class="agent-dot" /><span class="text">{{ m.text }}</span></span>
+          </div>
+          <!-- work that goes on -->
+          <div v-else-if="m.kind === 'activities'" class="module activities" :data-module="m.id" role="img" :aria-label="m.text" :style="{ '--ring-gap': `${ring.gap}px`, '--ring-letter': `${ring.letter}px`, '--ring-number': `${ring.number}px` }">
+            <span v-for="(a, ai) in m.activities!.slice(0, MOST_RINGS)" :key="ai" class="activity" :title="ringOf(a).title" :style="{ width: `${ring.side}px`, height: `${ring.side}px` }">
+              <svg :width="ring.side" :height="ring.side" aria-hidden="true">
+                <circle :cx="ring.side / 2" :cy="ring.side / 2" :r="ringOf(a).r" fill="none" :stroke="t.bar.colors.foreground" :stroke-opacity="RING_TRACK_ALPHA / 255" :stroke-width="ring.stroke" />
+                <circle
+                  v-if="a.value > 0"
+                  :cx="ring.side / 2"
+                  :cy="ring.side / 2"
+                  :r="ringOf(a).r"
+                  fill="none"
+                  :stroke="ringOf(a).ink"
+                  :stroke-width="ring.stroke"
+                  :stroke-dasharray="`${(ringOf(a).length * a.value) / 100} ${ringOf(a).length}`"
+                  :transform="`rotate(-90 ${ring.side / 2} ${ring.side / 2})`"
+                />
+              </svg>
+              <span class="letter">{{ ringOf(a).letter }}</span>
+            </span>
+            <span v-if="m.activities!.length > MOST_RINGS" class="more">+{{ m.activities!.length - MOST_RINGS }}</span>
           </div>
           <!-- column minimap -->
           <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :data-module="m.id" role="group" :aria-label="m.label">
@@ -685,6 +720,29 @@ defineExpose({ rgba })
 /* Room for a "g": the box cuts what is past it. */
 .agent-chip .text {
   line-height: 1.4;
+}
+.activities {
+  display: flex;
+  align-items: center;
+  gap: var(--ring-gap);
+}
+.activity {
+  position: relative;
+  flex: none;
+}
+.activity svg {
+  display: block;
+}
+.activity .letter {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--ring-letter);
+}
+.activities .more {
+  font-size: var(--ring-number);
+  font-variant-numeric: tabular-nums;
 }
 .agent-dot {
   flex: none;

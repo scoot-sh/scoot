@@ -188,13 +188,15 @@ pub fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below
 pub fn foot_size(em: f32) -> f32 { em * 11.0 / 13.0 }
 pub fn label_size(em: f32) -> f32 { em * 12.0 / 13.0 }
 
-/// The stack of `cards`, which are oldest first.
+/// The stack of those of `cards` that stand there; they are oldest first.
 pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack needs { Zone } {
     let s = Stack { width: std.num.max(d.width, 10) }
     let times: Vec<u64> = []
     let y: i64 = 0
-    for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 1)) {
-        let c = cards[cards.len() - back]
+    let up: Vec<u64> = []
+    for i in 0..cards.len() { if cards[i].stands() { up.push(i) } }
+    for back in 1..=std.num.min(up.len(), std.num.max(d.visible, 1)) {
+        let c = cards[up[up.len() - back]]
         let shape = shaped(c, d, s.width, y, mut l, now)
         if d.relative && shape.face is .Full { if age(c.created, now, d.twelve).1 is .Some(at) { times.push(at) } }
         y = shape.rect.bottom() + BETWEEN
@@ -207,12 +209,12 @@ pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack n
         if c.face is .Capsule { continue }
         if c.time == said { c.time = "" } else { said = c.time.clone() }
     }
-    s.hidden = cards.len() - s.cards.len()
+    s.hidden = up.len() - s.cards.len()
     if s.cards.len() == 0 { return s }
     let last = s.cards[s.cards.len() - 1].rect
     let peeks = PEEK * s.sheets.len().to_i64()
     s.height = last.bottom() + peeks
-    if cards.len() >= 2 {
+    if up.len() >= 2 {
         let m = line(mut l, foot_size(d.em))
         let more = if s.hidden == 0 { "" } else { "${s.hidden} more · " }
         let w = std.num.min(measure(mut l, more, foot_size(d.em)) + measure(mut l, CLEAR_ALL, foot_size(d.em)) + 2 * PILL_PAD, s.width)
