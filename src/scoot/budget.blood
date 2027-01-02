@@ -40,16 +40,17 @@ pub fn scoot.world.Piece.cost(x: scoot.world.Piece, copies: bool) -> i64 {
     PIECE + worn + area * (16 + if sideways { 4 * std.num.min(read, scoot.paint.FEW_ASIDE) } else { 2 * std.num.min(read, scoot.paint.FEW) }) + MIXED_ROW * rows
 }
 
-/// What a client's pieces cost in a frame.
+/// What a client's pieces cost in a frame, but for those that are `sure`.
 @derive(Copy)
 struct Share {
     client: u32
-    /// All of them, those that are not hidden, and those that stay.
+    /// All of them, and then those that stay.
     all: i64 = 0
-    seen: i64 = 0
     kept: i64 = 0
-    /// What it may cost at most.
+    /// What those that stay may cost at most.
     most: i64 = 0
+    /// What its sure ones cost.
+    sure: i64 = 0
     /// No more of it is drawn.
     shut: bool = false
 }
@@ -68,73 +69,80 @@ fn Plan.keep_affordable(mut p: Plan, w: scoot.world.World, pixels: i64) {
         sum += s.all
     }
     if fine && sum <= most * MOST_OF_ALL { return }
-    p.count_seen()
-    let spare = p.deal_out(w, most)
-    // What hides most of all that lies below.
-    let lid = scoot.world.Rect {}
-    let i = p.pieces.len()
+    let spare = p.deal_out(w, most, most * MOST_OF_ALL - p.drop_hidden(w, most))
+    let (i, k) = (p.pieces.len(), 0u64)
     while i > 0 {
         i -= 1
+        if k < p.sure.len() && p.sure[k] == i { k += 1; continue }
         let x = p.pieces[i]
-        if x.is_drawn_for_client() {
-            let s = p.shares[x.spot.client]
-            if s.all > s.most {
-                // Nobody misses what is hidden.
-                if s.shut || lid.covers(x.seen) { p.pieces[i].seen = scoot.world.Rect {}; continue }
-                let with = s.kept + x.cost(p.copies)
-                if with > s.most {
-                    // The last of its client. It is drawn if there is time to spare at all, as one
-                    // alone may take more; what is left of the share is there for the others.
-                    p.shares[x.spot.client].shut = true
-                    if !w.is_x(s.client) {
-                        spare += s.most - s.kept
-                        if spare <= 0 { p.pieces[i].seen = scoot.world.Rect {}; continue }
-                        spare -= with - s.kept
-                    }
-                }
-                p.shares[x.spot.client].kept = with
+        if !x.is_drawn_for_client() { continue }
+        let s = p.shares[x.spot.client]
+        if s.all <= s.most { continue }
+        if s.shut { p.pieces[i].seen = scoot.world.Rect {}; continue }
+        let with = s.kept + x.cost(p.copies)
+        if with > s.most {
+            // The last of its client. It is drawn if there is time to spare at all, as one
+            // alone may take more; what is left of the share is there for the others.
+            p.shares[x.spot.client].shut = true
+            if !w.is_x(s.client) {
+                spare += s.most - s.kept
+                if spare <= 0 { p.pieces[i].seen = scoot.world.Rect {}; continue }
+                spare -= with - s.kept
             }
         }
-        if x.solid.area() > lid.area() { lid = x.solid }
+        p.shares[x.spot.client].kept = with
     }
     p.pieces.retain { x => !x.seen.is_empty() }
 }
 
-/// Hidden windows take nobody's time, so they do not count for who gets how much.
-priv fn Plan.count_seen(mut p: Plan) {
-    let lid = scoot.world.Rect {}
+/// Leaves out what lies hidden: nobody misses it. What hides it is then sure to be drawn, before
+/// anything is shared out, as else there would be a hole. Returns what that costs: a client's
+/// budget at most, past which nothing counts as hidden any more.
+priv fn Plan.drop_hidden(mut p: Plan, w: scoot.world.World, most: i64) -> i64 {
+    p.sure.clear()
+    // What hides most of all that lies below.
+    let (lid, sum) = (scoot.world.Rect {}, 0i64)
     let i = p.pieces.len()
     while i > 0 {
         i -= 1
         let x = p.pieces[i]
-        if x.is_drawn_for_client() && !lid.covers(x.seen) { p.shares[x.spot.client].seen += x.cost(p.copies) }
-        if x.solid.area() > lid.area() { lid = x.solid }
+        let ours = !x.is_drawn_for_client()
+        if !ours && lid.covers(x.seen) {
+            p.shares[x.spot.client].all -= x.cost(p.copies)
+            p.pieces[i].seen = scoot.world.Rect {}
+            continue
+        }
+        if x.solid.area() <= lid.area() { continue }
+        if !ours {
+            let (cost, s) = (x.cost(p.copies), p.shares[x.spot.client])
+            if if w.is_x(s.client) { s.sure + cost > most } else { sum + cost > most } { continue }
+            if !w.is_x(s.client) { sum += cost }
+            p.shares[x.spot.client].all -= cost
+            p.shares[x.spot.client].sure += cost
+            p.sure.push(i)
+        }
+        lid = x.solid
     }
+    sum
 }
 
-/// Says what each client may cost, and returns what is left. Who needs least is served first, and
-/// whole; who needs more than half of its budget shares with its like. So many that pile up take
-/// from each other, and not from a program that is as others are.
+/// Says what each client may cost of `all` that is left, and returns what nobody needs. All have the
+/// same, and what one does not need goes to the others: many that pile up take from each other, and
+/// not from a program that needs little.
 /// Bounded: `i` is below the length.
-priv fn Plan.deal_out(mut p: Plan, w: scoot.world.World, most: i64) -> i64 {
+priv fn Plan.deal_out(mut p: Plan, w: scoot.world.World, most: i64, all: i64) -> i64 {
     p.queue.clear()
     for c in 0..p.shares.len() {
         let s = p.shares[c]
-        if w.is_x(s.client) { p.shares[c].most = most * MOST_OF_X } else if s.all > 0 { p.queue.push((std.num.min(s.seen, most), s.client)) }
+        if w.is_x(s.client) { p.shares[c].most = most * MOST_OF_X - s.sure } else if s.all > 0 { p.queue.push((std.num.min(s.all, std.num.max(most - s.sure, 0)), s.client)) }
     }
     p.queue.sort()
-    let left = most * MOST_OF_ALL
+    let left = all
     for i in 0..p.queue.len() {
         let (needs, c) = p.queue[i]
-        let even = left / (p.queue.len() - i).to_i64()
-        let gets = if needs <= left && needs <= most / 2 { needs } else { std.num.min(needs, even) }
+        let gets = std.num.min(needs, left / (p.queue.len() - i).to_i64())
         p.shares[c].most = gets
         left -= gets
-    }
-    // What lies hidden may stay where there is time for it, as it may be seen once others are left out.
-    for (_, c) in p.queue {
-        let hidden = p.shares[c].all - p.shares[c].most
-        if hidden <= left && p.shares[c].all <= most { p.shares[c].most += hidden; left -= hidden }
     }
     left
 }

@@ -74,13 +74,13 @@ test "nobody pays for another's pile" {
     assert all[0] == 1000 && all[all.len() - 2] == 1001 && all[all.len() - 1] == 1002 && all.len() < 10
 }
 
-test "what is hidden goes first, and only from who has too much" {
+test "what is hidden goes first" {
     let (p, w) = (Plan.new(), world(2))
     p.pieces.push(layer(1, 1, 1))
     p.pieces.push(layer(0, 2, 1))
     for i in 0..20u64 { p.pieces.push(scoot.world.Piece { solid: ALL, ..layer(0, i + 10, 40) }) }
     p.keep_affordable(w, W * H)
-    assert keys(p) == [1, 29]
+    assert keys(p) == [29]
 }
 
 test "many clients that pile up share what there is, and who needs little is drawn whole" {
@@ -128,6 +128,89 @@ test "windows that lie hidden below others take nothing from them" {
     p.keep_affordable(w, W * H)
     let all = keys(p)
     assert all.contains(60) && all.contains(100) && all.len() < 60
+}
+
+test "what shows once a solid picture is left out is there" {
+    let (p, w) = (Plan.new(), world(4))
+    let half = scoot.world.Rect { x1: W / 2, ..ALL }
+    for (k, under) in [(1i64, 1u64), (40, 1), (40, 9)] {
+        p.pieces.clear()
+        p.pieces.push(layer(0, 1, 1))
+        p.pieces.push(scoot.world.Piece { seen: half, whole: half, solid: half, ..layer(3, 2, 1) })
+        // Two that pile up, one of them on solid ground of its own.
+        for i in 0..under { p.pieces.push(scoot.world.Piece { solid: ALL, ..layer(1, 10 + i, k) }) }
+        for c in 1u32..3 { for i in 0..250u64 { p.pieces.push(layer(c, c.to_u64() * 1000 + i, 1)) } }
+        p.keep_affordable(w, W * H)
+        let all = keys(p)
+        let ground = false
+        for i in 0..under { if all.contains(10 + i) { ground = true } }
+        assert ground || all.contains(1) && all.contains(2)
+    }
+}
+
+/// What is drawn of client `c`.
+priv fn cost_of(p: Plan, c: u32) -> i64 {
+    let sum = 0i64
+    for x in p.pieces { if x.spot.client == c { sum += x.cost(false) } }
+    sum
+}
+
+test "what hides others has no time beside what its client and all have" {
+    let (p, w, most, plain) = (Plan.new(), world(4), W * H * MOST, layer(0, 1, 1).cost(false))
+    // Each solid picture is a little larger than the one above it.
+    for i in 0..60i64 { p.pieces.push(scoot.world.Piece { solid: scoot.world.Rect { y1: H - i * 8, ..ALL }, ..layer(0, i.to_u64() + 1, 40) }) }
+    p.keep_affordable(w, W * H)
+    assert cost_of(p, 0) <= 2 * most
+    // One that costs nearly all there is, with a pile on it.
+    p.pieces.clear()
+    p.pieces.push(scoot.world.Piece { solid: ALL, ..layer(0, 1, 40) })
+    for i in 0..250u64 { p.pieces.push(layer(0, i + 2, 1)) }
+    p.keep_affordable(w, W * H)
+    assert keys(p)[0] == 1 && cost_of(p, 0) <= most + plain
+    // What lies hidden is no need of its client: the others have what it does not use.
+    p.pieces.clear()
+    for i in 0..250u64 { p.pieces.push(layer(1, i + 1000, 1)) }
+    p.pieces.push(scoot.world.Piece { solid: ALL, ..layer(0, 1, 1) })
+    for c in 1u32..4 { for i in 0..if c == 1 { 1u64 } else { 250 } { p.pieces.push(layer(c, c.to_u64() * 1000 + i, 1)) } }
+    p.keep_affordable(w, W * H)
+    assert cost_of(p, 1) == plain && cost_of(p, 2) > most * 9 / 10 && cost_of(p, 3) > most * 9 / 10
+}
+
+test "whatever programs pile up, one that needs little is seen, and the time is kept" {
+    assert prove.flaw(verify.check(seed: 77, trials: 3000) { mut t =>
+        let n = 1 + t.pick(12)
+        let (p, w) = (Plan.new(), world(n))
+        if t.pick(4) == 0 { w.x.client = 0 }
+        for i in 0..1 + t.pick(40) {
+            let c = t.pick(n).to_u32()
+            for j in 0..1 + t.pick(1u64 << t.pick(7)) {
+                let seen = if t.bool() { ALL } else { scoot.world.Rect.sized(t.pick(600).to_i64(), t.pick(400).to_i64(), 1 + t.pick(680).to_i64(), 1 + t.pick(400).to_i64()) }
+                p.pieces.push(scoot.world.Piece { whole: seen, seen, solid: if t.pick(5) == 0 { seen } else { scoot.world.Rect {} }, transform: t.pick(2).to_i32(), ..layer(c, i * 1000 + j + 1, 1 + t.pick(40).to_i64()) })
+            }
+        }
+        let before = p.pieces.clone()
+        p.keep_affordable(w, W * H)
+        let (most, one, sum, of_x, active) = (W * H * MOST, 0i64, 0i64, 0i64, 0i64)
+        let needs: Vec<i64> = Vec.filled(n, 0)
+        for x in before { needs[x.spot.client] += x.cost(false); one = std.num.max(one, x.cost(false)) }
+        for k in needs { if k > 0 { active += 1 } }
+        for x in p.pieces { if w.is_x(x.spot.client) { of_x += x.cost(false) } else { sum += x.cost(false) } }
+        let good = sum <= most * MOST_OF_ALL + one && of_x <= most * MOST_OF_X + one
+        // Who needs no more than an even part of what is sure to be left has all that is not hidden.
+        let all = keys(p)
+        for i in 0..before.len() {
+            if needs[before[i].spot.client] > most / active || all.contains(before[i].key) { continue }
+            let hidden = false
+            for y in p.pieces { if y.solid.covers(before[i].seen) && place(before, y.key) > i { hidden = true } }
+            if !hidden { good = false }
+        }
+        good
+    }) == ""
+}
+
+priv fn place(all: Vec<scoot.world.Piece>, key: u64) -> u64 {
+    for i in 0..all.len() { if all[i].key == key { return i } }
+    0
 }
 
 test "of a pointer's picture the uppermost parts stay, and a common one stays whole" {

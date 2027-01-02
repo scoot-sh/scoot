@@ -25,6 +25,8 @@ pub struct Plan {
     /// One for each client.
     priv shares: Vec<Share> = []
     priv queue: Vec<(i64, u32)> = []
+    /// The places of pieces that are drawn whatever they cost, the highest first.
+    priv sure: Vec<u64> = []
 }
 
 pub fn Plan.new() -> Plan { Plan {} }
