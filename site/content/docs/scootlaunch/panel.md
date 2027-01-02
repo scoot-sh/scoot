@@ -172,8 +172,11 @@ its kind; a folder opens in your file manager.
 
 - Each word you type must be in the name in one piece: `tax 2026` finds
   `Tax return 2026.pdf`, `txrtn` does not.
-- Names that begin with what you typed come first, then the newest. Up to
-  12 are listed.
+- A name that is what you typed comes first, then names that begin with it,
+  then those with a word that does, then the rest; of names alike in that, the
+  newest. Up to 12 are listed.
+- A slow disk may answer in parts. A file already on the first row stays
+  there, so Enter opens what you saw.
 - The folders are read again each time, from the first letter you type
   until the panel closes. Nothing is indexed and nothing stays running.
 
@@ -183,9 +186,12 @@ Left out:
 - `node_modules`, `__pycache__`, `venv` and `site-packages`, folders marked
   as caches (`CACHEDIR.TAG`), and `target`, `build`, `dist` and `vendor` in
   a git repository;
-- network disks mounted below your home folder;
+- network disks mounted below your home folder, and other file systems that
+  may hang, such as FUSE mounts;
+- files and folders whose name is not valid UTF-8;
 - what links lead to (the link itself is found);
-- anything more than 12 folders deep, or past the first 100,000 files.
+- anything more than 12 folders deep, or past the first 100,000 files or 10 seconds of
+  reading.
 
 Without `xdg-open` on `PATH` no files are listed. They never appear in
 `--run`, `--windows`, `--dmenu` or `--query`.

@@ -44,14 +44,14 @@
 >>>>
 
 <<<< scootlaunch/scan.blood
-        if count == MOST { return }
+        if count == MOST { break }
 ====
 >>>>
 
 <<<< scootlaunch/scan.blood
-    if w.size > 4 && (w.new || more && (!reads || now >= w.last + AGAIN_NS)) {
+    if w.size > 4 && (!reads || now >= w.first) && (w.new || more && (!reads || now >= w.last + AGAIN_NS)) {
 ====
-    if w.size > 4 && (w.new) {
+    if w.size > 4 && (!reads || now >= w.first) && (w.new) {
 >>>>
 
 <<<< scootlaunch/scan.blood
@@ -97,4 +97,45 @@
 <<<< scootlaunch/rank.blood
             if row.typed && scootlaunch.scan.fit(t.chars.view_of()[field.from..field.to], f.query) == 0 { continue }
 ====
+>>>>
+
+<<<< scootlaunch/scan.blood
+            if asked == STEP { asked = 0; whole = std.sys.Clock.now() < until }
+====
+            if asked == STEP { asked = 0; if std.sys.Clock.now() >= until { break } }
+>>>>
+
+<<<< scootlaunch/scan.blood
+        if left == 0 { break }
+====
+>>>>
+
+<<<< scootlaunch/scan.blood
+    if w.size > 4 && (!reads || now >= w.first) && (w.new ||
+====
+    if w.size > 4 && (w.new ||
+>>>>
+
+<<<< scootlaunch/scan.blood
+        let from: u64 = if folder.starts_with("\u{2026}/") { 4 } else if folder.starts_with("/") { 1 } else { 0 }
+====
+        let from: u64 = if folder.starts_with("\u{2026}/") { 5 } else if folder.starts_with("/") { 1 } else { 0 }
+>>>>
+
+<<<< scootlaunch/scan.blood
+    while folder.char_count() > PLACE {
+====
+    while folder.len() > PLACE {
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.filed_for.view_of().eq(u.line.view()) && u.order.len() > 0
+====
+    if u.order.len() > 0
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.filed_for.view_of().eq(u.line.view()) && u.order.len() > 0 && u.is_file(u.at(0).0) {
+====
+    if false {
 >>>>

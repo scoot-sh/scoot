@@ -11,6 +11,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
     if words.len() == 2 && words[0] == scan.WORD {
         // It may be held up by a disk, and whoever reads what the panel says waits for the last who can.
         for fd in [1i32, 2] { std.os.close_quiet(std.os.from_raw(fd)) }
+        let _ = provide { scootkit.sys.Sys } { scootkit.sys.Sys.close_range(3, 0xffff_ffff, 0) ?? 0 }
         scootkit.base.fill_std()
         return provide { scootkit.sys.Sys } { scan.serve(words[1], 0) }
     }

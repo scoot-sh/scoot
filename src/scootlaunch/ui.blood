@@ -54,6 +54,8 @@ pub struct Ui {
     priv files: Option<u64> = .None
     /// So many of them are filled.
     priv filed: u64 = 0
+    /// What was typed when they were found.
+    priv filed_for: Vec<u8> = []
     /// The table's row for the answer to a typed sum, where those are answered.
     priv answer: Option<u64> = .None
 }
@@ -100,10 +102,21 @@ pub fn Ui.takes_files(mut u: Ui) {
 /// What the id of a file's row begins with; its path follows.
 pub const FILE: str = "file:"
 
-/// Lists `hits` for what is typed. Once somebody has gone to a file, those that are there stay.
-pub fn Ui.file(mut u: Ui, hits: Vec<scootlaunch.scan.Hit>, home: str) {
+/// Lists `hits` for what is typed. Once somebody has gone to a file, those that are there
+/// stay. More for the same text leaves a file that is the first where it is: whoever
+/// presses Return gets what they saw.
+pub fn Ui.file(mut u: Ui, found: Vec<scootlaunch.scan.Hit>, home: str) {
     let .Some(first) = u.files else { return }
     if u.list.chosen > 0 && u.chosen() is .Some((e, _)) && u.is_file(e) { return }
+    let hits: Vec<scootlaunch.scan.Hit> = []
+    if u.filed_for.view_of().eq(u.line.view()) && u.order.len() > 0 && u.is_file(u.at(0).0) {
+        let e = u.at(0).0
+        hits.push(scootlaunch.scan.Hit { path: u.entries[e].id[FILE.len()..].clone(), is_folder: u.entries[e].icon == "folder" })
+    }
+    let kept = if hits.len() > 0 { hits[0].path.clone() } else { "" }
+    for h in found { if h.path != kept && hits.len() < scootlaunch.scan.MOST { hits.push(h.clone()) } }
+    u.filed_for.clear()
+    u.filed_for.push_bytes(u.line.view())
     for i in 0..hits.len() {
         let e = u.table.rows[first + i].entry
         let at = scoot_look.rfind(hits[i].path, "/") ?? 0

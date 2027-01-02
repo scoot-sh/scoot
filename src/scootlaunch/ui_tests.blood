@@ -174,6 +174,16 @@ test "files come after all others, fit what is typed, and stay where somebody we
     assert said(u) == "Notes, ;other not.txt, ~;" && u.list.chosen == 0
     u.file([], "/h")
     assert said(u) == "Notes, ;"
+    // A file that is the first stays the first for the same text, also where a later answer
+    // has others; for another text the best is.
+    assert found(mut u, "tax") == ""
+    u.file([hit("/h/tax b"), hit("/h/tax c")], "/h")
+    u.file([hit("/h/tax a"), hit("/h/tax b")], "/h")
+    assert said(u) == "tax b, ~;tax a, ~;"
+    u.file([], "/h")
+    assert said(u) == "tax b, ~;" && found(mut u, "tax ") == "file:/h/tax b "
+    u.file([hit("/h/tax a"), hit("/h/tax b")], "/h")
+    assert said(u) == "tax a, ~;tax b, ~;"
 }
 
 test "in a file's name each typed word is marked in one piece" {

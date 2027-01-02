@@ -45,9 +45,9 @@ test "files are asked for from two letters on, only the newest answer counts, an
                 r.app.act(r.app.panel.ui.key(scootkit.keysyms.DOWN, false, b""), mut r.sh, r.id, mut r.turn)
                 r.app.act(r.app.panel.ui.key(scootkit.keysyms.UP, false, b""), mut r.sh, r.id, mut r.turn)
                 assert asked(theirs) == ""
-                // Another answer to the same text, on the same rows.
+                // Another answer to the same text, on the same rows; the first stays.
                 say(theirs, 2, ["${dir}/a/tab.pdf", "${dir}/tax"])?
-                assert r.rest()? && r.listed() == "tab.pdf;tax;" && r.compare()? == ""
+                assert r.rest()? && r.listed() == "tax.pdf;tab.pdf;tax;" && r.compare()? == ""
                 r.enter()
                 assert r.app.end == .Gone(0) && r.app.panel.error == ""
                 let did = ""
@@ -58,7 +58,7 @@ test "files are asked for from two letters on, only the newest answer counts, an
                     let none = std.os.poll_batch(theirs, 1)
                     let _ = std.os.Libc.poll(mut none, std.ffi.CNfds.from_u64(1), 10)?
                 }
-                assert did == "${dir}/a/tab.pdf\n"
+                assert did == "${dir}/a/tax.pdf\n"
                 r.app.end = .Not
                 // The process is gone: nothing more is found, and nothing is lost.
                 let _ = scootkit.sys.Sys.send(theirs, b"", 0)?

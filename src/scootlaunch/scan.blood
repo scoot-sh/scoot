@@ -16,14 +16,16 @@ pub const SHORTEST: u64 = 2
 
 const MAX_FILES: u64 = 100_000
 const MAX_DEPTH: u32 = 12
-/// Of those that fit, so many are asked how new they are.
-const CANDIDATES: u64 = 256
 /// Folders are read for no longer than this.
 priv const READ_NS: u64 = 10_000_000_000
 /// So long it reads before it looks whether something was typed.
 priv const STINT_NS: u64 = 2_000_000
-/// How often a better answer is given to the same text.
+/// How often a better answer is given to the same text. Before the first, so long it
+/// reads at least, unless it is done: what is listed first stays first.
 priv const AGAIN_NS: u64 = 80_000_000
+/// So long an answer may ask files how new they are. Those not asked are old, and the
+/// next answer goes on.
+priv const TIMES_NS: u64 = 50_000_000
 /// The most of a text, and of an answer: `MOST` of the longest paths there are.
 priv const MAX_TEXT: u64 = 1024
 const MAX_ANSWER: u64 = 65_536
@@ -49,6 +51,9 @@ priv struct File {
 
 @derive(Copy)
 priv struct Fit { file: u64, score: u64, time: i64 }
+
+/// How good those that fit may be, as `fit` says it.
+priv const SCORES: u64 = 4
 
 pub struct Finds {
     priv mounts: scootkit.mounts.Mounts
@@ -135,8 +140,9 @@ priv fn Finds.path(f: Finds, i: u64) -> str {
 }
 
 /// Puts the best for `text` into `out`: for each a letter, `d` for a folder and `f` for
-/// what is none, its path and a 0.
-pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>) needs { std.os.Libc } {
+/// what is none, its path and a 0. False when it was `until` before all were asked how
+/// new they are.
+pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>, until: u64) -> bool needs { std.os.Libc, std.sys.Clock } {
     let low: Vec<u32> = []
     scootlaunch.rank.fold(text, mut low)
     f.fits.clear()
@@ -144,32 +150,49 @@ pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>) needs { std.os.L
         let score = fit(f.low.view_of()[f.files[i].low..f.files[i].low_to], low)
         if score > 0 { f.fits.push(Fit { file: i, score, time: 0 }) }
     }
-    // They were read from near to far.
-    f.fits.sort_unstable_by { a, b => b.score.cmp(a.score).then(a.file.cmp(b.file)) }
-    f.fits.truncate(CANDIDATES)
-    for k in 0..f.fits.len() {
-        let i = f.fits[k].file
-        if f.files[i].time is .None {
-            let path = f.path(i)
-            // A link tells of itself, wherever it leads.
-            f.files[i].time = .Some(try { std.sys.stat_meta(std.os.lstat_bytes(std.bytes.of_str(path))?).modified.ns } catch { std.os.Errno { .. } => GONE })
+    // The best that are there are enough: no others need a time.
+    let (left, asked, whole) = (MOST, 0u64, true)
+    for s in 0..SCORES {
+        for k in 0..f.fits.len() {
+            if f.fits[k].score != SCORES - s { continue }
+            f.fits[k].time = UNASKED
+            if !whole { continue }
+            f.fits[k].time = f.time(f.fits[k].file, mut asked)
+            if f.fits[k].time != GONE { left = left.saturating_sub(1) }
+            if asked == STEP { asked = 0; whole = std.sys.Clock.now() < until }
         }
-        f.fits[k].time = f.files[i].time ?? GONE
+        if left == 0 { break }
     }
     f.fits.sort_unstable_by { a, b => b.score.cmp(a.score).then(b.time.cmp(a.time)).then(a.file.cmp(b.file)) }
     let count: u64 = 0
     for k in 0..f.fits.len() {
-        if count == MOST { return }
+        if count == MOST { break }
         if f.fits[k].time == GONE { continue }
         let path = f.path(f.fits[k].file)
-        if out.len() + path.len() + 2 > MAX_ANSWER { return }
+        if out.len() + path.len() + 2 > MAX_ANSWER { break }
         out.push_byte(if f.files[f.fits[k].file].is_folder { 'd' } else { 'f' })
         out.push_str(path)
         out.push_byte(0)
         count += 1
     }
+    whole
 }
 
+/// When file `i` was changed. It is asked once; `asked` counts that.
+priv fn Finds.time(mut f: Finds, i: u64, mut asked: u64) -> i64 needs { std.os.Libc } {
+    if f.files[i].time is .None {
+        asked += 1
+        let path = f.path(i)
+        // A link tells of itself, wherever it leads.
+        f.files[i].time = .Some(try { std.sys.stat_meta(std.os.lstat_bytes(std.bytes.of_str(path))?).modified.ns } catch { std.os.Errno { .. } => GONE })
+    }
+    f.files[i].time ?? GONE
+}
+
+/// So many are asked between two looks at the clock.
+priv const STEP: u64 = 64
+/// The time of what was not asked yet: older than all.
+priv const UNASKED: i64 = GONE + 1
 /// The time of what is not there any more.
 priv const GONE: i64 = -0x7fff_ffff_ffff_ffff
 
@@ -191,17 +214,24 @@ pub struct Worker {
     /// When it was answered, and how many files there were then.
     priv last: u64 = 0
     priv seen: u64 = 0
+    /// Whether the last answer knew how new all are.
+    priv whole: bool = true
+    /// Before this it reads and says nothing yet; at `end` it stops reading.
+    priv first: u64
     priv end: u64
     priv out: Vec<u8> = []
 }
 
-pub fn Worker.new(home: str, socket: i32) -> Worker needs { std.sys.Clock, std.sys.Fs } { Worker { finds: Finds.new(home), socket, asked: Vec.zeroed_u8(MAX_TEXT + 4), end: std.sys.Clock.now() + READ_NS } }
+pub fn Worker.new(home: str, socket: i32) -> Worker needs { std.sys.Clock, std.sys.Fs } {
+    let now = std.sys.Clock.now()
+    Worker { finds: Finds.new(home), socket, asked: Vec.zeroed_u8(MAX_TEXT + 4), first: now + AGAIN_NS, end: now + READ_NS }
+}
 
 /// Hears, or answers and reads on. False when nobody asks any more.
 pub fn Worker.turn(mut w: Worker) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     let reads = w.finds.reads() && now < w.end
-    let more = w.size > 4 && w.finds.files.len() > w.seen
+    let more = w.size > 4 && (w.finds.files.len() > w.seen || !w.whole)
     let fds = std.os.poll_batch(w.socket, 1)
     if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), if reads || more || w.new { 0 } else { -1 }) ?? 0) > 0 {
         let n = std.os.Libc.read(w.socket, mut w.asked) catch { std.os.Errno { code } => if code == std.os.EINTR { return true } else { 0 } }
@@ -210,15 +240,16 @@ pub fn Worker.turn(mut w: Worker) -> bool needs { std.sys.Clock, std.sys.Fs, std
         w.new = true
         return true
     }
-    if w.size > 4 && (w.new || more && (!reads || now >= w.last + AGAIN_NS)) {
+    if w.size <= 4 { w.new = false }
+    if w.size > 4 && (!reads || now >= w.first) && (w.new || more && (!reads || now >= w.last + AGAIN_NS)) {
+        w.new = false
         w.last = now
         w.seen = w.finds.files.len()
         w.out.clear()
         w.out.push_bytes(w.asked.view_range(0, 4))
-        w.finds.answer(w.asked.view_of()[4..w.size], mut w.out)
+        w.whole = w.finds.answer(w.asked.view_of()[4..w.size], mut w.out, now + TIMES_NS)
         let _ = scootkit.sys.Sys.send(w.socket, w.out, scootkit.sys.MSG_NOSIGNAL) catch { std.os.Errno { .. } => return false }
     }
-    w.new = false
     while reads && w.finds.reads() && std.sys.Clock.now() < now + STINT_NS { w.finds.step() }
     true
 }
@@ -301,13 +332,15 @@ pub fn place_of(path: str, home: str) -> str {
     let folder = path[..at].clone()
     if folder == home { return "~" }
     if folder.starts_with("${home}/") { folder = "~${folder[home.len()..]}" }
-    while folder.len() > PLACE {
-        let from: u64 = if folder.starts_with("\u{2026}/") { 4 } else { 0 }
-        let cut = std.text.find(folder[from + 1..], "/") catch { std.NotFound { .. } => return folder }
-        folder = "\u{2026}${folder[from + 1 + cut..]}"
+    while folder.char_count() > PLACE {
+        // Past the slash that it begins with.
+        let from: u64 = if folder.starts_with("\u{2026}/") { 4 } else if folder.starts_with("/") { 1 } else { 0 }
+        let cut = std.text.find(folder[from..], "/") catch { std.NotFound { .. } => return folder }
+        folder = "\u{2026}${folder[from + cut..]}"
     }
     folder
 }
+/// The most letters of it.
 priv const PLACE: u64 = 36
 
 priv const KINDS: [(str, str); 7] = [
