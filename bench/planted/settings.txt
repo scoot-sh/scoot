@@ -1,0 +1,65 @@
+# What was chosen while scoot ran, and the file that keeps it (scoot/saved, scoot/keep).
+
+<<<< scoot/saved.blood  # the settings file goes before the config
+            if o.from[i] is .Config { continue }
+====
+>>>>
+
+<<<< scoot/saved.blood  # a command can be set by who can only click
+ && !(r.kind is .Words | .Command) &&
+====
+ &&
+>>>>
+
+<<<< scoot/saved.blood  # a value out of range is saved as it is
+            if !good || notes.len() > 0 {
+====
+            if !good {
+>>>>
+
+<<<< scoot/saved.blood  # an output's entry stays when it says nothing any more
+c.value is .None && !all[i].1.any({ k => k != what })
+====
+c.value is .None && all[i].1.is_empty()
+>>>>
+
+<<<< scoot/keep.blood  # what is tried is never taken back
+    if std.sys.Clock.now() < t.until_ns { return }
+====
+    if std.sys.Clock.now() < t.until_ns || t.until_ns == 0 { return }
+>>>>
+
+<<<< scoot/keep.blood  # what cannot be saved stays all the same
+        let _ = s.put_on(s.kept.whole())?
+====
+>>>>
+
+<<<< scoot/keep.blood  # a file with a mistake is written over
+        .Err(why) => fail no("refused: ${why}; mend it or delete it first")
+====
+        .Err(_) => []
+>>>>
+
+<<<< scoot/keep.blood  # a link is replaced by a file
+            real = std.sys.Fs.resolve(path)?
+====
+            let _ = std.sys.Fs.resolve(path)?
+>>>>
+
+<<<< scoot/keep.blood  # a test's session writes the user's file
+    if s.private_state { return }
+    try { s.save(text)? }
+====
+    try { s.save(text)? }
+>>>>
+
+<<<< scoot/keep.blood  # what was chosen is lost when the file gets another place
+        k.carried = text is .Ok(.Some(_))
+====
+>>>>
+
+<<<< scoot/screens.blood  # a set takes back the scales that the socket asked for
+    if !part { s.asked_scales.clear() }
+====
+    s.asked_scales.clear()
+>>>>

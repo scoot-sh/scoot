@@ -19,6 +19,7 @@ priv fn tell(reply: ipc.Response, file: Option<str>, table: bool) needs { std.sy
     match reply {
         .Error { message } => fail Failed { why: message.clone() }
         .Screenshot(shot) => picture(shot, file)?
+        .Settings(all) if table => say("${settings_table(all)}\n")?
         .Binds { bindings, skipped } if table => say("${binds_table(bindings, skipped)}\n")?
         _ => {
             // Also for a reader who only looks at the JSON.

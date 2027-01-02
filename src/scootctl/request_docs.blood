@@ -6,7 +6,7 @@ namespace scootctl
 pub enum Verb {
     Version, Outputs, Windows, Reload, Keyboard, Locked, Lock, Switcher, Binds, OutputPower, OutputScale,
     Action, Screenshot, Toast, Agent, Pointer, Key, Type, ToWindow, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
-    ShortcutUnregister, Shortcuts, ShortcutBind
+    ShortcutUnregister, Shortcuts, ShortcutBind, Settings, Set, Unset
 }
 
 pub struct RequestDoc { pub syntax: str, pub description: str, pub example: str, pub reply: str }
@@ -174,6 +174,24 @@ pub fn Verb.doc(v: Verb) -> RequestDoc {
             description: "bind a registered shortcut to a user chord (or reset it to unbound)"
             example: "scoot msg shortcut-bind org.obs-studio toggle-record super+ctrl+r"
             reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+        }
+        .Settings => RequestDoc {
+            syntax: "settings [--json]"
+            description: "what `set` can set: each setting, its value and what set it, plus the file it is saved in"
+            example: "scoot msg settings"
+            reply: "an aligned table (or `{\"type\":\"settings\",...}` with --json)"
+        }
+        .Set => RequestDoc {
+            syntax: "set KEY VALUE [KEY VALUE...] [--try MS] | set --keep | set --undo"
+            description: "change settings now and save them in the settings file (--try: take them back after MS unless `set --keep` comes)"
+            example: "scoot msg set touchpad.tap false"
+            reply: "`{\"type\":\"reloaded\",...,\"scope\":\"settings\"}`"
+        }
+        .Unset => RequestDoc {
+            syntax: "unset KEY..."
+            description: "take settings out of the settings file, so that the look or the default counts again"
+            example: "scoot msg unset touchpad.tap"
+            reply: "`{\"type\":\"reloaded\",...,\"scope\":\"settings\"}`"
         }
     }
 }

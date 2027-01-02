@@ -107,15 +107,15 @@ priv fn sum(text: str) -> str {
 
 test "the long pages are the Rust program's to the letter" {
     // Of its output: length, and h = h * 31 + byte in 32 bits.
-    assert sum(usage()) == "7630 1323729885"
-    assert sum(page(["--json"])) == "14610 2972318867"
+    assert sum(usage()) == "8301 442144165"
+    assert sum(page(["--json"])) == "15596 411232737"
     assert sum("${LOOK_HELP}\n") == "12614 175076271"
 }
 
 test "the help for programs is JSON" {
     let doc = std.json.Doc.parse(page(["--json"]))?
     let root = doc.root()
-    assert root.get("requests") is .Some(r) && r.len() == 27
+    assert root.get("requests") is .Some(r) && r.len() == 30
     assert root.get("actions") is .Some(a) && a.len() == 39
     assert root.get("topics") is .Some(t) && t.len() == 4
 }

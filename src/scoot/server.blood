@@ -96,6 +96,10 @@ pub struct Server {
     priv odd_binds: Vec<str> = []
     /// The scales the socket asked for by output, until the next reload.
     priv asked_scales: Vec<(str, i64)> = []
+    /// What was chosen here, under the config's text.
+    priv kept: scoot.saved.Kept = scoot.saved.Kept {}
+    /// The program that brings it to its disk; none in a test.
+    pub flusher: str = ""
     /// How large an output is that the config says nothing of.
     size: (i64, i64)
     /// Where tests plug outputs in and out, and how many have come.
@@ -258,6 +262,8 @@ pub enum Source {
     /// A change of look says something, ends or takes too long, or one is to
     /// be undone.
     Look
+    /// Settings that were only tried are taken back.
+    Settings
     /// The program that shows the wallpaper ends, or takes too long.
     Wallpaper
     /// A disk that did not answer does.
@@ -295,6 +301,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     }
     s.mind_ramps()
     if s.changes.due() is .Some(_) { s.mind_change() }
+    if s.kept.trial is .Some(_) { s.mind_settings() }
     if !s.paper.sent.is_empty() || !s.paper.owed.is_empty() { s.mind_wallpaper() }
     s.mind_lock()
     if s.trial.child.pid != 0 { s.hear_trial() }
@@ -355,7 +362,7 @@ priv fn Server.meet(mut s: Server, who: Source, how: u32, stop: i32, mut came: C
         .Fence(key) => s.pass(key)
         .X(part) => s.hear_x(part, how)
         .Ear(i) => { s.heard[i] = true }
-        .Clients | .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Agent | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Closer | .Look | .Wallpaper | .Disk => {}
+        .Clients | .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Agent | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Closer | .Look | .Settings | .Wallpaper | .Disk => {}
     }
 }
 
@@ -413,6 +420,7 @@ fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, 
         turn.on(w.child.ended, scootkit.turn.IN, .Look)
     }
     if s.changes.due() is .Some(at) { turn.wake(.Look, at) }
+    if s.kept.trial is .Some(t) { turn.wake(.Settings, t.until_ns) }
     for x in s.paper.sent { turn.on(x.child.ended, scootkit.turn.IN, .Wallpaper) }
     if s.paper.core.due() is .Some(at) { turn.wake(.Wallpaper, at) }
     // Not a second from each turn on: a clock on the desktop makes one every second.

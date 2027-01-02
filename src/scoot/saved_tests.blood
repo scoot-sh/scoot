@@ -1,0 +1,78 @@
+/// The settings file's text, and how it lies between the look and the config.
+namespace scoot.saved
+
+priv fn to(key: str, value: str) -> ipc.SettingChange { ipc.SettingChange { key: key.clone(), value: .Some(value.clone()) } }
+priv fn away(key: str) -> ipc.SettingChange { ipc.SettingChange { key: key.clone(), value: .None } }
+priv fn after(text: str, changes: [ipc.SettingChange]) -> str { std.text.from_utf8_lossy(edited(std.bytes.of_str(text), changes) catch { scoot.options.Refused { why } => return "no: ${why}" }) }
+priv fn read(config: str, saved: str) -> scoot.options.Options { scoot.options.parse_from(scoot.options.usual_values(), std.bytes.of_str(config), .None, std.bytes.of_str(saved)) catch { scoot.options.Refused { why } => scoot.options.Options { notes: ["refused ${why}"] } } }
+priv fn source(o: scoot.options.Options, key: str) -> str { ipc.Word.name(o.from[scoot.settings.row(key) ?? 0]).clone() }
+
+test "a change goes into the text, and the rest of it stays as it was" {
+    assert after("", [to("touchpad.tap", "false")]) == "[touchpad]\ntap = false\n"
+    let mine = "# mine\n[touchpad]\ntap = true # keep\nspeed = 0.5\n\n[odd]\nx = 1\n"
+    assert after(mine, [to("touchpad.tap", "false")]) == mine.replace("tap = true", "tap = false")
+    assert after(mine, [away("touchpad.speed"), away("mouse.speed")]) == mine.replace("speed = 0.5\n", "")
+    assert after("", [to("keyboard.layout", "us,\"de")]).contains("layout = \"us,\\\"de\"")
+}
+
+test "an output gets an entry, and loses it with its last setting" {
+    let one = after("", [to("outputs.DP-1.scale", "1.5")])
+    assert one == "[[outputs]]\nname = \"DP-1\"\nscale = 1.5\n"
+    let two = after(one, [to("outputs.DP-1.mode", "1920x1080"), to("outputs.a.b.position", "-1920,0")])
+    let o = read("", two)
+    assert o.notes.is_empty() && o.outputs.len() == 2 && o.outputs[0].mode == .Some((1920, 1080)) && o.outputs[0].scale == .Some(180) && o.outputs[1].name == "a.b" && o.outputs[1].position == .Some((-1920, 0))
+    assert !after(two, [away("outputs.a.b.position")]).contains("a.b") && after(two, [away("outputs.DP-1.scale")]).contains("1920x1080")
+    assert after("", [away("outputs.DP-1.scale")]) == ""
+}
+
+test "what is wrong is not written, and why is told" {
+    let odd: Vec<str> = []
+    for (key, value, why) in [
+        ("mouse.speed", "fast", "a number"), ("mouse.speed", "5", "outside -1.0 to 1.0"), ("mouse.speed", "nan", "finite"), ("touchpad.tap", "yes", "true or false"),
+        ("touchpad.tap", "true\n[x]", "true or false"), ("mouse.acceleration", "x", "not one of"), ("toast.duration", "1", "outside"), ("appearance.cursor_color", "red", "no color"),
+        ("outputs.DP-1.scale", "9", "from 0.5 to 4"), ("outputs.DP-1.scale", "nan", "from 0.5"), ("outputs.DP-1.mode", "big", "WxH"), ("outputs.DP-1.position", "1", "X,Y"), ("outputs.DP-1.position", "1,99999999999", "X,Y"),
+        ("outputs..scale", "1", "no setting"), ("outputs.DP-1.name", "1", "no setting"), ("nope", "1", "no setting"), ("lock.command", "x", "only be set in config.toml"),
+        ("tty.gpu", "x", "only be set"), ("settings.file", "/x", "only be set"), ("autostart.commands", "x", "only be set"),
+    ] {
+        let said = after("", [to(key, value)])
+        if !(said.starts_with("no: ") && said.contains(why) && !said.contains("; using")) { odd.push("${key} ${value}: ${said}") }
+    }
+    assert scootctl.joined(odd, "\n") == ""
+    assert after("[touchpad\n", [to("touchpad.tap", "true")]).starts_with("no: line 1")
+}
+
+test "every setting can be set to what it is" {
+    for r in scoot.settings.ROWS {
+        if !settable(r) { continue }
+        let v = if r.usual.starts_with("\"") { r.usual[1..r.usual.len() - 1].clone() } else { r.usual.clone() }
+        let text = after("", [to(r.name, v)])
+        let o = read("", text)
+        assert !text.starts_with("no: ") && o.notes.is_empty() && source(o, r.name) == "settings"
+    }
+}
+
+test "the config goes before it, key by key" {
+    let o = read("[touchpad]\ntap = true\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n", "[touchpad]\ntap = false\nspeed = 0.5\n[mouse]\nspeed = -0.5\n[[outputs]]\nname = \"DP-1\"\nscale = 1\nposition = [5, 6]\n[[outputs]]\nname = \"DP-2\"\nscale = 1.5\n")
+    assert o.notes.is_empty() && o.pointing.tap && o.pointing.touchpad.speed == 0.5 && o.pointing.mouse.speed == -0.5
+    assert source(o, "touchpad.tap") == "config" && source(o, "touchpad.speed") == "settings" && source(o, "layout.gap") == "default"
+    assert o.outputs.len() == 2 && o.outputs[0].scale == .Some(240) && o.outputs[0].position == .Some((5, 6)) && o.outputs[1].scale == .Some(180)
+    assert o.fixed == ["outputs.DP-1.scale"]
+}
+
+test "a wrong line in it costs that line, and never the config" {
+    let o = read("[layout]\ngap = 20\n", "x = 1\n[touchpad]\ntap = 3\nnope = 1\nspeed = 0.5\n[lock]\ncommand = [\"evil\"]\n[mouse]\nspeed = 7\n[outputs]\nname = 1\n[binds]\n\"super+t\" = \"quit\"\n")
+    assert o.layout.gap == 20 && o.pointing.touchpad.speed == 0.5 && o.pointing.mouse.speed == 1.0 && o.lock == read("", "").lock && o.binds.is_empty()
+    let text = scootctl.joined(o.notes, "\n")
+    for part in ["`x` is no table", "touchpad.tap takes true or false", "no setting `touchpad.nope`", "`lock.command` can only be set in config.toml", "mouse.speed 7", "outputs must be tables", "binds."] { assert text.contains(part) }
+    assert o.notes.len() == 7
+    let bad = read("[layout]\ngap = 20\n", "[touchpad\n")
+    assert bad.layout.gap == 20 && bad.notes.len() == 1
+    for odd in ["outputs = 3\n", "outputs = [1, {}]\n", "[[outputs]]\nscale = 1\n", "[[outputs]]\nname = \"a\"\nscale = \"x\"\n"] { assert read("", odd).outputs.is_empty() }
+}
+
+test "it goes before the look" {
+    let under = scoot.worn.sheet(std.bytes.of_str("[appearance]\ncursor_size = 30\nfocus_ring_width = 2\n"))?
+    let o = scoot.options.parse_from(scoot.options.usual_values(), [], .Some(under), std.bytes.of_str("[appearance]\ncursor_size = 40\n"))?
+    assert o.pointer.size == 40 && o.look.ring == 2 && source(o, "appearance.cursor_size") == "settings" && source(o, "appearance.focus_ring_width") == "look"
+    assert o.shadowed == ["appearance.cursor_size"]
+}

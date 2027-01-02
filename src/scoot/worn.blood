@@ -171,7 +171,10 @@ fn lay_under(s: scoot.worn.Sheet, mut entries: Vec<toml.Entry>, mut o: Options) 
                 o.invalid.push(key)
                 theirs[i].value = x.value.clone()
             }
-        } else if width && x.key == "focus_ring_inactive_width" { o.shadowed.push(key) } else { theirs.push(toml.Entry { key: x.key.clone(), value: x.value.clone() }) }
+        } else if width && x.key == "focus_ring_inactive_width" { o.shadowed.push(key) } else {
+            theirs.push(toml.Entry { key: x.key.clone(), value: x.value.clone() })
+            if scoot.settings.row(key) is .Some(i) { o.from[i] = .Look }
+        }
     }
     o.shadowed.sort()
     entries[at].value = .Table { entries: theirs }

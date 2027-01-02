@@ -182,15 +182,29 @@ let
           }
         else
           cfg.settings;
+      # `settingsFile` is one line of the config: scoot itself reads and
+      # writes that file, so nothing of it is in the store and a click
+      # needs no rebuild. A `settings.file` the user wrote wins.
+      pointed =
+        if cfg.settingsFile == null || !(builtins.isAttrs (commanded.settings or { })) then
+          commanded
+        else
+          commanded
+          // {
+            settings = {
+              file = cfg.settingsFile;
+            }
+            // (commanded.settings or { });
+          };
       # A user's `{ url, hash }` images, fetched like a look's above:
       # the TOML only takes strings here, so each derivation
       # stringifies to its output path. Anything else under `wallpaper`
       # (a color, a plain string image, a non-table) renders as written.
       fetched =
-        if commanded ? wallpaper && builtins.isAttrs commanded.wallpaper then
-          commanded // { wallpaper = resolveWallpaperTable commanded.wallpaper; }
+        if pointed ? wallpaper && builtins.isAttrs pointed.wallpaper then
+          pointed // { wallpaper = resolveWallpaperTable pointed.wallpaper; }
         else
-          commanded;
+          pointed;
     in
     fetched;
 
@@ -591,6 +605,22 @@ in
       '';
     };
 
+    settingsFile = lib.mkOption {
+      # A path literal passes the type so that the assertion below can
+      # say what is wrong with it: it would be copied to the store.
+      type = lib.types.nullOr (lib.types.either lib.types.str lib.types.path);
+      default = null;
+      example = "~/dotfiles/scoot/settings.toml";
+      description = ''
+        Where `scoot msg set` and the settings window save what you
+        choose, in quotes and from `/` or `~/`: a file in your dotfiles,
+        so you can commit it. scoot writes it while it runs, so a click
+        needs no rebuild, and it makes the file if it is not there.
+        Null is `~/.config/scoot/settings.toml`. What `settings` sets
+        goes before it, key by key.
+      '';
+    };
+
     # Stylix as a source of a look (design section 5): on by default,
     # effective only when Stylix itself is in use (see `stylixPresent`
     # above) and a render binary is on hand. On, the catalog gains a
@@ -812,6 +842,21 @@ in
             in
             !(builtins.isAttrs table) || (topOk && perOk);
           message = "programs.scoot wallpaper `image` as a set needs string `url` and `hash` (hash as SRI (`sha256-...`) or hex)";
+        }
+        {
+          assertion =
+            cfg.settingsFile == null
+            || (
+              builtins.isString cfg.settingsFile
+              && (lib.hasPrefix "/" cfg.settingsFile || lib.hasPrefix "~/" cfg.settingsFile)
+              && !(lib.hasPrefix builtins.storeDir cfg.settingsFile)
+            );
+          message = ''
+            programs.scoot.settingsFile must be a path in quotes that begins
+            with / or ~/, such as "~/dotfiles/scoot/settings.toml". Without
+            the quotes Nix copies the file to its store, where scoot cannot
+            save what you choose.
+          '';
         }
       ];
 

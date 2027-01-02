@@ -16,9 +16,9 @@ re-applies live with `scoot msg reload`. No config file yet?
 `--config PATH` loads a TOML file explicitly. Without it, scoot looks
 for `$XDG_CONFIG_HOME/scoot/config.toml`, falling back to
 `~/.config/scoot/config.toml`, and runs on built-in defaults if
-neither exists. Twenty optional tables: `[layout]`, `[appearance]`,
+neither exists. Twenty-one optional tables: `[layout]`, `[appearance]`,
 `[animation]`, `[scroll]`, `[touchpad]`, `[mouse]`, `[keyboard]`, `[gestures]`, `[output]`, `[[outputs]]`, `[renderer]`, `[tty]`, `[xwayland]`, `[virtual_input]`,
-`[autostart]`, `[floating]`, `[switcher]` (see [Windows](./windows.md#configure-the-switcher)), `[wallpaper]`, `[binds]`, `[global_shortcuts]`, plus any number of
+`[autostart]`, `[floating]`, `[switcher]` (see [Windows](./windows.md#configure-the-switcher)), `[wallpaper]`, `[binds]`, `[global_shortcuts]`, `[settings]` (the [settings file](#the-settings-file)), plus any number of
 `[[window_rule]]` entries. Every field in every table is itself
 optional and defaults independently, so a config that only sets `gap`
 leaves everything else at its built-in default.
@@ -56,6 +56,49 @@ than refusing to start, except for the last case below:
 A broken config never leaves you without a session: scoot starts with
 something usable and says what's wrong in the log.
 
+## The settings file
+
+Settings you change while scoot runs go in a file of their own,
+`~/.config/scoot/settings.toml`, and take effect at once:
+
+```sh
+scoot msg set touchpad.tap false mouse.speed 0.3
+scoot msg set outputs.DP-1.scale 1.5
+scoot msg unset touchpad.tap      # back to the default
+scoot msg settings                # every setting, its value and what set it
+```
+
+scoot never writes `config.toml`. A key that `config.toml` sets wins over the
+settings file, and `set` refuses it and names the file. Everything else in
+`config.toml` keeps working as before, and you need neither file.
+
+| | |
+|---|---|
+| Can be set | Every key with one value that applies live, and the scale, mode and position of each output. Not commands, binds, rules, the wallpaper, or what needs a restart. |
+| Order | Default, then the look, then the settings file, then `config.toml`. |
+| By hand | Edit it like `config.toml`, then `scoot msg reload`. scoot keeps your comments. A line it cannot use is skipped with a warning in the log. |
+| With `--config PATH` | Nothing is saved unless that config names a file. |
+| `--headless`, `--private-look` | Changes last until the session ends and are not saved. |
+
+To keep the file with your dotfiles, name it in `config.toml`:
+
+```toml title="config.toml"
+[settings]
+file = "~/dotfiles/scoot/settings.toml"   # from / or ~/
+```
+
+If the new file does not exist, the next start or reload writes what you had
+already chosen there. With home-manager, set
+[`programs.scoot.settingsFile`](../reference/nix.md#keep-settings-in-your-dotfiles).
+
+**Try a change first.** A wrong display mode can leave you with a black screen.
+With `--try`, scoot takes the change back by itself unless you keep it:
+
+```sh
+scoot msg set outputs.DP-1.mode 2560x1440 --try 15000   # milliseconds
+scoot msg set --keep                                    # or --undo
+```
+
 ## Reloading the config
 
 Two triggers re-read the startup file and re-apply what can go live:
@@ -86,7 +129,7 @@ each applied field:
 `shadowed` lists every file key that overrides the active look (see
 [Appearance](./appearance.md#the-look-layer)); `invalid` lists file keys
 whose bad values fell back to the look's. `scope` is `"look"` for a
-look-scoped reload (below) and absent otherwise. The look itself lives at
+look-scoped reload (below), `"settings"` for a [`set`](#the-settings-file), and absent otherwise. The look itself lives at
 `$XDG_STATE_HOME/scoot/look/scoot.toml` (or
 `$SCOOT_LOOK_STATE/look/scoot.toml`); a reload that cannot read it is
 refused whole, keeping everything.

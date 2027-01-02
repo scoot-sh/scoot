@@ -17,6 +17,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     }
     if std.os.target() is .Linux {
         if provide { scootkit.sys.Sys } { scootkit.reach.helped(given) } is .Some(code) { return code }
+        if given.len() == 2 && given[0] == server.FLUSH { return server.flush_file(given[1]) }
         if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } { trial.run() } } }
         if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
     }
@@ -214,6 +215,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     s.nested = move host
     s.worn = worn
+    s.flusher = "/proc/self/exe"
     if o.xwayland { settings.switch_on(.Xwayland) }
     s.settle_state(own_state, dir, front.word)
     s.tty = move screen

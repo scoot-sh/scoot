@@ -24,10 +24,10 @@ pub enum Key {
     KeyboardLayout, KeyboardVariant, KeyboardOptions, KeyboardModel, RepeatRate, RepeatDelay, NumLock, SwitcherScope,
     SwitcherCommand, LockCommand, IdleTimeout, BeforeSleep, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
     SwipeSensitivity, ClientGestures, VirtualInput, VirtualInputBinds, Autostart, FloatingAuto,
-    FloatingModifier
+    FloatingModifier, SettingsFile
 }
 
-pub const ROWS: [Row; 74] = [
+pub const ROWS: [Row; 75] = [
     Row {
         key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
         help: """
@@ -457,10 +457,19 @@ pub const ROWS: [Row; 74] = [
         alt, ctrl or shift.
         """
     },
+    Row {
+        key: .SettingsFile, name: "settings.file", kind: .Text, usual: "\"~/.config/scoot/settings.toml\"", open: true,
+        help: """
+        Where `scoot msg set` and the settings window save what you choose
+        there. This file goes before that one, key by key, and scoot never
+        writes this one. Name another to keep it with your dotfiles: a path
+        from `/` or `~/`.
+        """
+    },
 ]
 
 /// The tables of the file, in its order.
-pub const SECTIONS: [Section; 24] = [
+pub const SECTIONS: [Section; 25] = [
     Section { name: "layout" },
     Section { name: "appearance" },
     Section { name: "output" },
@@ -490,6 +499,7 @@ pub const SECTIONS: [Section; 24] = [
     Section { name: "virtual_input" },
     Section { name: "autostart" },
     Section { name: "floating" },
+    Section { name: "settings" },
     Section { name: "wallpaper", says: .Example { text: """
         [wallpaper] -- handed to scootbg, the wallpaper daemon (its own package),
         at startup and on every reload. Leave the whole table commented out for no
@@ -526,7 +536,7 @@ pub const SECTIONS: [Section; 24] = [
 ]
 
 /// The order in which `scoot help config` names them.
-const HELP: str = "layout appearance animation accessibility toast scroll touchpad mouse keyboard gestures output outputs renderer tty xwayland virtual_input binds global_shortcuts autostart floating window_rule switcher lock wallpaper"
+const HELP: str = "layout appearance animation accessibility toast scroll touchpad mouse keyboard gestures output outputs renderer tty xwayland virtual_input binds global_shortcuts autostart floating window_rule switcher lock settings wallpaper"
 
 const HEAD: str = """
     A starting scoot config, generated from the compositor's own built-in

@@ -102,6 +102,25 @@ home-manager.inputs.nixpkgs.follows = "nixpkgs";
 Without the `follows`, the first rebuild compiles a duplicate
 dependency tree.
 
+## Keep settings in your dotfiles
+
+Settings you change while scoot runs
+([the settings file](../scoot/configure.md#the-settings-file)) work with no
+Nix setup. To keep them in your dotfiles, name the file once:
+
+```nix title="home.nix"
+programs.scoot.settingsFile = "~/dotfiles/scoot/settings.toml";
+```
+
+Switch, then run `scoot msg reload`. scoot makes the file, with what you had
+already changed in it. From then on it writes there directly: a change needs no
+rebuild, and you commit the file when you like. Write the path in quotes;
+without them Nix would copy the file to its read-only store, and the build stops
+and says so.
+
+A key in `programs.scoot.settings` wins over that file, so leave out what you
+want to change while scoot runs.
+
 ## macOS: client only
 
 On macOS, `scoot` is client-only: `scoot msg` drives a compositor
