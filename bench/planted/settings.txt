@@ -85,7 +85,7 @@ c.value is .None && all[i].1.is_empty()
 >>>>
 
 <<<< scoot/keep.blood  # a file is written that is too large to be read
-        if whole.len() > MAX_FILE {
+        if whole.len() > MAX_FILE || text.len() > MAX_FILE {
 ====
         if false {
 >>>>
