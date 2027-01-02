@@ -142,8 +142,10 @@ test "a lock goes with the keymap only if a key there takes it off" {
 test "while the disk of the user's own layouts is silent, a layout that is none still changes nothing" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[keyboard]\nlayout = \"de\"\n")?
-        r.house.server.far = scootkit.disks.with(scootkit.reach.pretend(scoot.keys.own_places()[0], ""))
-        assert r.takes("[keyboard]\nlayout = \"nosuch\"\n")?.starts_with("|keyboard (") && r.layout() == "0 German"
+        // The home folder itself, as there may be nothing in it yet.
+        r.house.server.far = scootkit.disks.with(scootkit.reach.pretend(std.os.env("HOME") ?? "", ""))
+        let says = r.takes("[keyboard]\nlayout = \"nosuch\"\n")?
+        assert says.starts_with("|keyboard (") && says.contains("its disk does not answer; the one before stays") && r.layout() == "0 German"
         assert r.takes("[keyboard]\nlayout = \"fr\"\n")? == "keyboard.layout|" && r.layout() == "0 French" && r.house.server.keyboard.bare
         r.close()
     } }

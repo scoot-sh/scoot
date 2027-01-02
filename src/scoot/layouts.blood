@@ -11,7 +11,7 @@ fn Server.take_keyboard(mut s: Server, was: scoot.options.Options, mut o: scoot.
             s.drop_boards()
             s.boards.push(k)
         } else {
-            r.refused.push("keyboard (libxkbcommon has no keymap for ${o.keyboard.shown()}; ${if s.began { "the one before stays" } else { "XKB_DEFAULT_LAYOUT or else `us` is used" }})")
+            r.refused.push("keyboard (libxkbcommon has no keymap for ${o.keyboard.shown()}${if s.far.answer(scoot.keys.own_places()) { "" } else { " without the user's own: ${scootkit.disks.SILENT}" }}; ${if s.began { "the one before stays" } else { "XKB_DEFAULT_LAYOUT or else `us` is used" }})")
             for i in 0..o.values.len() {
                 let row: view scoot.settings.Row = scoot.settings.ROWS[i]
                 if row.key is .KeyboardModel | .KeyboardLayout | .KeyboardVariant | .KeyboardOptions { o.values[i] = was.values[i].clone() }
@@ -50,11 +50,13 @@ fn Server.drop_boards(mut s: Server) needs { scoot.keys.Xkb } {
 }
 
 /// The next layout, or the one before, and around.
+/// Bounded: a keymap has 1 to 4 layouts, and the one in use is one of them.
 fn Server.step_layout(mut s: Server, step: ipc.LayoutStep) needs { Machine } {
     let (at, n) = (s.keyboard.in_use().index, s.keyboard.choices())
     s.turn_layout(match step { .Next => (at + 1) % n, .Prev => (at + n - 1) % n })
 }
 
+/// Bounded: a keymap has at least one layout.
 fn Server.pick_layout(mut s: Server, index: u64) needs { Machine } fails { Refused } {
     let n = s.keyboard.choices()
     if index >= n.to_u64() { fail no("no keyboard layout ${index}: ${if n == 1 { "there is only 0" } else { "they are 0 to ${n - 1}" }}") }

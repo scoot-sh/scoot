@@ -97,6 +97,7 @@ fn Server.perform(mut s: Server, a: ipc.Action, mods: u32) needs { Machine, std.
 }
 
 /// The key that is held goes on with what it does.
+// Bounded: the rate is above 0, as asked in the function.
 fn Server.go_on(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(a) = std.mem.replace(mut s.hands.again, .None) else { return }
     let rate = s.world.repeat.rate
