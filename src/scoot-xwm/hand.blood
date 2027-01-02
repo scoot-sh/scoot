@@ -123,6 +123,14 @@ pub struct Hand {
     /// Where the agent was at work last in the program that the user was in: a menu there may
     /// hold the user's keyboard, and then it has what they type anywhere.
     priv shared: u32 = 0
+    /// Since when.
+    priv shared_at: u64 = 0
+    /// The window that the user went to from there, while such a menu may still open.
+    priv watched: u32 = 0
+    /// The menu, tooltip or the like that came up last, of any program.
+    popped: u32 = 0
+    /// Whether something is to let go as soon as there is a pair that can end it.
+    priv owed: bool = false
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -179,9 +187,36 @@ fn lead_no_more(mut w: Wm, window: u32) {
 /// by a key too, counts as that.
 fn come_to(mut w: Wm, window: u32) {
     lead_no_more(mut w, window)
+    watch_keyboard(mut w, 0)
     if w.hand.shared == 0 || w.hand.shared == window { return }
-    w.hand.shared = 0
     hold(mut w, Devices { pointer: THEIRS, keyboard: THEIR_KEYS }, .HeldKeys, .HeldPointer)
+    // After that, as it is a hold too.
+    if may_open_late(w, window) { watch_keyboard(mut w, window) } else { w.hand.shared = 0 }
+}
+
+/// A slow program opens its menu when the user has left. One that the user opens in another
+/// window of the same program looks no different, so that is not for long.
+priv fn may_open_late(w: Wm, window: u32) -> bool { w.now < w.hand.shared_at.saturating_add(if w.same_client(w.hand.shared, window) { A_WHILE } else { LENT }) }
+
+/// The server tells when something takes the keyboard from window `id`; 0: from none.
+priv fn watch_keyboard(mut w: Wm, id: u32) {
+    let old = w.hand.watched
+    w.hand.watched = id
+    for x in [old, id] { if index(w, x) is .Some(_) { watch(mut w, x) } }
+}
+
+/// Something holds the keyboard that window `id` had.
+fn taken(mut w: Wm, id: u32) {
+    if id == 0 || id != w.hand.watched || id != w.focused || !may_open_late(w, id) || !w.same_client(w.hand.popped, w.hand.shared) { return }
+    // Once for each menu, as a program may insist.
+    w.hand.popped = 0
+    break_holds(mut w)
+}
+
+/// The agent's input goes to where the user is.
+priv fn share(mut w: Wm, window: u32) {
+    w.hand.shared = window
+    w.hand.shared_at = w.now
 }
 
 /// The user's pointer moves over a window: its program asks where that is, unless the agent
@@ -235,7 +270,7 @@ pub fn Wm.lend_presses(mut w: Wm, window: u32, move presses: Vec<Press>, back: B
 /// The user's own keyboard plays such input in a window.
 pub fn Wm.note_own_keys(mut w: Wm, window: u32) {
     note_loan(mut w, window)
-    w.hand.shared = window
+    share(mut w, window)
     // Only a pair's keyboard can end what a menu that this opens holds.
     if !(w.phase is .Ready) || !w.hand.is_able() || !(w.hand.step is .Rest) || w.hand.asked || breaking_pair(w) is .Some(_) { return }
     if gone_pair(w) is .Some(k) { make(mut w, k) } else if w.hand.pairs.is_empty() {
@@ -389,6 +424,7 @@ fn hand_answered(mut w: Wm, a: HandAsk, b: [u8]) {
             if b.len() > 40 { set_map(mut w, b) }
             if w.hand.stale { w.hand.stale = false; ask_map(mut w) } else if w.hand.step is .Learning {
                 w.hand.step = .Rest
+                if w.hand.owed { w.hand.owed = false; break_holds(mut w) }
                 // No menu can hold a new one.
                 if !w.hand.errands.is_empty() { w.hand.pairs[k].whose = w.hand.errands[0].window; w.hand.held = 0 }
             }
@@ -534,7 +570,7 @@ priv fn breaking_pair(w: Wm) -> Option<u64> { w.hand.pairs.find_index({ p => p.t
 
 /// Ends what holds a pair, or the user's. That is all there is, so it is asked first.
 priv fn break_holds(mut w: Wm) {
-    let Some(k) = breaking_pair(w) else { return }
+    let Some(k) = breaking_pair(w) else { w.hand.owed = !(w.hand.step is .Rest); return }
     if w.hand.breaker == 0 { return }
     let (to, key) = (w.hand.pairs[k].devices.played, w.hand.breaker)
     play(mut w, to, DOWN, key)
@@ -697,7 +733,7 @@ priv fn perform(mut w: Wm, k: u64, e: Errand) {
     // Toolkits that hear one keyboard leave take that for both: the user's comes again, to
     // where it was, or to the window if that is no more.
     if !own || e.keys.is_empty() { return }
-    w.hand.shared = id
+    share(mut w, id)
     w.out.focus(0)
     w.out.focus(w.focused)
     if w.hand.put == w.focused && w.hand.focus > 1 && w.hand.focus != w.focused { w.out.focus(w.hand.focus) }
@@ -707,7 +743,7 @@ priv fn perform(mut w: Wm, k: u64, e: Errand) {
 priv fn press_for_user(mut w: Wm) {
     let .Some(e) = w.hand.errands.try_remove(0) else { return }
     w.hand.held = 0
-    if e.window == w.focused { w.hand.shared = e.window }
+    if e.window == w.focused { share(mut w, e.window) }
     for p in e.presses { press(mut w, 0, e.window, p, e.back) }
     w.hand.landing += 1
     w.out.begin(43, 0)

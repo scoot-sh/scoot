@@ -369,8 +369,10 @@ let _ = other
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened has what the user types elsewhere
     if w.hand.shared == 0 || w.hand.shared == window { return }
+    hold
 ====
     if w.hand.shared == 0 || w.hand.shared != 0 { return }
+    hold
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened has what the user types in another window of its program
@@ -396,7 +398,7 @@ const LEAST_TYPES: u8 = 1
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened by a key has what the user types elsewhere
-    w.hand.shared = id
+    share(mut w, id)
 ====
 >>>>
 
@@ -439,12 +441,12 @@ w.x.wm.same_client(w.x.pressed, own)
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened by the user's own keyboard has what they type elsewhere
-    w.hand.shared = window
+    share(mut w, window)
 ====
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu that the agent opened by a click has what the user types elsewhere
-    if e.window == w.focused { w.hand.shared = e.window }
+    if e.window == w.focused { share(mut w, e.window) }
 ====
 >>>>
 
@@ -477,4 +479,39 @@ p.button != 0
         w.hand.pairs.push(Pair {})
         make(mut w, 0)
 ====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a slow program's menu has what the user types after they left
+    if may_open_late(w, window) { watch_keyboard(mut w, window) } else
+====
+    if false { watch_keyboard(mut w, window) } else
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that the user opens themselves is closed after they left the agent's
+ || !w.same_client(w.hand.popped, w.hand.shared) { return }
+====
+ { return }
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu of the user's in another window of the program is closed long after
+{ A_WHILE } else { LENT }
+====
+{ LENT } else { LENT }
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a menu that opens before the first pair is there has the keyboard for good
+                if w.hand.owed { w.hand.owed = false; break_holds(mut w) }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # who is asked once whether it holds the keyboard is asked for ever
+else { w.hand.shared = 0 }
+====
+else { w.hand.owed = false }
+>>>>
+
+<<<< scoot-xwm/hand.blood  # what the user types in one window is told of for ever
+    for x in [old, id] {
+====
+    for x in [id] {
 >>>>

@@ -164,7 +164,7 @@ pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
             _ => {
                 // The keys that are down leave no room for a number.
                 if m[0] & 0x7f != KEYS_DOWN { w.seen = reached(w, u16_at(m, 2)) }
-                if w.hand.xkb_event != 0 && m[0] == w.hand.xkb_event { map_changed(mut w) } else { happened(mut w, event(m, w.owners)) }
+                if w.hand.xkb_event != 0 && m[0] == w.hand.xkb_event { map_changed(mut w) } else if m[0] & 0x7f == 10 { if m[8] == 1 { taken(mut w, u32_at(m, 4)) } } else { happened(mut w, event(m, w.owners)) }
             }
         }
     }
@@ -413,7 +413,10 @@ fn is_own(w: Wm, id: u32) -> bool { id == w.root || id & ~w.mask == w.base }
 priv fn happened(mut w: Wm, e: Event) {
     match e {
         .MapWanted(id) => if !is_own(w, id) { wanted(mut w, id) }
-        .Mapped { window, loose } => if loose && !is_own(w, window) && index(w, window) is .None { came_loose(mut w, window) }
+        .Mapped { window, loose } => if loose && !is_own(w, window) {
+            if w.hand.shared != 0 { w.hand.popped = window }
+            if index(w, window) is .None { came_loose(mut w, window) }
+        }
         .Unmapped { window, forged } => {
             w.unmaps.retain({ s => s >= w.seen })
             if !forged && w.unmaps.contains(w.seen) { return }

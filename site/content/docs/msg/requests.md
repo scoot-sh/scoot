@@ -170,6 +170,7 @@ It is refused, with an `error` that says why and no input sent, when:
 | The session is locked. | Wait until it is unlocked. |
 | The window is an X11 window and the X server lacks XInput 2.2, XTEST or XKB. Every current `Xwayland` has them. | Focus it, then use `key`, `type` or `pointer`. |
 | A mouse button or a pointer lock is held in the same program, or something is being dragged anywhere (clicks and scrolls only). | Try again when it is let go. |
+| The window is an X11 window, and you are in another window of the same program (keys and clicks only). | Wait until you are elsewhere, or focus it. |
 | The program takes no keyboard, or no pointer. | Use the other one. |
 | The program has not read the input it was sent before. | Wait until it is no longer busy. |
 | Nothing of the window is at `X` `Y`, or it has shown nothing yet. | Look at its `rect` again. |
@@ -196,12 +197,16 @@ X11 windows (`--xwayland`) take the same input, with a few differences:
   in any other X11 program.
 - The other windows of the program you are in take only a scroll. Keys and
   clicks for them are refused, since a menu they open would take what you type.
+  That includes a dialog that such input opened there: the agent has to focus
+  it first.
 - While a menu that such input opened is up in the window you are in, it hears
   what you type, as if you had opened it. When you go to another X11 window,
-  the menu stays but stops holding the keyboard and the pointer. Any other X11
-  menu that is open then stops too.
+  the menu stays but stops holding the keyboard and the pointer, and so does one
+  that opens up to 10 seconds after the input. A letter typed in the moment
+  between can be lost. Any other X11 menu that is open then stops too.
 - While menus that such input opened are up in six X11 programs, a seventh gets
-  nothing, though the answer is `ok`.
+  nothing, though the answer is `ok`. So does a window when you come to another
+  one of its program in the moment after the answer.
 
 ## What the replies carry
 

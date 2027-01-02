@@ -243,6 +243,68 @@ test "a menu that the agent opened where the user was has nothing of what is typ
     }
 }
 
+/// A menu of the client of `of` comes up and takes the keyboard from `id`.
+priv fn opens(mut t: Toy, of: u32, id: u32) {
+    let menu = of + 100
+    if t.find(menu) is .Some(_) { t.destroy(menu) }
+    t.create(menu, Box4 { x: 120, y: 40, w: 60, h: 60 })
+    t.panes[t.find(menu) ?? 0].loose = true
+    t.map(menu, false)
+    t.holder = of
+    t.event(id, FOCUSES, 10, 3, [id, 1])
+    t.run()
+}
+
+test "a menu that a slow program opens after the user left has nothing of what they type" {
+    for (to, late, of, ends) in [(APP, 0u64, OTHER, true), (APP, LENT - 1, OTHER, true), (APP, LENT, OTHER, false), (APP, 0, APP, false), (OTHER + 40, 0, OTHER, true), (OTHER + 40, A_WHILE, OTHER, false)] {
+        let t = two()
+        let _ = beside(mut t, OTHER)
+        t.w.note_own_keys(OTHER)
+        assert rest(mut t) == ""
+        t.w.focus(to)
+        assert rest(mut t) == "" && t.broke == 0
+        t.w.now += late
+        opens(mut t, of, to)
+        assert rest(mut t) == "" && (t.holder == 0) == ends
+        // Once for each.
+        let before = t.broke
+        t.event(to, FOCUSES, 10, 3, [to, 1])
+        t.run()
+        assert t.broke == before
+        opens(mut t, of, to)
+        assert rest(mut t) == "" && (t.broke > before) == ends
+        // Back in the program, a menu is one to type in.
+        t.holder = 0
+        t.w.focus(OTHER)
+        assert rest(mut t) == ""
+        opens(mut t, OTHER, OTHER)
+        assert rest(mut t) == "" && t.holder == OTHER
+    }
+}
+
+test "a window is watched for a menu only as long as one may open, and asked for once after" {
+    let t = two()
+    t.w.note_own_keys(OTHER)
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.panes[t.find(APP) ?? 0].mask & FOCUSES != 0
+    t.w.now += LENT
+    t.holder = OTHER
+    let more = beside(mut t, APP)
+    t.w.focus(more)
+    assert rest(mut t) == "" && t.holder == 0 && [APP, more].all({ id => t.panes[t.find(id) ?? 0].mask == PROPERTY })
+    t.holder = APP
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.holder == APP
+}
+
+test "a menu that is there before the first pair of devices lets go once that is" {
+    let t = two()
+    t.w.note_own_keys(OTHER)
+    t.holder = OTHER
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.holder == 0 && t.made == 1
+}
+
 test "a keymap that is too long is not sent at all, as the server could read no more" {
     let w = Wm.new()
     let b: Vec<u8> = Vec.filled<u8>(40 + 100 * (8 + 255 * 8), 0)

@@ -519,10 +519,11 @@ priv fn serve(mut w: Wm, r: Request) {
 /// Has the server tell of all that is wanted of a window now. What is asked for
 /// takes the place of what was: the screen's own must never go, or no window is
 /// shown any more.
-priv fn watch(mut w: Wm, window: u32) {
+fn watch(mut w: Wm, window: u32) {
     let events: u32 = 0
     if window == w.root { events = ON_ROOT } else if index(w, window) is .Some(i) && !w.windows[i].is_loose() { events = PROPERTY }
     if w.picks.outgoing.any({ x => x.parts && x.asker == window }) { events |= PROPERTY }
+    if w.hand.watched == window { events |= FOCUSES }
     w.out.select(window, events)
 }
 
