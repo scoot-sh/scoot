@@ -106,8 +106,9 @@ if a.held { return }
 >>>>
 
 <<<< scootlaunch/rank.blood
-        if row.off { continue }
+        if row.off || row.emoji != emoji { continue }
 ====
+        if row.emoji != emoji { continue }
 >>>>
 
 <<<< scootlaunch/rank.blood

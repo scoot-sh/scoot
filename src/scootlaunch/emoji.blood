@@ -1,0 +1,80 @@
+/// The emoji as rows to choose from, found by their names and by what else people call them.
+namespace scootlaunch.emoji
+
+/// What the id of such a row begins with; the emoji follows.
+pub const MARK: str = "emoji:"
+/// What stands before the words for one, in the list of programs.
+pub const SIGN: u8 = ':'
+
+priv const TONES: [(str, str); 5] = [("\u{1f3fb}", "light"), ("\u{1f3fc}", "medium-light"), ("\u{1f3fd}", "medium"), ("\u{1f3fe}", "medium-dark"), ("\u{1f3ff}", "dark")]
+
+/// All of them in the order of a keyboard, and after those each that has a skin tone in its five.
+pub fn entries() -> Vec<scootlaunch.entry.Entry> {
+    let lines = scootlaunch.emoji_names.ALL.split("\n")
+    let out: Vec<scootlaunch.entry.Entry> = Vec.with_capacity(lines.len() * 2)
+    for l in lines { if read(l) is .Some((form, name, words)) { out.push(row(plain(form), name, words, false)) } }
+    for l in lines {
+        let .Some((form, name, words)) = read(l) else { continue }
+        if !form.contains("~") && !form.contains("^") { continue }
+        for (tone, called) in TONES { out.push(row(form.replace("~", tone).replace("^", tone), "${name}, ${called} skin tone", words, true)) }
+    }
+    out
+}
+
+priv fn read(line: str) -> Option<(str, str, str)> {
+    let parts = line.split("|")
+    if parts.len() != 3 { return .None }
+    .Some((parts[0].clone(), parts[1].clone(), parts[2].clone()))
+}
+
+priv fn plain(form: str) -> str { form.replace("~", "").replace("^", "\u{fe0f}") }
+
+priv fn row(emoji: str, name: str, words: str, toned: bool) -> scootlaunch.entry.Entry {
+    scootlaunch.entry.Entry { id: "${MARK}${emoji}", keywords: [words.clone()], sign: emoji.clone(), name: name.clone(), aside: "Enter copies", typed: true, toned }
+}
+
+/// The emoji of an entry; "" for one that is none.
+pub fn of(id: str) -> str { if id.starts_with(MARK) { id[MARK.len()..].clone() } else { "" } }
+
+/// What a whole word, one that begins so and one that holds it count, in the name and in the
+/// other words.
+priv const IN_NAME: [i32; 3] = [500, 300, 100]
+priv const IN_WORDS: [i32; 3] = [400, 200, 50]
+/// The name and nothing else was typed.
+priv const WHOLE: i32 = 600
+
+/// How well what is typed fits an emoji, all with their letters made alike: each of its words is
+/// in the name or in the other words. -1 if one is not. Spaces alone fit any.
+pub fn score(name: [u32], words: [u32], typed: [u32]) -> i32 {
+    let (all, count, at) = (0i32, 0i32, 0u64)
+    while at < typed.len() {
+        if typed[at] == ' ' { at += 1; continue }
+        let end = at
+        while end < typed.len() && typed[end] != ' ' { end += 1 }
+        let word = typed[at..end]
+        let best = std.num.max(best(name, word, IN_NAME), best(words, word, IN_WORDS))
+        if best == 0 { return -1 }
+        // So few words are typed that the sum stays small.
+        all += best
+        count += 1
+        at = end
+    }
+    if count == 0 { return 0 }
+    if name == typed { WHOLE } else { all / count }
+}
+
+/// What `word` counts where it fits best; 0 where it is not.
+priv fn best(text: [u32], word: [u32], worth: [i32; 3]) -> i32 {
+    let out: i32 = 0
+    if word.len() > text.len() { return 0 }
+    for i in 0..text.len() - word.len() + 1 {
+        if text[i] != word[0] || text[i..i + word.len()] != word { continue }
+        if i > 0 && !splits(text[i - 1]) { out = std.num.max(out, worth[2]); continue }
+        if i + word.len() == text.len() || splits(text[i + word.len()]) { return worth[0] }
+        out = std.num.max(out, worth[1])
+    }
+    out
+}
+
+/// `medium-dark` is one word, other than `dark`.
+priv fn splits(c: u32) -> bool { c == ' ' || c == ',' || c == ':' || c == '(' || c == ')' }

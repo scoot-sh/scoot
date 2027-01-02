@@ -58,6 +58,12 @@ pub struct Ui {
     priv filed_for: Vec<u8> = []
     /// The table's row for the answer to a typed sum, where those are answered.
     priv answer: Option<u64> = .None
+    /// What was chosen before and the time, for the emoji, where those are found; and whether
+    /// nothing else is.
+    priv past: Option<(scootlaunch.history.History, u64)> = .None
+    priv only_emoji: bool = false
+    /// They are in the table: from the first time that they are asked for.
+    priv has_emoji: bool = false
 }
 
 pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64, rows: i64, of: Of, move line: secret.line.Line) -> Ui {
@@ -80,6 +86,38 @@ pub fn Ui.answers(mut u: Ui) {
     u.entries.push(scootlaunch.entry.Entry { id: ANSWER, name: "", aside: "Enter copies", sign: "=", hidden: .Some(.NoDisplay) })
     u.seen.push(false)
     u.hues.push(.Some(scootkit.hue.NONE))
+}
+
+/// From now on emoji are found: once a colon is typed before the words for them, or `only` them
+/// and without.
+pub fn Ui.takes_emoji(mut u: Ui, move past: scootlaunch.history.History, now: u64, only: bool) {
+    u.past = .Some((move past, now))
+    u.only_emoji = only
+    if only { u.search() }
+}
+
+/// Whether what is typed is words for an emoji.
+pub fn Ui.seeks_emoji(u: Ui) -> bool { u.past is .Some(_) && (u.only_emoji || !u.line.is_empty() && u.line.view()[0] == scootlaunch.emoji.SIGN) }
+
+/// Where in what is typed the words begin and end that are searched for: `:tada:` is written so
+/// in chats.
+priv fn Ui.span(u: Ui) -> (u64, u64) {
+    if !u.seeks_emoji() { return (0, u.line.view().len()) }
+    let (typed, from) = (u.line.view(), 0u64)
+    let to = typed.len()
+    while from < to && (typed[from] == ' ' || typed[from] == scootlaunch.emoji.SIGN) { from += 1 }
+    while to > from && (typed[to - 1] == ' ' || typed[to - 1] == scootlaunch.emoji.SIGN) { to -= 1 }
+    (from, to)
+}
+
+/// Puts the emoji into the table.
+priv fn Ui.learn_emoji(mut u: Ui) {
+    if u.has_emoji { return }
+    let first = u.entries.len()
+    u.entries.append_move(scootlaunch.emoji.entries())
+    if u.past is .Some((past, now)) { u.table.add(u.entries, first, past, now) }
+    for _ in first..u.entries.len() { u.seen.push(false); u.hues.push(.Some(scootkit.hue.NONE)) }
+    u.has_emoji = true
 }
 
 /// Whether the row with id `id` is to be found at all. What is listed stays.
@@ -137,7 +175,8 @@ pub fn Ui.changes(u: Ui, e: u64) -> bool { u.is_answer(e) || u.is_file(e) }
 
 /// Searches again, as more may be found now, and keeps to what was chosen.
 pub fn Ui.again(mut u: Ui) {
-    if u.line.is_empty() { return }
+    // What comes late is none of the emoji, and whoever looks through them keeps their place.
+    if u.line.is_empty() || u.seeks_emoji() { return }
     // The first is nobody's choice yet.
     let was: Option<(u64, Option<u64>)> = if u.list.chosen > 0 { u.chosen() } else { .None }
     u.search()
@@ -158,12 +197,25 @@ pub fn Ui.chosen(u: Ui) -> Option<(u64, Option<u64>)> { if u.list.at() is .Some(
 priv fn Ui.search(mut u: Ui) {
     if u.of is .Nothing { return }
     u.order.clear()
+    if u.seeks_emoji() {
+        u.learn_emoji()
+        let (from, to) = u.span()
+        u.finder.find(u.line.view()[from..to], u.table, true)
+        for r in u.finder.found { u.order.push(r) }
+        return u.found_anew()
+    }
     if u.answer is .Some(r) && scootlaunch.sum.answer(u.line.view(), mut u.entries[u.table.rows[r].entry].name) { u.order.push(r) }
     if u.of is .Lines && u.line.is_empty() { for i in 0..u.table.rows.len() { u.order.push(i) } } else { u.find() }
+    u.found_anew()
+}
+
+/// Begins at the top of what was found.
+priv fn Ui.found_anew(mut u: Ui) {
     u.list.fit(u.order.len(), u.list.rows)
     u.list.choose(0)
     u.typed.clear()
-    scootlaunch.rank.fold(u.line.view(), mut u.typed)
+    let (from, to) = u.span()
+    scootlaunch.rank.fold(u.line.view()[from..to], mut u.typed)
     u.look()
 }
 
@@ -324,7 +376,7 @@ priv fn Ui.act(mut u: Ui, keysym: u32, ctrl: bool, text: [u8]) -> Did {
     match keysym {
         scootkit.keysyms.ESCAPE => return .Cancel
         scootkit.keysyms.RETURN => {
-            if ctrl { return if u.line.is_empty() { .Nothing } else { .TakeTyped } }
+            if ctrl { return if u.line.is_empty() || u.seeks_emoji() { .Nothing } else { .TakeTyped } }
             if u.list.at() is .Some(_) { return .Take }
             return if !u.line.is_empty() && (u.of == .Lines { only: false } || u.of == .Nothing { only: false }) { .TakeTyped } else { .Nothing }
         }

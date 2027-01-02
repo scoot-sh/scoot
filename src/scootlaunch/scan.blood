@@ -140,9 +140,9 @@ priv fn Finds.path(f: Finds, i: u64) -> str {
 }
 
 /// Puts the best for `text` into `out`: for each a letter, `d` for a folder and `f` for
-/// what is none, its path and a 0. False when it was `until` before all were asked how
-/// new they are.
-pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>, until: u64) -> bool needs { std.os.Libc, std.sys.Clock } {
+/// what is none, its path and a 0. False when `ns` went by, from when they were found,
+/// before all were asked how new they are.
+pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>, ns: u64) -> bool needs { std.os.Libc, std.sys.Clock } {
     let low: Vec<u32> = []
     scootlaunch.rank.fold(text, mut low)
     f.fits.clear()
@@ -150,6 +150,7 @@ pub fn Finds.answer(mut f: Finds, text: [u8], mut out: Vec<u8>, until: u64) -> b
         let score = fit(f.low.view_of()[f.files[i].low..f.files[i].low_to], low)
         if score > 0 { f.fits.push(Fit { file: i, score, time: 0 }) }
     }
+    let until = std.sys.Clock.now().saturating_add(ns)
     // The best that are there are enough: no others need a time.
     let (left, asked, whole) = (MOST, 0u64, true)
     for s in 0..SCORES {
@@ -247,7 +248,7 @@ pub fn Worker.turn(mut w: Worker) -> bool needs { std.sys.Clock, std.sys.Fs, std
         w.seen = w.finds.files.len()
         w.out.clear()
         w.out.push_bytes(w.asked.view_range(0, 4))
-        w.whole = w.finds.answer(w.asked.view_of()[4..w.size], mut w.out, now + TIMES_NS)
+        w.whole = w.finds.answer(w.asked.view_of()[4..w.size], mut w.out, TIMES_NS)
         let _ = scootkit.sys.Sys.send(w.socket, w.out, scootkit.sys.MSG_NOSIGNAL) catch { std.os.Errno { .. } => return false }
     }
     while reads && w.finds.reads() && std.sys.Clock.now() < now + STINT_NS { w.finds.step() }

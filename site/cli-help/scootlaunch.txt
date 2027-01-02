@@ -12,6 +12,7 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
                      [--background-color RRGGBBAA ...]
        scootlaunch --run
        scootlaunch --windows
+       scootlaunch --emoji
        scootlaunch --switcher
        scootlaunch --looks
        scootlaunch --looks-msg REQUEST
@@ -44,6 +45,8 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
                          --list-executables-in-path, fuzzel's flag)
   --windows            the panel over the open windows; Enter activates the
                          chosen one (needs wlr-foreign-toplevel-management)
+  --emoji              the panel over the emoji, found by name; Enter copies
+                         the chosen one (in the launcher: type : first)
   --switcher           draw scoot's Alt+Tab window switcher; scoot starts this
                          itself on the first Alt+Tab (one instance per display)
   --looks              the look and wallpaper picker: a column per look,
@@ -69,5 +72,5 @@ their value attached (--prompt=TEXT) or as the next argument
 --config are panel options; --all, --json and --lenient modify --list
 and --query (--lenient also shapes the panel's index and --run-id).
 The dmenu flags need --dmenu; --action needs --run-id; the colors and
---layer shape the panel, --run, --windows and --dmenu alike. One command per
+--layer shape the panel, --run, --windows, --emoji and --dmenu alike. One command per
 invocation.

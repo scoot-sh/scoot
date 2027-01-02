@@ -12,11 +12,13 @@
 // `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
 // look's motion. A typed sum is answered in a first row of its own; open
 // windows, and lock, log out and the like, are found after the programs, and files last.
+// After a colon emoji are found and nothing else.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
 import { rgba } from "../tokens/color"
 import { launcherSelection } from "./drawn"
+import { emojiFor, isEmojiText } from "./emoji"
 import { filesFor } from "./files"
 import { SESSION, finds, holds } from "./session-rows"
 import { sum } from "./sum"
@@ -81,17 +83,20 @@ const answer = computed(() => sum(state.launcherQuery))
 const matches = computed(() => {
   const q = state.launcherQuery.toLowerCase()
   if (!q) return APPS.length
+  if (isEmojiText(q)) return emoji.value.length
   return (answer.value ? 1 : 0) + APPS.filter((a) => finds(q, a)).length + windows.value.length + session.value.length + files.value.length
 })
 // Found only once something is typed, windows by title.
 const windows = computed(() => {
   const q = state.launcherQuery
-  if (!q) return []
+  if (!q || isEmojiText(q)) return []
   const all = state.workspaces.flatMap((w) => w.columns.flatMap((c) => c.windows))
   return all.filter((w) => holds(q, w.title, w.app)).sort((a, b) => a.title.localeCompare(b.title))
 })
-const session = computed(() => (state.launcherQuery ? SESSION.filter((s) => holds(state.launcherQuery, s.name, ...s.words)) : []))
-const files = computed(() => filesFor(state.launcherQuery))
+const session = computed(() => (state.launcherQuery && !isEmojiText(state.launcherQuery) ? SESSION.filter((s) => holds(state.launcherQuery, s.name, ...s.words)) : []))
+const files = computed(() => (isEmojiText(state.launcherQuery) ? [] : filesFor(state.launcherQuery)))
+const emoji = computed(() => emojiFor(state.launcherQuery))
+const apps = computed(() => (isEmojiText(state.launcherQuery) ? [] : APPS))
 // What ends the session or stops the machine waits 5 s for a second Return.
 const armed = ref("")
 let forget: ReturnType<typeof setTimeout> | undefined
@@ -268,7 +273,7 @@ function tabMoves(e: KeyboardEvent) {
           <CommandItemText class="name">{{ answer }}</CommandItemText>
           <span class="kind">Enter copies</span>
         </CommandItem>
-        <CommandItem v-for="app in APPS" :key="app" :value="app" class="row" :class="{ own: !!tileStyle(app) }" :style="rowStyle(app)">
+        <CommandItem v-for="app in apps" :key="app" :value="app" class="row" :class="{ own: !!tileStyle(app) }" :style="rowStyle(app)">
           <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
           <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
@@ -288,8 +293,13 @@ function tabMoves(e: KeyboardEvent) {
           <CommandItemText class="name">{{ f.name }}</CommandItemText>
           <span class="kind">{{ f.folder }}</span>
         </CommandItem>
+        <CommandItem v-for="e in emoji" :key="e.emoji" :value="`emoji:${e.emoji}`" :keywords="[query]" class="row">
+          <span class="emoji">{{ e.emoji }}</span>
+          <CommandItemText class="name">{{ e.name }}</CommandItemText>
+          <span class="kind chosen">Enter copies</span>
+        </CommandItem>
       </CommandList>
-      <CommandEmpty class="empty">No applications</CommandEmpty>
+      <CommandEmpty class="empty">{{ isEmojiText(query) ? "No emoji" : "No applications" }}</CommandEmpty>
     </Command>
     <div v-if="hints" class="hints">
       <span><kbd>↵</kbd> Open</span><span><kbd>Ctrl</kbd><kbd>↵</kbd> Run typed</span><span><kbd>Esc</kbd> Close</span>
@@ -387,6 +397,14 @@ function tabMoves(e: KeyboardEvent) {
   font-size: 0.72em;
   font-weight: 700;
 }
+/* As wide as the tile would be. */
+.emoji {
+  width: var(--icon);
+  flex: none;
+  text-align: center;
+  font-size: calc(var(--icon) * 0.8);
+  line-height: 1;
+}
 .row[data-highlighted]:not(.own) .tile {
   background: var(--sel-text);
   color: var(--sel);
@@ -404,6 +422,10 @@ function tabMoves(e: KeyboardEvent) {
 }
 .row[data-highlighted] .kind {
   color: inherit;
+}
+/* Every row would say the same. */
+.row:not([data-highlighted]) .chosen {
+  display: none;
 }
 .name :deep(mark) {
   background: transparent;

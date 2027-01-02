@@ -20,5 +20,8 @@ the gallery (`--looks`). `rank`, `exec`, `history` and `kept` are the core that 
   20 ms of processor time for an opening that is held, and nothing while nothing changes.
 - `sum` answers what is typed, without memory, in the one row that no search finds (`Ui.answers`). An answer is copied by `copy`, a
   process of its own (`--copy`): on Wayland whoever copied must be there for each paste. The panel goes once that says it has the clipboard.
+- `emoji` makes the rows for the emoji out of `emoji_names` (written by `scripts/emoji-names`) the first time that one is looked for,
+  and says how well each fits. They stay in the one table, where a search finds either them or all else. What comes late (files, windows,
+  logind) leaves their list alone (`Ui.again`).
 - When a start fails, the panel and the answer say why.
 - `pkg/fuzzy` is not used: it orders matches otherwise than Rust.

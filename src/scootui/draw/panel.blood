@@ -231,3 +231,13 @@ pub fn tile(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, 
     let clip = scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: on.height }
     text.draw(mut on, letter, run, 0.0, x, at.y + text.baseline(run.em, at.h), scootui.draw.layer.solid(ink), clip)
 }
+
+/// An emoji where a tile would be, as large as that lets it.
+pub fn sign(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, at: scootui.draw.geom.Rect, letter: [u8], ink: scootkit.tile.Color, weight: i64) needs { std.os.Libc } {
+    let run = scootui.draw.text.Run { em: std.f32.clamp(at.w.to_f32(), 1.0, 256.0), weight }
+    let wide = text.span(letter, run)
+    if wide > at.w.to_f32() { run.em = std.f32.max((run.em * at.w.to_f32() / wide).floor(), 1.0) }
+    let x = at.x + scootui.draw.geom.less(at.w, text.measure(letter, run)) / 2
+    let clip = scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: on.height }
+    text.draw(mut on, letter, run, 0.0, x, at.y + text.baseline(run.em, at.h), scootui.draw.layer.solid(ink), clip)
+}

@@ -29,9 +29,9 @@ if r.see(b) != 0 { fail No {} }
 >>>>
 
 <<<< scootlaunch/ui.blood
-{ u.order.push(r) }
+.name) { u.order.push(r) }
 ====
-{ u.order.push(0) }
+.name) { u.order.push(0) }
 >>>>
 
 <<<< scootlaunch/ui.blood

@@ -35,6 +35,8 @@ pub struct Entry {
     pub typed: bool = false
     /// It is never the first where anything else is found.
     pub last: bool = false
+    /// An emoji with a skin tone: after all others, till it was chosen once.
+    pub toned: bool = false
 }
 
 pub const MAX_ACTIONS: u64 = 16

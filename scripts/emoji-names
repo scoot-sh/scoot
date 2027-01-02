@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""emoji-names EMOJI-TEST ANNOTATION...: writes src/scootlaunch/emoji_names.blood again.
+
+EMOJI-TEST is Unicode's emoji-test.txt, each ANNOTATION an en.xml of CLDR: of a new Unicode, with
+nixpkgs: nix build --no-link --print-out-paths --inputs-from . nixpkgs#unicode-emoji nixpkgs#cldr-annotations
+"""
+import pathlib
+import re
+import sys
+import unicodedata
+import xml.etree.ElementTree as tree
+
+SIGN = "\ufe0f"
+TONES = "\U0001f3fb\U0001f3fc\U0001f3fd\U0001f3fe\U0001f3ff"
+# What people call a country besides its name and its two letters.
+ALSO = {"gb": "uk britain", "us": "usa america", "ae": "uae", "tr": "turkey", "nl": "holland", "cz": "czech republic"}
+HEAD = '''/// The emoji, in the order of a keyboard: each a line of the emoji, its name and what else it is
+/// found by. `~` is where a skin tone goes, `^` where it takes the place of U+FE0F. Made by
+/// scripts/emoji-names from Unicode's emoji-test.txt and CLDR's annotations (NOTICE says whose).
+namespace scootlaunch.emoji_names
+
+pub const ALL: str = """
+'''
+
+
+def words_of(paths):
+    found = {}
+    for path in paths:
+        for one in tree.parse(path).getroot().iter("annotation"):
+            if one.get("type") != "tts":
+                found[one.get("cp").replace(SIGN, "")] = [w.strip() for w in one.text.split("|")]
+    return found
+
+
+def lines(test, words):
+    emoji = re.findall(r"^[0-9A-F ]+?\s*; fully-qualified\s*# (\S+) E[\d.]+ (.*)$", test, re.M)
+    known = {e for e, _ in emoji}
+    takes = {e[i - 1] for e in known for i in range(1, len(e)) if e[i] in TONES}
+    for e, name in emoji:
+        if any(t in e for t in TONES):
+            continue
+        marked = re.sub("([%s])(%s?)" % ("".join(takes), SIGN), lambda m: m[1] + ("^" if m[2] else "~"), e)
+        for form in (marked, marked.replace("\U0001f91d~", "\U0001f91d")):  # Hands that are held show no tone of their own.
+            if form != e and all(re.sub("[~^]", t, form) in known for t in TONES):
+                e = form
+                break
+        own = set(re.split(r"[ :,]+", name.lower()))
+        more = dict.fromkeys(w for k in words.get(e.replace(SIGN, "").replace("~", "").replace("^", ""), []) for w in k.split() if w.lower() not in own)
+        if all("\U0001f1e6" <= c <= "\U0001f1ff" for c in e):
+            land = "".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in e)
+            more.update(dict.fromkeys([land, *ALSO.get(land, "").split()]))
+        for w in sorted(own):  # Without accents too.
+            bare = "".join(c for c in unicodedata.normalize("NFKD", w) if not unicodedata.combining(c))
+            if bare != w:
+                more[bare] = None
+        yield "|".join([e, name[0].upper() + name[1:], " ".join(more)])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    rows = list(lines(pathlib.Path(sys.argv[1]).read_text(), words_of(sys.argv[2:])))
+    body = "".join("    " + r.replace("\\", "\\\\").replace("$", "$$").replace('"', '\\"') + "\n" for r in rows)
+    out = pathlib.Path(__file__).resolve().parent.parent / "src/scootlaunch/emoji_names.blood"
+    out.write_text(HEAD + body + '    """\n')
+    print(f"{len(rows)} emoji")

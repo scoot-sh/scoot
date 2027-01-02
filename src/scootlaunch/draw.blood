@@ -128,7 +128,7 @@ priv fn mix_all(h: u64, b: [u8]) -> u64 {
 const SEED: u64 = 0xcbf29ce484222325
 
 /// What is said in place of the rows.
-priv fn Panel.note(p: Panel) -> view str from { p } { if p.error == "" && p.ui.list.count == 0 { p.nothing } else { p.error } }
+fn Panel.note(p: Panel) -> view str from { p } { if p.error != "" || p.ui.list.count > 0 { p.error } else if p.ui.seeks_emoji() { "No emoji" } else { p.nothing } }
 
 /// Sends the mark to the chosen row; it slides there while the list is the same.
 priv fn Panel.follow(mut p: Panel, now: u64) {
@@ -377,12 +377,15 @@ priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Env, scootkit.sys.Sys,
     }
     let slot = p.slot(bar)
     let armed = p.ui.armed == Option<u64>.Some(e)
-    if armed { p.said.push_str("? Enter again") } else if p.ui.entries[e].aside != "" {
+    let emoji = p.ui.entries[e].typed && p.ui.entries[e].id.starts_with(scootlaunch.emoji.MARK)
+    // Every row would say the same.
+    if armed { p.said.push_str("? Enter again") } else if p.ui.entries[e].aside != "" && (chosen || !emoji) {
         let taken = scootui.draw.panel.aside(mut p.band, mut p.text, slot, std.bytes.of_str(p.ui.entries[e].aside), chosen, p.skin)
         slot.rect.w = scootui.draw.geom.less(slot.rect.w, taken)
     }
     scootui.draw.panel.row(mut p.band, mut p.text, slot, p.said, p.marks, chosen, p.skin)
     if p.kind == .Bare { return }
+    if emoji { return scootui.draw.panel.sign(mut p.band, mut p.text, p.layout.icon(bar), std.bytes.of_str(p.ui.entries[e].sign), if chosen { p.skin.on_selection } else { p.skin.words }, p.skin.weight) }
     if p.ui.entries[e].sign != "" { p.said.clear(); p.said.push_str(p.ui.entries[e].sign) }
     let other = if chosen { (p.look.background, p.skin.selection) } else { (p.look.accent, p.skin.on_accent) }
     p.pictures.put(mut p.band, mut p.text, p.look, p.layout.icon(bar), p.ui.entries[e].icon, p.said, own, other)

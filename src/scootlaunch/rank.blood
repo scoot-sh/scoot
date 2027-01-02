@@ -14,6 +14,8 @@ priv const RUN: i32 = 8
 priv const GAP: i32 = 2
 /// No match ends here. Far below any score.
 priv const NEVER: i32 = -1_000_000_000
+/// More than any score.
+priv const LATER: i32 = 100_000
 
 /// A searched field: where its characters are, and the characters it has as
 /// bits, so that most fields are ruled out by one look.
@@ -22,7 +24,7 @@ priv struct Field { from: u64, to: u64, bits: u64, weight: i32 }
 
 /// An entry, or one of its actions.
 @derive(Copy)
-pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64, typed: bool, pub last: bool, pub off: bool = false }
+pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64, typed: bool, pub last: bool, pub off: bool = false, toned: bool = false, emoji: bool = false }
 
 pub struct Table {
     pub rows: Vec<Row> = []
@@ -31,7 +33,7 @@ pub struct Table {
 }
 
 /// Puts `text` with its letters made alike. Three letters have more to them
-/// than a lower case.
+/// than a lower case, and a keyboard has one apostrophe.
 pub fn fold(b: [u8], mut out: Vec<u32>) {
     let at: u64 = 0
     while at < b.len() {
@@ -41,6 +43,7 @@ pub fn fold(b: [u8], mut out: Vec<u32>) {
             0xdf | 0x1e9e => { out.push('s'); out.push('s') }
             0x17f | 0x1e9b => out.push('s')
             0x212a => out.push('k')
+            0x2019 => out.push('\'')
             0x130 => { out.push('i'); out.push(0x307) }
             _ => out.push(if std.text.Char.check(c) is .Some(k) { std.text.lower_char(k) } else { c })
         }
@@ -61,6 +64,8 @@ priv fn Table.field(mut t: Table, text: str, weight: i32) -> Field {
     Field { from, to, bits: bits(t.chars.view_of()[from..to]), weight }
 }
 
+priv fn Table.letters(t: Table, f: Field) -> [u32] from { t } { t.chars.view_of()[f.from..f.to] }
+
 /// The program's own name, without its directory or the terminal before it.
 priv fn program(e: scootlaunch.entry.Entry) -> str {
     if e.exec.len() == 0 { return "" }
@@ -73,11 +78,17 @@ priv fn program(e: scootlaunch.entry.Entry) -> str {
 
 pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64) -> Table {
     let t = Table {}
-    for i in 0..entries.len() {
+    t.add(entries, 0, past, now)
+    t
+}
+
+/// Adds the rows of `entries` from the one at `first` on.
+pub fn Table.add(mut t: Table, entries: Vec<scootlaunch.entry.Entry>, first: u64, past: scootlaunch.history.History, now: u64) {
+    for i in first..entries.len() {
         let loved = past.weight(entries[i].id, now)
         // Of two that fit alike the program comes first.
         let weight: i32 = if entries[i].typed { 9 } else { 10 }
-        let (typed, last) = (entries[i].typed, entries[i].last)
+        let (typed, last, toned, emoji) = (entries[i].typed, entries[i].last, entries[i].toned, entries[i].typed && entries[i].id.starts_with(scootlaunch.emoji.MARK))
         let name = t.field(entries[i].name, weight)
         let words = ""
         for k in 0..entries[i].keywords.len() {
@@ -85,13 +96,12 @@ pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history
             words.push(entries[i].keywords[k])
         }
         let rest = [t.field(entries[i].generic, 6), t.field(words, 5), t.field(program(entries[i]), 4)]
-        t.rows.push(Row { entry: i, action: .None, fields: [name, rest[0], rest[1], rest[2]], loved, typed, last })
+        t.rows.push(Row { entry: i, action: .None, fields: [name, rest[0], rest[1], rest[2]], loved, typed, last, toned, emoji })
         for k in 0..entries[i].actions.len() {
             let both = t.field("${entries[i].name}: ${entries[i].actions[k].name}", 10)
             t.rows.push(Row { entry: i, action: .Some(k), fields: [both, rest[0], rest[1], rest[2]], loved, typed, last })
         }
     }
-    t
 }
 
 /// A row that no search finds, for `entry`; its place.
@@ -119,18 +129,27 @@ pub fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c =
 /// What the start of a field scores when it is just the query.
 pub fn perfect(chars: u64) -> i32 { if chars == 0 { 0 } else { START + (chars.to_i32()) * (EACH + RUN) - RUN } }
 
-pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
+/// Only emoji are looked for, or only what is none.
+pub fn Finder.find(mut f: Finder, query: [u8], t: Table, emoji: bool = false) {
     f.query.clear()
     fold(query, mut f.query)
     f.scored.clear()
     f.found.clear()
-    if f.query.len() == 0 { return f.all(t) }
+    if f.query.len() == 0 { return if emoji { f.every(t) } else { f.all(t) } }
     let wanted = bits(f.query)
     let cap = perfect(f.query.len()) / 4
     for i in 0..t.rows.len() {
         let row = t.rows[i]
-        if row.off { continue }
+        if row.off || row.emoji != emoji { continue }
         let best: i32 = -1
+        if emoji {
+            best = scootlaunch.emoji.score(t.letters(row.fields[0]), t.letters(row.fields[2]), f.query)
+            // Chosen before, it passes those that fit a little better.
+            if best >= 0 { best += std.num.min(row.loved / 32, 60).to_i32() }
+            if best >= 0 && row.toned && row.loved == 0 { best -= LATER }
+            if best != -1 { f.scored.push(Scored { row: i, score: best }) }
+            continue
+        }
         for field in row.fields {
             if wanted & (field.bits ^ u64.MAX) != 0 { continue }
             // A window's title is long enough to have nearly any letters in order.
@@ -154,6 +173,12 @@ priv fn Finder.all(mut f: Finder, t: Table) {
         // Entries are in the order of their ids.
         y.loved.cmp(x.loved).then(names).then(a.cmp(b))
     }
+}
+
+/// With nothing typed: the emoji, the most loved first, and the rest as they come.
+priv fn Finder.every(mut f: Finder, t: Table) {
+    for i in 0..t.rows.len() { if t.rows[i].emoji && (!t.rows[i].toned || t.rows[i].loved > 0) { f.found.push(i) } }
+    f.found.sort_unstable_by { a, b => t.rows[b].loved.cmp(t.rows[a].loved).then(a.cmp(b)) }
 }
 
 /// How well the query matches a field, or -1 when it does not. For each

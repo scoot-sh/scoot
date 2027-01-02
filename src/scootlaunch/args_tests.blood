@@ -20,7 +20,7 @@ test "command lines, right and wrong" {
 }
 
 test "one command at a time, and one prompt" {
-    let names = ["--list", "--query x", "--run-id x", "--check", "--dmenu", "--run", "--windows", "--switcher", "--looks", "--looks-msg x", "--copy x"]
+    let names = ["--list", "--query x", "--run-id x", "--check", "--dmenu", "--run", "--windows", "--emoji", "--switcher", "--looks", "--looks-msg x", "--copy x"]
     for a in names { for b in names { assert told("${a} ${b}").starts_with("cannot combine") == (a != b) } }
     assert told("--dmenu --prompt a --prompt-only b").starts_with("cannot combine") && told("--run --list-executables-in-path") == "ok "
 }
