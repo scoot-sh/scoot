@@ -11,7 +11,7 @@ const MAX_CANVASES: u64 = 16
 /// What is looked at, read and drawn for all its layers together, where a pixel is 1, and
 /// how much more for each pixel of an em's square. Noto's most is 2.9 million at 20 pixels and 5.4 at 128.
 const MAX_WORK: i64 = 6_000_000
-const MORE_WORK: i64 = 120
+const MORE_WORK: i64 = 160
 priv const MAX_EM: f32 = 256.0
 priv const MAX_STOPS: u64 = 256
 /// What each shape costs, and each part of one, and a stop of a gradient.
@@ -131,7 +131,8 @@ priv fn Painter.enter(mut w: Painter, mut f: scootui.draw.font.File, id: u64, tu
     let (held, parts) = (f.data.len(), scootui.draw.budget.Load {})
     f.fetch(id)
     // Getting and reading it costs too, also when nothing comes of it.
-    let _ = parts.adds(f, id, 0)
+    // A program has no parts, and is counted by its steps.
+    if f.cff is .None { let _ = parts.adds(f, id, 0) }
     if !w.spend(ENTRY * (parts.parts + 1).to_i64() + (f.data.len() - held).to_i64() * 4 + parts.points.to_i64() * 8) { return false }
     let shape = w.pen.read_turned(f, id, turn, w.scale)
     if !w.spend(w.pen.toil()) { return false }

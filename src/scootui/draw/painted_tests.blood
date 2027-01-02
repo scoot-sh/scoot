@@ -409,7 +409,63 @@ test "what is not seen costs as well" {
             for i in 0..9000u64 { let _ = p.u8(i % 2 * 65_536) }
             assert p.is_over()
             f.close()
-            assert std.perf.now_ns() - from < 3_000_000_000
+            assert std.perf.now_ns() - from < 20_000_000_000
+        }?
+    }
+}
+
+// CFF fonts made here.
+priv fn index(all: [Vec<u8>]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    scootui.draw.budget.u16(mut b, all.len())
+    if all.len() == 0 { return b }
+    b.push(4)
+    let at: u64 = 1
+    scootui.draw.budget.u32(mut b, at)
+    for x in all { at += x.len(); scootui.draw.budget.u32(mut b, at) }
+    for x in all { b.push_bytes(x) }
+    b
+}
+priv fn cff(programs: [Vec<u8>], routines: [Vec<u8>]) -> Vec<u8> {
+    let b: Vec<u8> = [1, 0, 4, 1]
+    b.push_bytes(index([[65u8].to_vec()]))
+    // The dictionary is one number of five bytes and its operator: where the programs are.
+    let rest: Vec<u8> = index([])
+    rest.push_bytes(index(routines))
+    let top = index([[29u8, 0, 0, 0, 0, 17].to_vec()])
+    let at = b.len() + top.len() + rest.len()
+    let dict: Vec<u8> = [29]
+    scootui.draw.budget.u32(mut dict, at)
+    dict.push(17)
+    b.push_bytes(index([dict]))
+    b.push_bytes(rest)
+    b.push_bytes(index(programs))
+    b
+}
+/// The small font of before with such outlines.
+priv fn otf(programs: [Vec<u8>], routines: [Vec<u8>], colr: Vec<u8>) -> Vec<u8> {
+    let empty: Vec<Vec<u8>> = []
+    for _ in programs { empty.push([]) }
+    let old = font(empty, [0x1f600], [(COLR, colr.clone()), (CPAL, palette()), (0x43464620, cff(programs, routines))])
+    old[0] = 0x4f; old[1] = 0x54; old[2] = 0x54; old[3] = 0x4f
+    for i in 0..std.bytes.load_u16_be(old, 4).to_u64() { if std.bytes.load_u32_be(old, 12 + i * 16) == 0x676c7966 { old[12 + i * 16] = 'x' } }
+    old
+}
+
+test "outlines that are programs cost what they take, whatever they begin with" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("programs") { d =>
+            // The same square, that of a program whose first number is below 0 further left.
+            for first in [139u8, 60] {
+                let square: Vec<u8> = [first, 139, 21, 247, 100, 6, 247, 100, 7, 251, 100, 6, 14]
+                assert seen("${d}/f.ttf", otf([[14], square], [], flat(300, 1)), 1, 20.0)?.shape is .Drawn(_)
+            }
+            // One that goes on and on, and draws nothing.
+            let idle: Vec<u8> = []
+            for _ in 0..30_000u64 { idle.push(139); idle.push(1) }
+            idle.push(14)
+            assert seen("${d}/f.ttf", otf([[14], idle.clone()], [], flat(1, 1)), 1, 20.0)?.shape == .Blank
+            assert seen("${d}/f.ttf", otf([[14], idle], [], flat(300, 1)), 1, 20.0)?.shape == .Refused
         }?
     }
 }

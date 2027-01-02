@@ -323,3 +323,14 @@ left.retain({ c => !draws(t, c) })
 ====
 let _ = draws(t, 0)
 >>>>
+
+<<<< scootui/draw/painted.blood  # a program is counted as if it were points
+if f.cff is .None { let _ = parts.adds(f, id, 0) }
+====
+let _ = parts.adds(f, id, 0)
+>>>>
+
+<<<< scootui/draw/painted.blood  # how long a program runs costs nothing
+    if !w.spend(w.pen.toil()) { return false }
+====
+>>>>
