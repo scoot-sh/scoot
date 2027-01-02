@@ -1,0 +1,217 @@
+/// The tiler: `scoot-core` lays windows out, and this makes of that the few orders which bring a platform's windows there.
+namespace scoot_tiler
+
+/// How often a window is put back that does not stay where it was put.
+const TRIES: u32 = 2
+/// How far off is still right: some programs round their sizes.
+const NEAR: i32 = 2
+/// How often a hand on the mouse is looked for again.
+const HAND_NS: u64 = 50_000_000
+
+@derive(Copy, Eq, Show)
+priv struct Held {
+    id: scoot_core.WindowId
+    /// Where it was ordered to, or was found.
+    rect: scoot_core.Rect
+    parked: bool = false
+    /// The last order for it; zero before one.
+    number: u64 = 0
+    tries: u32 = 0
+    /// It was seen elsewhere.
+    astray: bool = false
+}
+
+pub struct Tiler {
+    priv world: scoot_core.World
+    priv screens: Vec<Screen> = []
+    priv held: Vec<Held> = []
+    priv attention: Attention = Attention {}
+    priv hand: bool = false
+    priv number: u64 = 0
+    priv plan: scoot_core.Arrangement = scoot_core.Arrangement {}
+    priv scratch: scoot_core.Scratch
+}
+
+pub fn Tiler.new(move config: scoot_core.Config) -> Tiler { Tiler { world: scoot_core.World.new(move config), scratch: scoot_core.Scratch.default() } }
+
+pub fn Tiler.world(t: Tiler) -> view scoot_core.World { t.world }
+
+pub fn Tiler.hear(mut t: Tiler, move news: News, now: u64) {
+    match move news {
+        .Screen { id, area, usable } => {
+            let now_is = Screen { id, area, usable }
+            if screen_at(t, id) is .Some(i) { t.screens[i] = now_is } else { t.screens.push(now_is) }
+            let _ = t.world.handle_event(.OutputAdded { id, area })
+            let _ = t.world.handle_event(.OutputUsableAreaChanged { id, area: usable })
+            // The system moves windows about when screens change, and does not say so of each.
+            for h in mut t.held {
+                h.tries = 0
+                h.astray = true
+            }
+        }
+        .ScreenGone(id) => {
+            t.screens.retain { s => s.id != id }
+            let _ = t.world.handle_event(.OutputRemoved(id))
+            for h in mut t.held {
+                h.tries = 0
+                h.astray = true
+            }
+        }
+        .Opened { id, info, frame, focus } => {
+            if place_of(t, id) is .Some(_) { return }
+            t.held.push(Held { id, rect: frame })
+            let on = nearest(t.screens, frame)
+            let _ = t.world.handle_event(.WindowOpened { id, info: move info, output: on, focus })
+            // A new window takes the keyboard whatever was ordered before: an order that is out came too early.
+            if focus { let _ = believe(mut t.attention, .Window(id), now) }
+        }
+        .Closed(id) => {
+            t.held.retain { h => h.id != id }
+            closed(mut t.attention, id, now)
+            let _ = t.world.handle_event(.WindowClosed(id))
+        }
+        .Focused(id) => {
+            let said: Stray = if place_of(t, id) is .Some(_) { .Window(id) } else { .Away }
+            let heard = hear_focus(mut t.attention, said, now)
+            follow(mut t, heard)
+        }
+        .Away => { let _ = hear_focus(mut t.attention, .Away, now) }
+        .Framed { id, frame, after } => framed(mut t, id, frame, after)
+        .Hand(down) => t.hand = down
+    }
+}
+
+priv fn follow(mut t: Tiler, heard: Heard) { if heard is .Window(id) { let _ = t.world.handle_event(.FocusObserved(id)) } }
+
+priv fn place_of(t: Tiler, id: scoot_core.WindowId) -> Option<u64> {
+    for i in 0..t.held.len() { if t.held[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn screen_at(t: Tiler, id: scoot_core.OutputId) -> Option<u64> {
+    for i in 0..t.screens.len() { if t.screens[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The screen that shows most of it.
+priv fn nearest(screens: Vec<Screen>, r: scoot_core.Rect) -> Option<scoot_core.OutputId> {
+    let (best, most): (Option<scoot_core.OutputId>, i64) = (.None, 0)
+    for s in screens {
+        let over = s.area.intersection(r)
+        let area = over.w.to_i64() * over.h.to_i64()
+        if area > most {
+            best = .Some(s.id)
+            most = area
+        }
+    }
+    best
+}
+
+priv fn near(a: i32, b: i32) -> bool { let d = a.to_i64() - b.to_i64(); d <= NEAR.to_i64() && d >= -NEAR.to_i64() }
+
+priv fn framed(mut t: Tiler, id: scoot_core.WindowId, frame: scoot_core.Rect, after: u64) {
+    let .Some(i) = place_of(t, id) else { return }
+    // An answer to an older order says nothing of the newest.
+    if after != t.held[i].number { return }
+    let h = t.held[i]
+    if h.parked {
+        // It is enough that it is not seen; the system may round the corner.
+        t.held[i].astray = shown_on(t.screens, frame, .None) > shown_on(t.screens, h.rect, .None).saturating_add(64)
+        return
+    }
+    if !t.hand && h.number > 0 { let _ = t.world.handle_event(.FrameObserved { id, requested: h.rect.size(), actual: frame.size() }) }
+    t.held[i].astray = !(near(frame.x, h.rect.x) && near(frame.y, h.rect.y) && near(frame.w, h.rect.w) && near(frame.h, h.rect.h))
+}
+
+/// Does what the user or an agent asked for, and answers what is left for the platform.
+pub fn Tiler.act(mut t: Tiler, move action: scoot_core.Action) -> Option<scoot_core.Effect> {
+    // Asked for, so the keyboard comes back from wherever it is.
+    t.attention.away = false
+    t.world.handle_action(move action)
+}
+
+/// The orders that are due, into `out`.
+pub fn Tiler.orders(mut t: Tiler, now: u64, mut out: Vec<Order>) {
+    out.clear()
+    let heard = give_up(mut t.attention, now)
+    follow(mut t, heard)
+    t.world.arrange_into(mut t.plan, mut t.scratch)
+    // What comes into view goes first, so that nothing is bare for longer than it must.
+    for seen in [true, false] {
+        for n in 0..t.plan.placements.len() {
+            let p = t.plan.placements[n]
+            let .Some(s) = screen_at(t, p.output) else { continue }
+            let here = p.visible && shown_on(t.screens, p.rect, .Some(p.output)) == 0
+            if here != seen { continue }
+            let .Some(i) = place_of(t, p.id) else { continue }
+            order_one(mut t, i, t.screens[s], p.rect, here, mut out)
+        }
+    }
+    if due(mut t.attention, t.plan.focused, now) is .Some(order) { out.push(order) }
+}
+
+priv fn order_one(mut t: Tiler, i: u64, home: Screen, laid: scoot_core.Rect, here: bool, mut out: Vec<Order>) {
+    let h = t.held[i]
+    // One that is hidden keeps its size: to change it takes its program ten times as long as to move.
+    let rect = if here { laid } else { parked(t.screens, home, h.rect.size()) }
+    let changed = rect != h.rect || here == h.parked
+    if !changed && !(h.astray && h.tries < TRIES) { return }
+    // In the user's hand.
+    if t.hand && !changed { return }
+    t.number += 1
+    let resize = here && (h.number == 0 || h.astray || rect.size() != h.rect.size())
+    t.held[i] = Held { id: h.id, rect, parked: !here, number: t.number, tries: if changed { 0 } else { h.tries + 1 }, astray: false }
+    out.push(.Place { id: h.id, rect, resize, number: t.number })
+}
+
+/// When to ask for orders again though there was no news.
+pub fn Tiler.alarm(t: Tiler, now: u64) -> Option<u64> {
+    let hand: Option<u64> = if t.hand { .Some(now.saturating_add(HAND_NS)) } else { Option<u64>.None }
+    if t.attention.waiting is .Some(until) && t.attention.stray is .Some(_) { return .Some(std.num.min(until, hand ?? until)) }
+    hand
+}
+
+/// Where the window with the keyboard is, for a border around it.
+pub fn Tiler.outline(t: Tiler) -> Option<scoot_core.Rect> {
+    if t.attention.away { return .None }
+    let .Some(id) = t.plan.focused else { return .None }
+    let .Some(i) = place_of(t, id) else { return .None }
+    let .Some(p) = t.plan.get(id) else { return .None }
+    if t.held[i].parked || p.fullscreen { .None } else { .Some(t.held[i].rect) }
+}
+
+/// Every window back into full view, as when scoot ends: a parked one could not be found by its user.
+pub fn Tiler.farewell(mut t: Tiler, mut out: Vec<Order>) {
+    out.clear()
+    for i in 0..t.held.len() {
+        let h = t.held[i]
+        let home = t.world.window_workspace(h.id)
+        let at = if home is .Some(w) { screen_at(t, w.0) } else { Option<u64>.None }
+        let .Some(s) = at else { continue }
+        let rect = brought_back(t.screens[s], h.rect, i)
+        if rect == h.rect { continue }
+        t.number += 1
+        t.held[i] = Held { id: h.id, rect, number: t.number }
+        out.push(.Place { id: h.id, rect, resize: false, number: t.number })
+    }
+}
+
+/// `r` moved until its screen shows all of it, or its upper left where it is too large. Those that were parked go in steps.
+pub fn brought_back(s: Screen, r: scoot_core.Rect, nth: u64) -> scoot_core.Rect {
+    let u = s.usable
+    let inside = r.x >= u.x && r.y >= u.y && r.right() <= u.right() && r.bottom() <= u.bottom()
+    if inside { return r }
+    let by = (nth % 8).to_i32() * 28
+    let (x, y) = if is_hidden(s, r) { (u.x.saturating_add(by), u.y.saturating_add(by)) } else { (r.x, r.y) }
+    let last = scoot_core.Point { x: std.num.max(u.right().saturating_sub(r.w), u.x), y: std.num.max(u.bottom().saturating_sub(r.h), u.y) }
+    scoot_core.Rect { x: std.num.clamp(x, u.x, last.x), y: std.num.clamp(y, u.y, last.y), ..r }
+}
+
+/// Whether so little of it shows that it must have been parked, by this scoot or one that was killed.
+pub fn is_hidden(s: Screen, r: scoot_core.Rect) -> bool {
+    let over = s.area.intersection(r)
+    over.w <= 40 || over.h <= 40
+}
+
+/// Where a window was last ordered to, or found.
+pub fn Tiler.spot(t: Tiler, id: scoot_core.WindowId) -> Option<scoot_core.Rect> { if place_of(t, id) is .Some(i) { .Some(t.held[i].rect) } else { .None } }

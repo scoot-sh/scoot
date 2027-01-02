@@ -1,0 +1,51 @@
+/// The names of `mac.m`, as Blood calls them.
+namespace scoot_mac
+
+/// As `struct smac_event`.
+@repr(C) @derive(Copy)
+pub struct Event { pub window: u64, pub number: u64, pub kind: i32, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub flag: i32 }
+
+/// As `struct smac_screen`.
+@repr(C) @derive(Copy)
+pub struct Display { pub id: u64, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub ux: i32, pub uy: i32, pub uw: i32, pub uh: i32 }
+
+pub extern service Mac {
+    fn start() -> i32 = "smac_start"
+    fn allowed(@ptr bundle: [u8], ask: i32) -> i32 = "smac_allowed"
+    fn choose(@ptr bundle: [u8]) = "smac_choose"
+    fn watch() = "smac_watch"
+    fn screens(@ptr mut out: [Display], room: std.ffi.CSize) -> i32 = "smac_screens"
+    fn next(@ptr mut out: [Event], wait_ms: i32) -> i32 = "smac_next"
+    fn line(@ptr mut out: [u8], room: std.ffi.CSize) -> i32 = "smac_line"
+    fn title(window: u64, @ptr mut out: [u8], room: std.ffi.CSize) -> i32 = "smac_title"
+    fn bundle(window: u64, @ptr mut out: [u8], room: std.ffi.CSize) -> i32 = "smac_bundle"
+    fn hand() -> i32 = "smac_hand"
+    fn place(window: u64, x: i32, y: i32, w: i32, h: i32, resize: i32, number: u64) = "smac_place"
+    fn focus(window: u64) = "smac_focus"
+    fn focus_none() = "smac_focus_none"
+    fn settle(wait_ms: i32) -> i32 = "smac_settle"
+    fn key(code: u32, shift: i32, number: u32) -> i32 = "smac_key"
+    fn border(shown: i32, x: i32, y: i32, w: i32, h: i32) = "smac_border"
+    fn bar(shown: i32, x: i32, y: i32, w: i32, h: i32, @ptr left: [u8], @ptr right: [u8]) = "smac_bar"
+}
+
+/// `kind` of an event: as `mac.h` counts them.
+pub const SCREENS: i32 = 1
+pub const OPENED: i32 = 2
+pub const CLOSED: i32 = 3
+pub const FOCUSED: i32 = 4
+pub const AWAY: i32 = 5
+pub const FRAMED: i32 = 6
+pub const KEY: i32 = 7
+pub const LINE: i32 = 8
+pub const QUIT: i32 = 9
+pub const REFUSED: i32 = 10
+pub const TITLE: i32 = 11
+
+pub fn room(n: u64) -> std.ffi.CSize { std.ffi.CSize.from_u64(n) }
+
+pub fn terminated(text: str) -> Vec<u8> {
+    let out = std.bytes.of_str(text)
+    out.push(0)
+    out
+}

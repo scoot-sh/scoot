@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# mac-build [FOLDER]: scoot for macOS, a trial, as FOLDER/Scoot.app (build/ if none is named).
+# Needs a Mac with Apple silicon and Xcode's command line tools. It takes the `blood` on PATH,
+# as `nix develop` gives it, or else fetches the one that nix/blood-release.json names.
+# SCOOT_SIGN names a certificate of yours: with one macOS still knows the program after the
+# next build. Without, it is signed for this Mac only, and each build must be allowed anew.
+set -euo pipefail
+case ${1-} in -h | --help) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+[ "$(uname -sm)" = "Darwin arm64" ] || { echo "mac-build: this needs a Mac with Apple silicon" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+to=${1:-$root/build}
+mkdir -p "$to"
+to=$(cd "$to" && pwd)
+kept=${XDG_CACHE_HOME:-$HOME/.cache}/scoot-mac
+if ! blood=$(command -v blood); then
+    version=$(plutil -extract version raw "$root/nix/blood-release.json")
+    hash=$(plutil -extract assets.aarch64-darwin.hash raw "$root/nix/blood-release.json")
+    blood=$kept/blood-$version/blood
+    if [ ! -x "$blood" ]; then
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        curl -fsSL --retry 3 -o "$work/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-macos-arm64.tar.gz"
+        [ "sha256-$(openssl dgst -sha256 -binary "$work/blood.tar.gz" | base64)" = "$hash" ] || { echo "mac-build: Blood $version is not the one we know" >&2; exit 1; }
+        mkdir "$work/blood"
+        tar -xzf "$work/blood.tar.gz" -C "$work/blood"
+        mkdir -p "$kept"
+        mv "$work/blood" "$kept/blood-$version"
+    fi
+fi
+export BLOOD_DB=${BLOOD_DB:-$kept/store}
+app=$to/Scoot.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+(cd "$root/src" && "$blood" build scoot_mac.main --release -o "$app/Contents/MacOS/scoot-mac")
+cat >"$app/Contents/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>sh.scoot.mac</string>
+<key>CFBundleName</key><string>Scoot</string>
+<key>CFBundleExecutable</key><string>scoot-mac</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.0.1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+P
+codesign --force --options runtime --sign "${SCOOT_SIGN:--}" "$app"
+echo "$app"

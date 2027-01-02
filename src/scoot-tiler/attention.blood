@@ -1,0 +1,85 @@
+/// Who has the keyboard. The platform tells of it late, so an answer to an older order
+/// must not undo a newer one; but a click of the user while we wait must not be lost.
+namespace scoot_tiler
+
+/// How long an order for the focus is waited for.
+const PATIENCE_NS: u64 = 500_000_000
+
+@derive(Copy, Eq, Show)
+pub struct Attention {
+    /// The window that has it, as far as is known or ordered.
+    priv held: Option<scoot_core.WindowId> = .None
+    /// Something that is not tiled has it: then nothing is ordered until the user asks.
+    priv away: bool = false
+    priv waiting: Option<u64> = .None
+    /// What the platform said last while another was waited for.
+    priv stray: Option<Stray> = .None
+    /// The window that had it before nothing did, and until when that may be because it closed.
+    priv lost: Option<(scoot_core.WindowId, u64)> = .None
+}
+
+@derive(Copy, Eq, Show)
+priv enum Stray { Window { id: scoot_core.WindowId }, Away }
+
+/// What the platform said, where it counts.
+@derive(Copy, Eq, Show)
+priv enum Heard { Nothing, Window { id: scoot_core.WindowId }, Away }
+
+priv fn hear_focus(mut a: Attention, said: Stray, now: u64) -> Heard {
+    if a.waiting is .Some(until) && now < until {
+        if said is .Window(id) && a.held == Option<scoot_core.WindowId>.Some(id) {
+            a.waiting = .None
+            a.stray = .None
+        } else {
+            a.stray = .Some(said)
+        }
+        return .Nothing
+    }
+    believe(mut a, said, now)
+}
+
+priv fn believe(mut a: Attention, said: Stray, now: u64) -> Heard {
+    a.waiting = .None
+    a.stray = .None
+    match said {
+        .Window(id) => {
+            a.held = .Some(id)
+            a.away = false
+            .Window(id)
+        }
+        .Away => {
+            if a.held is .Some(id) { a.lost = .Some((id, now.saturating_add(PATIENCE_NS))) }
+            a.held = .None
+            a.away = true
+            .Away
+        }
+    }
+}
+
+/// A window closed. If the keyboard was with it, the next one is to get it, whichever of the two the platform told first.
+priv fn closed(mut a: Attention, id: scoot_core.WindowId, now: u64) {
+    if a.held == Option<scoot_core.WindowId>.Some(id) { a.held = .None }
+    if a.away && a.lost is .Some(was) && was.0 == id && now < was.1 { a.away = false }
+}
+
+/// The order never came about: what was said meanwhile is how it is.
+priv fn give_up(mut a: Attention, now: u64) -> Heard {
+    if a.waiting is .Some(until) && now >= until {
+        a.waiting = .None
+        if a.stray is .Some(said) { return believe(mut a, said, now) }
+    }
+    .Nothing
+}
+
+/// The order that gives the keyboard to `wanted`, if it has not got it.
+priv fn due(mut a: Attention, wanted: Option<scoot_core.WindowId>, now: u64) -> Option<Order> {
+    if a.away || wanted == a.held { return .None }
+    a.held = wanted
+    a.stray = .None
+    let .Some(id) = wanted else {
+        a.waiting = .None
+        return .Some(.FocusNone)
+    }
+    a.waiting = .Some(now.saturating_add(PATIENCE_NS))
+    .Some(.Focus(id))
+}

@@ -1,0 +1,224 @@
+namespace scoot_tiler
+
+priv fn three() -> Mac {
+    let m = new_mac(7)
+    m.screen(1, 0, 0, 1728, 1117)
+    for n in 1..4 { m.open(n) }
+    m
+}
+
+test "windows come to where they are laid out, and the hidden ones show a point" {
+    let m = three()
+    for n in 4..12 { m.open(n) }
+    assert m.rest()
+    assert m.wrong() == ""
+}
+
+test "the focus one column on moves only what is seen, and resizes nothing" {
+    let m = new_mac(3)
+    m.screen(1, 0, 0, 1728, 1117)
+    for n in 1..21 { m.open(n) }
+    assert m.rest()
+    // The first time a window is seen it gets its size.
+    for _ in 0..19 {
+        let _ = m.tiler.act(.FocusColumn(.Left))
+        assert m.rest()
+    }
+    for dir in [scoot_core.Horizontal.Right, .Right, .Right, .Left, .Left] {
+        m.moves = 0
+        m.resizes = 0
+        m.focuses = 0
+        let _ = m.tiler.act(.FocusColumn(dir))
+        assert m.rest()
+        assert m.wrong() == ""
+        assert m.moves <= 4
+        assert m.resizes == 0
+        assert m.focuses == 1
+    }
+}
+
+test "a window that goes back each time is left in peace" {
+    let m = three()
+    m.open_as(Pane { id: scoot_core.WindowId { n: 9 }, stubborn: true })
+    assert m.rest()
+    let before = m.moves + m.resizes
+    m.now += 1_000_000_000
+    assert m.rest()
+    assert m.moves + m.resizes == before
+}
+
+test "a window that refuses to be small gets the room it takes" {
+    let m = three()
+    m.open_as(Pane { id: scoot_core.WindowId { n: 9 }, min: scoot_core.Size { w: 1100, h: 300 } })
+    assert m.rest()
+    assert m.wrong() == ""
+}
+
+test "a terminal that rounds to its cells is not fought" {
+    let m = new_mac(5)
+    m.screen(1, 0, 0, 1728, 1117)
+    m.open_as(Pane { id: scoot_core.WindowId { n: 1 }, cell: 17 })
+    assert m.rest()
+    m.moves = 0
+    m.resizes = 0
+    m.now += 1_000_000_000
+    assert m.rest()
+    assert m.moves + m.resizes == 0
+    assert m.wrong() == ""
+}
+
+test "late news of an older focus does not pull it back" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.FocusColumn(.Left))
+    m.tiler.orders(m.now, mut m.orders)
+    let _ = m.tiler.act(.FocusColumn(.Left))
+    m.tiler.orders(m.now, mut m.orders)
+    // The platform tells of both, one after the other.
+    m.tell(.Focused(scoot_core.WindowId { n: 2 }))
+    assert m.tiler.world.focused_window() == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 1 })
+    m.tell(.Focused(scoot_core.WindowId { n: 1 }))
+    assert m.tiler.world.focused_window() == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 1 })
+}
+
+test "a click while an order is out counts once the order has had its time" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.FocusColumn(.Left))
+    m.tiler.orders(m.now, mut m.orders)
+    m.orders.clear()
+    m.keyboard = .Some(scoot_core.WindowId { n: 1 })
+    m.tell(.Focused(scoot_core.WindowId { n: 1 }))
+    assert m.rest()
+    assert m.tiler.world.focused_window() == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 1 })
+}
+
+test "while another program has the keyboard nothing takes it from there, until the user asks" {
+    let m = three()
+    assert m.rest()
+    m.keyboard = .None
+    m.tell(.Away)
+    m.now += 1_000_000_000
+    m.focuses = 0
+    m.close(3)
+    assert m.rest()
+    assert m.focuses == 0
+    assert m.tiler.outline() is .None
+    let _ = m.tiler.act(.FocusColumn(.Left))
+    assert m.rest()
+    assert m.focuses == 1
+}
+
+test "a window in the user's hand is let be, and goes back when let go" {
+    let m = three()
+    assert m.rest()
+    let .Some(id) = m.tiler.world.focused_window() else { assert false; return }
+    let number = (m.panes.find({ p => p.id == id }) ?? m.panes[0]).done
+    m.tell(.Hand(true))
+    for i in 0..m.panes.len() { if m.panes[i].id == id { m.panes[i].frame.x += 200 } }
+    let at = (m.panes.find({ p => p.id == id }) ?? m.panes[0]).frame
+    m.tell(.Framed { id, frame: at, after: number })
+    m.tiler.orders(m.now, mut m.orders)
+    assert m.orders.is_empty()
+    m.tell(.Hand(false))
+    assert m.rest()
+    assert m.wrong() == ""
+}
+
+test "a window is parked in the corner that no other screen is at" {
+    let screens: Vec<Screen> = [Screen { id: scoot_core.OutputId { n: 1 }, area: scoot_core.Rect { w: 1000, h: 800 }, usable: scoot_core.Rect { w: 1000, h: 800 } }, Screen { id: scoot_core.OutputId { n: 2 }, area: scoot_core.Rect { x: 1000, w: 1000, h: 1200 }, usable: scoot_core.Rect { x: 1000, w: 1000, h: 1200 } }]
+    let size = scoot_core.Size { w: 500, h: 400 }
+    assert parked(screens, screens[0], size) == scoot_core.Rect { x: -499, y: 799, w: 500, h: 400 }
+    assert parked(screens, screens[1], size) == scoot_core.Rect { x: 1999, y: 1199, w: 500, h: 400 }
+}
+
+test "when it ends every window is in full view" {
+    let m = three()
+    for n in 4..12 { m.open(n) }
+    assert m.rest()
+    m.tiler.farewell(mut m.orders)
+    m.carry_out()
+    for p in m.panes {
+        assert p.frame.x >= 0 && p.frame.y >= 38
+        assert p.frame.right() <= 1728 && p.frame.bottom() <= 1117
+    }
+}
+
+test "whatever happens in whatever order, it comes to rest with all in its place" {
+    for seed in 0..400 {
+        let m = new_mac(seed)
+        m.screen(1, 0, 0, 1728, 1117)
+        let next: u64 = 1
+        for _ in 0..40 {
+            match m.dice(16) {
+                0 => {
+                    m.open_as(Pane { id: scoot_core.WindowId { n: next }, cell: if m.dice(4) == 0 { 17 } else { 1 } })
+                    next += 1
+                }
+                1 => {
+                    m.open_as(Pane { id: scoot_core.WindowId { n: next }, min: scoot_core.Size { w: m.dice(1400).to_i32(), h: 0 } })
+                    next += 1
+                }
+                2 => { if m.panes.len() > 0 { m.close(m.panes[m.dice(m.panes.len())].id.n) } }
+                3 => m.screen(2, if m.dice(2) == 0 { 1728 } else { -1920 }, 0, 1920, 1080)
+                4 => {
+                    m.screens.retain { s => s.id.n != 2 }
+                    m.tell(.ScreenGone(scoot_core.OutputId { n: 2 }))
+                }
+                5 => { let _ = m.tiler.act(.FocusWorkspace(.Down)) }
+                6 => { let _ = m.tiler.act(.FocusWorkspace(.Up)) }
+                7 => { let _ = m.tiler.act(.MoveWindowToWorkspace(.Down)) }
+                8 => { let _ = m.tiler.act(.ConsumeOrExpel(.Left)) }
+                9 => { let _ = m.tiler.act(.CycleColumnWidth) }
+                10 => { let _ = m.tiler.act(.ToggleMaximize) }
+                11 => { let _ = m.tiler.act(.MoveColumn(.Right)) }
+                12 => { let _ = m.tiler.act(.FocusColumn(.Left)) }
+                13 => { let _ = m.tiler.act(.FocusOutputDirection(.Right)) }
+                14 => m.now += 700_000_000
+                _ => {
+                    m.tiler.orders(m.now, mut m.orders)
+                    m.carry_out()
+                }
+            }
+        }
+        // Whatever a click was lost to, the user asks once more.
+        assert m.rest()
+        let _ = m.tiler.act(.FocusColumn(.Right))
+        assert m.rest()
+        let why = m.wrong()
+        assert "${seed}: ${why}" == "${seed}: "
+    }
+}
+
+test "when a window closes the next one gets the keyboard, whichever is told first" {
+    for seed in 0..8 {
+        let m = new_mac(seed)
+        m.screen(1, 0, 0, 1728, 1117)
+        for n in 1..4 { m.open(n) }
+        assert m.rest()
+        m.close(3)
+        assert m.rest()
+        assert m.wrong() == ""
+        assert m.keyboard == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 2 })
+    }
+}
+
+test "on an empty workspace nothing typed reaches a hidden window" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.FocusWorkspace(.Down))
+    assert m.rest()
+    assert m.keyboard is .None
+    let _ = m.tiler.act(.FocusWorkspace(.Up))
+    assert m.rest()
+    assert m.keyboard == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 3 })
+}
+
+test "the words are read, and others refused" {
+    for (_, words) in KEYS { let _ = action(words) catch { Unknown { .. } => { assert false; return } } }
+    for bad in ["", "focus-column", "focus-column up", "quit now", "focus-column left left", "focus-workspace-index x"] {
+        let refused = false
+        let _ = action(bad) catch { Unknown { .. } => { refused = true; scoot_core.Action.Quit } }
+        assert refused
+    }
+}

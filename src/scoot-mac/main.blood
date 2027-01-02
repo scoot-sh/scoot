@@ -1,0 +1,243 @@
+/// scoot on a Mac: hears of windows, asks the tiler, and does as it says.
+namespace scoot_mac
+
+priv const BAR: i32 = 28
+/// For a program to answer before we end.
+priv const LAST_MS: i32 = 1500
+
+priv const USAGE: str = "scoot-mac [--app BUNDLE]... [--no-bar] [--no-keys]
+  Tiles the windows of every program that macOS lets it, or only of those named.
+scoot-mac rescue [--app BUNDLE]...
+  Brings windows back that a scoot which was killed left at the edge of the screen.
+On standard input it takes scoot's commands, one a line (focus-column left), and: windows, quit.
+"
+
+priv struct Wishes { rescue: bool = false, bar: bool = true, keys: bool = true, apps: Vec<str> = [] }
+
+priv struct Desk {
+    tiler: scoot_tiler.Tiler
+    wishes: Wishes
+    start: std.time.Timer
+    displays: Vec<Display>
+    event: [Event; 1]
+    text: [u8; 1024]
+    orders: Vec<scoot_tiler.Order> = []
+    hand: bool = false
+    ring: Option<scoot_core.Rect> = .None
+    /// What the bar says, and where it is.
+    left: str = ""
+    right: str = ""
+    bar: scoot_core.Rect = scoot_core.Rect { x: 0, y: 0, w: 0, h: 0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let wishes = wishes_of(std.os.args()) catch { scoot_tiler.Unknown { text } => {
+        std.sys.Stdio.eprintln("scoot-mac: what is \"$text\"?\n$USAGE")
+        return 2
+    } }
+    if !(std.os.target() is .MacOs) {
+        std.sys.Stdio.eprintln("scoot-mac runs on macOS only")
+        return 1
+    }
+    provide { Mac } { run(move wishes) }
+    0
+}
+
+priv fn wishes_of(args: Vec<str>) -> Wishes fails { scoot_tiler.Unknown } {
+    let w = Wishes {}
+    let i: u64 = 0
+    while i < args.len() {
+        match args[i] {
+            "rescue" => w.rescue = true
+            "--no-bar" => w.bar = false
+            "--no-keys" => w.keys = false
+            "--app" => {
+                i += 1
+                if i == args.len() { fail scoot_tiler.Unknown { text: "--app without a name" } }
+                w.apps.push(args[i].clone())
+            }
+            _ => { fail scoot_tiler.Unknown { text: args[i].clone() } }
+        }
+        i += 1
+    }
+    w
+}
+
+priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
+    let none = Display { id: 0, x: 0, y: 0, w: 0, h: 0, ux: 0, uy: 0, uw: 0, uh: 0 }
+    let nothing = Event { window: 0, number: 0, kind: 0, x: 0, y: 0, w: 0, h: 0, flag: 0 }
+    let _ = Mac.start()
+    let d = Desk {
+        tiler: scoot_tiler.Tiler.new(scoot_core.Config {}), wishes: move wishes, start: std.time.Timer.start(), displays: Vec.filled(16, none),
+        event: [nothing], text: [0; 1024],
+    }
+    // With none named this asks for all of them, and the user may still choose.
+    if d.wishes.apps.is_empty() { allow("") }
+    for app in d.wishes.apps {
+        allow(app)
+        Mac.choose(terminated(app))
+    }
+    screens(mut d)
+    Mac.watch()
+    if d.wishes.rescue {
+        while Mac.next(mut d.event, 1000) != 0 { let _ = hear(mut d) }
+        leave(mut d)
+        return
+    }
+    if d.wishes.keys { keys() }
+    loop {
+        let more = true
+        let wait = waits(d)
+        // All the news there is before one look at what it comes to.
+        while more && Mac.next(mut d.event, wait) != 0 {
+            more = hear(mut d)
+            wait = 0
+        }
+        if !more { break }
+        if d.hand { hold(mut d) }
+        d.tiler.orders(now(d), mut d.orders)
+        obey(d)
+        draw(mut d)
+    }
+    leave(mut d)
+}
+
+priv fn allow(app: str) needs { std.sys.Host, Mac } {
+    if Mac.allowed(terminated(app), 1) != 0 { return }
+    let whom = if app == "" { "your programs" } else { app }
+    std.sys.Stdio.eprintln("scoot-mac: macOS does not let me move the windows of $whom yet. Say yes in the window it shows, then click on a window of that program.")
+}
+
+priv fn now(d: Desk) -> u64 needs { std.sys.Host } { d.start.elapsed_ns() }
+
+priv fn waits(d: Desk) -> i32 needs { std.sys.Host } {
+    let at = now(d)
+    let .Some(until) = d.tiler.alarm(at) else { return -1 }
+    std.num.min(until.saturating_sub(at) / 1_000_000 + 1, 1000).to_i32()
+}
+
+/// Whether to go on.
+priv fn hear(mut d: Desk) -> bool needs { std.sys.Host, Mac } {
+    let e = d.event[0]
+    let id = scoot_core.WindowId { n: e.window }
+    let frame = scoot_core.Rect { x: e.x, y: e.y, w: e.w, h: e.h }
+    let at = now(d)
+    if e.kind == SCREENS {
+        screens(mut d)
+    } else if e.kind == OPENED {
+        let app_id = bundle(mut d, e.window)
+        let title = title(mut d, e.window)
+        d.tiler.hear(.Opened { id, info: scoot_core.WindowInfo { app_id, title }, frame, focus: e.flag != 0 }, at)
+    } else if e.kind == CLOSED {
+        d.tiler.hear(.Closed(id), at)
+    } else if e.kind == FOCUSED {
+        d.tiler.hear(.Focused(id), at)
+    } else if e.kind == AWAY {
+        d.tiler.hear(.Away, at)
+    } else if e.kind == FRAMED {
+        hold(mut d)
+        d.tiler.hear(.Framed { id, frame, after: e.number }, at)
+    } else if e.kind == KEY {
+        return pressed(mut d, e.number)
+    } else if e.kind == LINE {
+        let n = Mac.line(mut d.text, room(1024))
+        if n > 0 { return told(mut d, words_of(d.text, n)) }
+    } else if e.kind == QUIT {
+        return false
+    }
+    true
+}
+
+/// The bytes that C wrote into `from`.
+priv fn words_of(from: [u8], n: i32) -> str { if n <= 0 { "" } else { std.text.from_utf8_slice(from[0..n.to_u64()]) catch { std.Malformed { .. } => "" } } }
+
+priv fn title(mut d: Desk, window: u64) -> str needs { Mac } {
+    let n = Mac.title(window, mut d.text, room(1024))
+    words_of(d.text, n)
+}
+
+priv fn bundle(mut d: Desk, window: u64) -> str needs { Mac } {
+    let n = Mac.bundle(window, mut d.text, room(1024))
+    words_of(d.text, n)
+}
+
+/// Whether the user holds a mouse button.
+priv fn hold(mut d: Desk) needs { std.sys.Host, Mac } {
+    let down = Mac.hand() != 0
+    if down == d.hand { return }
+    d.hand = down
+    d.tiler.hear(.Hand(down), now(d))
+}
+
+priv fn screens(mut d: Desk) needs { std.sys.Host, Mac } {
+    let n = Mac.screens(mut d.displays, room(16)).to_u64()
+    // Between two screens there may be none for a moment. Then all stays as it is.
+    if n == 0 { return }
+    let at = now(d)
+    for i in 0..n {
+        let s = d.displays[i]
+        let top = if d.wishes.bar { BAR + GAP } else { 0 }
+        let usable = scoot_core.Rect { x: s.ux, y: s.uy + top, w: s.uw, h: std.num.max(s.uh - top, 1) }
+        d.tiler.hear(.Screen { id: scoot_core.OutputId { n: s.id }, area: scoot_core.Rect { x: s.x, y: s.y, w: s.w, h: s.h }, usable }, at)
+    }
+    for o in d.tiler.world().outputs() {
+        let there = false
+        for i in 0..n { if d.displays[i].id == o.0.n { there = true } }
+        if !there { d.tiler.hear(.ScreenGone(o.0), at) }
+    }
+}
+
+/// Above the bar and, less the tiler's own gap, below it.
+priv const GAP: i32 = 4
+
+priv fn keys() needs { std.sys.Host, Mac } {
+    for i in 0..scoot_tiler.KEYS.len() {
+        let name = scoot_tiler.KEYS[i].0
+        let shift = name.starts_with("shift+")
+        let bare = if shift { name["shift+".len()..name.len()].clone() } else { name.clone() }
+        let .Some(code) = key_code(bare) else { continue }
+        if Mac.key(code, if shift { 1 } else { 0 }, i.to_u32()) == 0 { std.sys.Stdio.eprintln("scoot-mac: another program has control+option+$name") }
+    }
+    for i in 0..9 {
+        let _ = Mac.key(DIGITS[i], 0, (100 + i).to_u32())
+        let _ = Mac.key(DIGITS[i], 1, (200 + i).to_u32())
+    }
+}
+
+priv fn pressed(mut d: Desk, number: u64) -> bool {
+    if number >= 200 { return act(mut d, .MoveWindowToWorkspaceIndex { index: number - 200 }) }
+    if number >= 100 { return act(mut d, .FocusWorkspaceIndex { index: number - 100 }) }
+    let action = scoot_tiler.action(scoot_tiler.KEYS[number].1) catch { scoot_tiler.Unknown { .. } => return true }
+    act(mut d, move action)
+}
+
+priv fn act(mut d: Desk, move action: scoot_core.Action) -> bool { !(d.tiler.act(move action) is .Some(.Quit)) }
+
+priv fn told(mut d: Desk, line: str) -> bool needs { std.sys.Host, Mac } {
+    if line == "windows" {
+        list(mut d)
+        return true
+    }
+    let action = scoot_tiler.action(line) catch { scoot_tiler.Unknown { text } => {
+        std.sys.Stdio.eprintln("scoot-mac: what is \"$text\"?")
+        return true
+    } }
+    act(mut d, move action)
+}
+
+priv fn obey(d: Desk) needs { Mac } {
+    for order in d.orders {
+        match order {
+            .Place { id, rect, resize, number } => Mac.place(id.n, rect.x, rect.y, rect.w, rect.h, if resize { 1 } else { 0 }, number)
+            .Focus(id) => Mac.focus(id.n)
+            .FocusNone => Mac.focus_none()
+        }
+    }
+}
+
+priv fn leave(mut d: Desk) needs { std.sys.Host, Mac } {
+    Mac.border(0, 0, 0, 0, 0)
+    d.tiler.farewell(mut d.orders)
+    obey(d)
+    if Mac.settle(LAST_MS) == 0 { std.sys.Stdio.eprintln("scoot-mac: a program did not answer. If one of its windows is missing: scoot-mac rescue") }
+}
