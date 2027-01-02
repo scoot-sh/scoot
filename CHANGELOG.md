@@ -17,6 +17,113 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.12.0](https://github.com/scoot-sh/scoot/compare/v0.11.0...v0.12.0) - 2027-01-02
+
+### blood,nix,ci,docs
+
+- fixed: build with Blood 0.0.28, from blood-nix and not our own packaging ([#1523](https://github.com/scoot-sh/scoot/pull/1523))
+- fixed: take the compiler that needs no user namespace ([#1527](https://github.com/scoot-sh/scoot/pull/1527))
+- fixed: move to Blood 0.0.30, and bloodtest with it ([#1535](https://github.com/scoot-sh/scoot/pull/1535))
+
+### scoot,docs
+
+- fixed: keep one client from holding everybody up ([#1534](https://github.com/scoot-sh/scoot/pull/1534))
+- fixed: share drawing time between all programs ([#1540](https://github.com/scoot-sh/scoot/pull/1540))
+
+### scoot,scoot-ipc,scootctl
+
+- added: send input to one window without moving the focus ([#1528](https://github.com/scoot-sh/scoot/pull/1528))
+- added: switch between the windows of one app ([#1531](https://github.com/scoot-sh/scoot/pull/1531))
+
+### scoot,scoot-ipc,scootctl,docs
+
+- added: add touchpad, mouse and keyboard settings ([#1545](https://github.com/scoot-sh/scoot/pull/1545))
+
+### scoot,scoot-ipc,scootctl,nix
+
+- added: change settings while scoot runs, and keep them in a file ([#1551](https://github.com/scoot-sh/scoot/pull/1551))
+
+### scoot,scoot-ipc,scootctl,scootbar,scoot-look,lab
+
+- added: [**breaking**] show what an agent is doing on the desktop ([#1525](https://github.com/scoot-sh/scoot/pull/1525))
+
+### scoot,scoot-ipc,scootkit,scootbar,scootbg,scootnotify,scootlaunch,scootlock,lab,docs
+
+- added: add a reduce-motion setting ([#1524](https://github.com/scoot-sh/scoot/pull/1524))
+
+### scoot,scoot-xwm,scootctl
+
+- added: give agent input to X11 windows, and keep the focus from windows it opens ([#1541](https://github.com/scoot-sh/scoot/pull/1541))
+
+### scoot,scootctl,lab
+
+- added: [**breaking**] ask before the quit keys end the session ([#1544](https://github.com/scoot-sh/scoot/pull/1544))
+
+### scoot,scootlock,scootui
+
+- fixed: keep the password field on the screen you are at ([#1522](https://github.com/scoot-sh/scoot/pull/1522))
+
+### scoot,scootui,scootlaunch,scootlock,scoot-greet,lab
+
+- added: show the windows on the switcher's cards ([#1532](https://github.com/scoot-sh/scoot/pull/1532))
+
+### scoot-greet,scootkit,docs,lab
+
+- fixed: keep what is typed, and the session picked, for whom it was meant ([#1511](https://github.com/scoot-sh/scoot/pull/1511))
+
+### scoot-greet,scootlock,scoot-dbus,scootctl,scoot,docs
+
+- fixed: mend what kept the nightly run red ([#1533](https://github.com/scoot-sh/scoot/pull/1533))
+
+### scoot-mac,scoot-tiler,docs
+
+- added: tile a Mac's windows, a trial ([#1552](https://github.com/scoot-sh/scoot/pull/1552))
+
+### scootbar,scootnotify,scootkit,lab,nix,docs
+
+- added: [**breaking**] show work in progress as rings in the bar ([#1543](https://github.com/scoot-sh/scoot/pull/1543))
+
+### scootkit,scootbar,scootctl,scoot-xwm,scoot,lab,docs
+
+- fixed: mend four small faults ([#1526](https://github.com/scoot-sh/scoot/pull/1526))
+
+### scootlaunch
+
+- fixed: repaint the row that the sliding highlight leaves as a letter is typed ([#1514](https://github.com/scoot-sh/scoot/pull/1514))
+
+### scootlaunch,lab,docs
+
+- added: find files by name in the launcher ([#1548](https://github.com/scoot-sh/scoot/pull/1548))
+
+### scootlaunch,scootkit,scootui,scoot-dbus,lab,docs
+
+- added: find open windows and session commands in the launcher ([#1547](https://github.com/scoot-sh/scoot/pull/1547))
+
+### scootlaunch,scootui,lab,docs
+
+- added: answer typed sums, percentages and units ([#1546](https://github.com/scoot-sh/scoot/pull/1546))
+- added: find and copy emoji in the launcher ([#1550](https://github.com/scoot-sh/scoot/pull/1550))
+
+### scootlaunch,scootui,scoot
+
+- fixed: keep a card's picture, and mend five nightly jobs ([#1536](https://github.com/scoot-sh/scoot/pull/1536))
+
+### scootnotify
+
+- fixed: give up the notification center's height when its rows are at rest ([#1505](https://github.com/scoot-sh/scoot/pull/1505))
+
+### scootnotify,scootui,docs
+
+- added: hold notifications while something is fullscreen ([#1542](https://github.com/scoot-sh/scoot/pull/1542))
+
+### scootui
+
+- fixed: draw a letter right when one of its lines ends just at its edge ([#1513](https://github.com/scoot-sh/scoot/pull/1513))
+
+### scootui,scootkit,scootbar,scootnotify,lab,nix,docs
+
+- added: draw emoji in color ([#1549](https://github.com/scoot-sh/scoot/pull/1549))
+
 ## [0.11.0](https://github.com/scoot-sh/scoot/compare/v0.10.0...v0.11.0) - 2026-12-30
 
 ### blood,ci,lab,docs
