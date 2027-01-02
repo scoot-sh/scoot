@@ -22,7 +22,7 @@ priv struct Click { wish: Wish, surface: u32, serial: u32, until: u64 }
 
 /// What the surface was asked to be.
 @derive(Copy, Eq)
-priv struct Place { width: i64, height: i64, margin: [i64; 4] }
+priv struct Place { width: i64, height: i64, margin: [i64; 4], layer: u32 = OVERLAY }
 
 pub struct Screen {
     pub sh: scootui.shell.Shell
@@ -85,6 +85,10 @@ pub struct Screen {
     pub warnings: Vec<str> = []
 }
 
+/// The layers, by the protocol's numbers: a compositor shows nothing of the first while a
+/// fullscreen window is in front.
+priv const TOP: u32 = 2
+priv const OVERLAY: u32 = 3
 priv const BAND: i64 = 96
 /// How long the compositor may take to say a new size.
 priv const SETTLE: u64 = 100_000_000
@@ -211,6 +215,23 @@ priv fn Screen.wear_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootk
 
 priv fn Screen.watch(mut s: Screen) {
     if !s.sh.watch_idle(std.num.min(s.c.idle * 1000, 0xffff_ffff).to_u32()) { s.warnings.push("the compositor's idle notifier is v1: expiry never pauses for idle") }
+    if s.c.holds && !s.sh.follow_windows() { s.warnings.push("the compositor tells of no windows: a card that is up when one gets fullscreen is not held") }
+}
+
+/// Whether cards that are not critical are to wait: a fullscreen window is in front where
+/// they are, or would be.
+pub fn Screen.covered(mut s: Screen) -> bool {
+    if !s.c.holds { return false }
+    s.sh.is_filled(if s.sh.stands_on(s.surface) is .Some(on) { on } else { s.output() })
+}
+
+/// Which layer the cards belong on. The compositor holds them back by itself on the lower
+/// one, whatever it tells of its windows.
+priv fn Screen.level(s: Screen) -> u32 {
+    if !s.c.holds || !s.sh.can_lift() { return OVERLAY }
+    // The last one leaves where it was.
+    if s.scene.stack.cards.len() == 0 { return s.place.layer }
+    if s.scene.stack.cards.any({ c => c.critical }) { OVERLAY } else { TOP }
 }
 
 pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
@@ -384,6 +405,8 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         s.refused = false
         s.turned_away = 0
     }
+    // Nobody would see them leave.
+    if desk.covered && (s.surface == 0 || s.place.layer == TOP) && desk.cards.all({ c => desk.holds_back(c) }) { return s.hide() }
     if desk.cards.len() > 0 {
         try { s.letters()? } catch { scootui.draw.font.Unusable { why } => {
             if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
@@ -394,8 +417,9 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
     }
     if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.regular) }
     // The layout measures every letter that is painted.
-    let laid = stack(desk.cards, s.worn(), mut s.brush.text, wall)
-    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, s.worn(), mut s.brush.text, wall) }
+    let worn = s.worn(desk.covered)
+    let laid = stack(desk.cards, worn, mut s.brush.text, wall)
+    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, worn, mut s.brush.text, wall) }
     let stack = move laid
     let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
     for c in stack.cards {
@@ -431,12 +455,12 @@ pub fn Screen.letters(mut s: Screen) needs { std.sys.Env, std.sys.Clock, std.sys
     }
 }
 
-priv fn Screen.worn(s: Screen) -> Dress {
+priv fn Screen.worn(s: Screen, covered: bool) -> Dress {
     let l = s.closet.look
     Dress {
         em: l.font_size.to_f32(), width: s.c.width.to_i64(), border: s.scene.border, radius: s.scene.radius, visible: s.c.visible, body_lines: s.c.body_lines,
         relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && !s.grip.hovers, pill: l.pill, dot: l.mark == .Dot,
-        track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map,
+        track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map, covered,
     }
 }
 
@@ -483,7 +507,7 @@ priv fn Screen.settle(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, 
     if s.grip.hovers { s.moves.kept = height }
     // The last card leaves at the width it had.
     let width = if empty { s.place.width } else { s.scene.stack.width + room[1] + room[3] }
-    let want = Place { width, height: height + room[0] + room[2], margin: s.margins() }
+    let want = Place { width, height: height + room[0] + room[2], margin: s.margins(), layer: s.level() }
     if s.surface != 0 && want == s.place && s.corner == .Some(s.c.corner) { return }
     if s.surface == 0 && (s.refused || empty) { return }
     let at = s.c.corner
@@ -506,7 +530,7 @@ priv fn Screen.settle(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, 
 
 pub fn Screen.cards_wish(s: Screen, p: Place) -> scootui.shell.Layer {
     let at = s.c.corner
-    scootui.shell.Layer { name: "scootnotify", layer: 3, anchor: (if at.edge == .Top { 1 } else { 2 }) | (if at.left { 4 } else { 8 }), width: p.width, height: p.height, margin: p.margin }
+    scootui.shell.Layer { name: "scootnotify", layer: p.layer, anchor: (if at.edge == .Top { 1 } else { 2 }) | (if at.left { 4 } else { 8 }), width: p.width, height: p.height, margin: p.margin }
 }
 
 /// The output to show on; 0 leaves it to the compositor.

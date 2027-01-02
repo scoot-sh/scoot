@@ -21,7 +21,9 @@ programs.scoot.desktop = {
 Popups sit on the `overlay` layer, so they show above fullscreen
 windows (a blue ring for normal, the urgent ring for critical).
 Overriding `anchor` moves the stack's corner; the layer stays
-`overlay`.
+`overlay`. To have all but critical popups wait until you leave
+fullscreen, set [`hold_while_fullscreen =
+true`](../scootnotify/configure.md#while-something-is-fullscreen).
 
 ![A critical notification over a fullscreen terminal: the popup draws above the fullscreen window](/images/notifications-fullscreen.png)
 

@@ -1,0 +1,33 @@
+/// A fullscreen window in front on one of the pretended compositor's outputs.
+namespace scootui.pretend
+
+/// The app's number for that window.
+priv const FILLER: u32 = 0xff000f00
+
+/// The focused window is fullscreen on output `i`, or on none. The app hears of it once it
+/// has a list of windows, for which `tells` has to be set.
+pub fn Compositor.fill(mut c: Compositor, i: Option<u64>) {
+    if c.filled != 0 && c.windows != 0 { c.say(FILLER, 6, []) }
+    c.filled = if i is .Some(k) { c.outputs[k].number } else { 0 }
+    c.tell_filled()
+}
+
+pub fn Compositor.is_filled(c: Compositor) -> bool { c.filled != 0 }
+
+/// That window is on output `i` as well, or no more.
+pub fn Compositor.stretch(mut c: Compositor, i: u64, on: bool) { c.say(FILLER, if on { 2 } else { 3 }, [c.outputs[i].object]) }
+
+/// That window is fullscreen, and has the focus or not.
+pub fn Compositor.turn_to(mut c: Compositor, focused: bool) { if focused { c.say(FILLER, 4, [8, 2, 3]) } else { c.say(FILLER, 4, [4, 3]) } }
+
+fn Compositor.tell_filled(mut c: Compositor) {
+    if c.filled == 0 || c.windows == 0 { return }
+    c.say(c.windows, 0, [FILLER])
+    for o in c.outputs { if o.number == c.filled && o.object != 0 { c.say(FILLER, 2, [o.object]) } }
+    // An array of two states: focused and fullscreen.
+    c.say(FILLER, 4, [8, 2, 3])
+    c.say(FILLER, 5, [])
+}
+
+/// Whether a fullscreen window hides surface `n`, so that it gets no frames.
+fn Compositor.hides(c: Compositor, n: u64) -> bool { c.filled != 0 && c.faces[n].output == c.filled && c.faces[n].part != 0 && !c.faces[n].locks && c.faces[n].wish.layer < 3 }

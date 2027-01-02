@@ -40,6 +40,7 @@ low_urgency = "center"
 border_px = 1
 # radius = 8
 pause_when_idle_secs = 60
+hold_while_fullscreen = false
 timeout_low_ms = 5000
 timeout_normal_ms = 10000
 timeout_max_ms = 3600000
@@ -124,6 +125,41 @@ every card's clock.
 > That is `low_urgency = "center"`, the default. Open the center, set
 > `low_urgency = "popup"`, or match the app with a rule that sets
 > `set_urgency = "normal"` (or `dnd_bypass = true`).
+
+## While something is fullscreen
+
+Cards show over a fullscreen window by default. To have them wait until
+you leave it:
+
+```toml title="notify.toml"
+hold_while_fullscreen = true
+```
+
+- `hold_while_fullscreen`: cards wait while the focused window is
+  fullscreen on their output. Type: boolean. Default: `false`. Example:
+  `hold_while_fullscreen = true`. Applies on `msg reload`.
+
+Critical cards still show. A card that was up when the window went
+fullscreen is taken down and waits too. When you leave fullscreen, or
+switch to another window or workspace, the cards come up and each has
+its full time again. Until then they count as unread, `msg list` lists
+them, and the stack's "Clear all" leaves them alone. To let an app
+through, give it a [rule](#rules) with `set_urgency = "critical"`.
+
+Under another compositor this needs `zwlr_foreign_toplevel_manager_v1`.
+Without it new cards usually still wait, but one that was already up is
+not taken down, and a critical card brings the others up with it.
+
+A card that is already up is also not taken down when a window without
+the focus goes fullscreen on its output, which takes a fixed `output`
+and a second monitor. It may run out unseen there.
+
+> **Symptom:** a card was gone when I left fullscreen.
+> Its app closed it, or more than `max_live` cards were waiting and the
+> oldest made room. Look in the [notification center](./center.md) or
+> `scootnotify msg history`. If no card ever waits, check that
+> `hold_while_fullscreen = true` is in the file the daemon reads, and run
+> `scootnotify msg reload`.
 
 ## Limits
 

@@ -1,0 +1,69 @@
+# Cards that wait while something is fullscreen (`hold_while_fullscreen`).
+
+<<<< scootnotify/desk.blood  # a card keeps running out behind the window
+    for i in 0..d.cards.len() { if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+    true
+====
+    true
+>>>>
+
+<<<< scootnotify/desk.blood  # critical cards wait too
+pub fn Desk.holds_back(d: Desk, c: Card) -> bool { d.covered && c.note.urgency != .Critical }
+====
+pub fn Desk.holds_back(d: Desk, _c: Card) -> bool { d.covered }
+>>>>
+
+<<<< scootnotify/desk.blood  # a card that is critical no more runs out behind the window
+            if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } else if stay
+====
+            if stay
+>>>>
+
+<<<< scootnotify/desk.blood  # "Clear all" closes what nobody saw
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
+====
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.len() > 0 { d.close(0, .Dismissed) } }
+>>>>
+
+<<<< scootnotify/screen.blood  # a window on another output holds the cards back
+    s.sh.is_filled(if s.sh.stands_on(s.surface) is .Some(on) { on } else { s.output() })
+====
+    s.sh.is_filled(0)
+>>>>
+
+<<<< scootnotify/screen.blood  # critical cards stay on the layer that is hidden
+    if s.scene.stack.cards.any({ c => c.critical }) { OVERLAY } else { TOP }
+====
+    TOP
+>>>>
+
+<<<< scootnotify/screen.blood  # cards lie above the window where nothing tells of it
+    if s.scene.stack.cards.any({ c => c.critical }) { OVERLAY } else { TOP }
+====
+    OVERLAY
+>>>>
+
+<<<< scootnotify/screen.blood  # the windows are followed without the setting
+    if s.c.holds && !s.sh.follow_windows() {
+====
+    if !s.sh.follow_windows() {
+>>>>
+
+<<<< scootui/windows.blood  # a window that left an output still covers it
+        3 => sh.windows[i - 1].swap(sh.wire.word(e, 0), 0)
+====
+        3 => {}
+>>>>
+
+<<<< scootui/windows.blood  # a fullscreen window that is not in front counts
+w.open && w.focused && w.fullscreen
+====
+w.open && w.fullscreen
+>>>>
+
+<<<< scootui/windows.blood  # windows that closed are kept for ever
+            sh.wire.call(e.object, 7)
+            let _ = sh.windows.try_remove(i - 1)
+====
+            sh.wire.call(e.object, 7)
+>>>>

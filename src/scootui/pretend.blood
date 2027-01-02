@@ -213,6 +213,9 @@ pub struct Compositor {
     times: i64 = 1
     /// The outputs that it puts surfaces on by their names; others go on the first.
     pub homes: Vec<(str, str)> = []
+    /// The output that a fullscreen window is in front on, by its number: layers below the
+    /// highest get no frames there. See `fill`.
+    filled: u32 = 0
     /// What it does not offer.
     pub lacks: str = ""
 }
@@ -232,7 +235,11 @@ pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
     c.two_layouts = o.two_layouts
     c.portrays = o.portrays
     for s in o.studio.sitters { c.seat_one(s.window, s.width, s.height, s.color) }
-    for m in o.outputs { c.plug(m.name, m.width, m.height) }
+    for m in o.outputs {
+        c.plug(m.name, m.width, m.height)
+        if m.number == o.filled { c.filled = c.came }
+    }
+    c.tells = o.tells
     for f in o.faces { for m in o.outputs { if m.number == f.output { c.homes.push((f.name.clone(), m.name.clone())) } } }
     c
 }
@@ -331,6 +338,7 @@ pub fn Compositor.rename(mut c: Compositor, i: u64, name: str) {
 /// Output `i` goes, and what is on it: told before the output or after it, as
 /// compositors differ.
 pub fn Compositor.pull(mut c: Compositor, i: u64, before: bool) {
+    if c.filled != 0 && c.outputs[i].number == c.filled { c.fill(.None) }
     let .Some(gone) = c.outputs.try_remove(i) else { return }
     if !before { c.say(2, 1, [gone.number]) }
     for n in 0..c.faces.len() { if c.faces[n].output == gone.number { c.close(n) } }
@@ -507,7 +515,7 @@ priv fn Compositor.bind(mut c: Compositor, number: u32, id: u32) {
         c.made(id, what)
         if what == .Seat { c.say(id, 0, [3]) }
         if what == .Spaces { c.spaces = id }
-        if what == .Windows { c.windows = id }
+        if what == .Windows { c.windows = id; c.tell_filled() }
         if what == .Titles { c.list_bound(id) }
         return
     }
@@ -732,7 +740,7 @@ priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { st
         if c.faces[n].closed { continue }
         c.enter(n)
         if c.faces[n].owed && often(mut t, all, 4) { c.configure(n) }
-        if c.faces[n].frames.len() > 0 && often(mut t, all, 3) { c.frame(n) }
+        if c.faces[n].frames.len() > 0 && !c.hides(n) && often(mut t, all, 3) { c.frame(n) }
     }
     // More than two to draw in and two on their way out is no app's right, whatever we do.
     let many = c.held.count({ h => !h.sits })
@@ -761,7 +769,7 @@ pub fn Compositor.serve(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys
 }
 
 /// Whether it owes nobody anything.
-pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.lock_owed && !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && !c.owes_sittings() && c.tokens.len() == 0 }
+pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.lock_owed && !c.faces.any({ f => f.owed || f.frames.len() > 0 && !(c.hides(c.of(f.id))) }) && !c.owes_sittings() && c.tokens.len() == 0 }
 
 /// The pointer goes to a place of surface `id`, in its own pixels; 0 is nowhere.
 pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {

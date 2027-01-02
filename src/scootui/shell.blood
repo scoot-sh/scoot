@@ -144,6 +144,8 @@ priv struct Globals {
     shm: u32 = 0
     lock_manager: u32 = 0
     layer_shell: u32 = 0
+    /// It can put a surface on another layer.
+    can_lift: bool = false
     window_base: u32 = 0
     viewporter: u32 = 0
     fractions: u32 = 0
@@ -154,6 +156,9 @@ priv struct Globals {
     seat_global: u32 = 0
     activation: u32 = 0
     windows: u32 = 0
+    /// Its number, and the version offered, for an app that asks later.
+    windows_global: u32 = 0
+    windows_offered: u32 = 0
     idler: u32 = 0
 }
 
@@ -366,7 +371,10 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
         "wl_subcompositor\0" => if have.subcompositor == 0 { sh.have.subcompositor = bind(mut sh, e, .Quiet, 1) }
         "wl_shm\0" => if have.shm == 0 { sh.have.shm = bind(mut sh, e, .Quiet, 1) }
         "ext_session_lock_manager_v1\0" => if sh.wants.lock && have.lock_manager == 0 { sh.have.lock_manager = bind(mut sh, e, .Quiet, 1) }
-        "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 { sh.have.layer_shell = bind(mut sh, e, .Quiet, 4) }
+        "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 {
+            sh.have.layer_shell = bind(mut sh, e, .Quiet, 4)
+            sh.have.can_lift = offered >= 2
+        }
         "xdg_wm_base\0" => if sh.wants.toplevels && have.window_base == 0 { sh.have.window_base = bind(mut sh, e, .WindowBase, 1) }
         "wp_viewporter\0" => if sh.wants.layers && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
         "wp_fractional_scale_manager_v1\0" => if sh.wants.layers && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }
@@ -376,7 +384,11 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
             sh.have.power_manager = bind(mut sh, e, .Quiet, 1)
             for i in 0..sh.outputs.len() { watch_power(mut sh, i) }
         }
-        "zwlr_foreign_toplevel_manager_v1\0" => if sh.wants.windows && have.windows == 0 { sh.have.windows = bind(mut sh, e, .Windows, 3) }
+        "zwlr_foreign_toplevel_manager_v1\0" => if have.windows_global == 0 {
+            sh.have.windows_global = sh.wire.word(e, 0)
+            sh.have.windows_offered = offered
+            if sh.wants.windows { let _ = sh.follow_windows() }
+        }
         "ext_foreign_toplevel_image_capture_source_manager_v1\0" => if sh.wants.portraits && sh.gallery.sources == 0 { sh.gallery.sources = bind(mut sh, e, .Quiet, 1) }
         "ext_image_copy_capture_manager_v1\0" => if sh.wants.portraits && sh.gallery.camera == 0 { sh.gallery.camera = bind(mut sh, e, .Quiet, 1) }
         "ext_foreign_toplevel_list_v1\0" => if sh.wants.portraits && sh.gallery.global == 0 { sh.gallery.global = sh.wire.word(e, 0) }
@@ -423,6 +435,7 @@ priv fn global_gone(mut sh: Shell, name: u32) needs { scootkit.sys.Sys, scootui.
     end_object(mut sh, power, 1)
     if version >= 3 { end_object(mut sh, id, 0) } else { sh.objects[id.to_u64()] = .Dead }
     let _ = sh.outputs.try_remove(i)
+    for w in mut sh.windows { w.swap(id, 0) }
     sh.news.push(.OutputGone(id))
 }
 

@@ -17,6 +17,7 @@ test "a full file is read as written" {
         dnd_to = "07:00"
         anchor = "bottom-left"
         margin_px = 4
+        hold_while_fullscreen = true
         time_format = "12h"
         [center]
         edge = "bottom"
@@ -33,6 +34,7 @@ test "a full file is read as written" {
         """)?
     assert c.limits.stay_low == 1 && c.limits.live == 7 && !c.limits.low_waits && c.hours == .Some(Hours { from: 1320, to: 420 })
     assert c.corner == (Corner { edge: .Bottom, left: true }) && c.margin == .Some(4) && c.twelve_hours && c.center == (Center { edge: .Bottom, left: true })
+    assert c.holds && !Config {}.holds
     assert c.styled.len() == 1 && c.rules.len() == 2 && c.rules[0].urgency == .Some(.Critical) && c.rules[0].stay == .Some(0) && !c.rules[1].history
     assert c.rules[0].command == .Some(["x", "y"])
 }
