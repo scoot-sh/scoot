@@ -31,6 +31,10 @@ pub struct Entry {
     pub aside: str = ""
     /// What its tile shows, if not the name's first letter.
     pub sign: str = ""
+    /// It is listed only once something is typed.
+    pub typed: bool = false
+    /// It is never the first where anything else is found.
+    pub last: bool = false
 }
 
 pub const MAX_ACTIONS: u64 = 16

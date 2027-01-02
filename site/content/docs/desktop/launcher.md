@@ -30,6 +30,11 @@ Type a sum (`12 * 7.5`, `20% of 80`) or a conversion (`10 km in miles`)
 and Enter copies the answer: see [Sums and
 units](../scootlaunch/panel.md#sums-and-units).
 
+Typing also finds open windows by title, and `Lock`, `Log out`, `Suspend`,
+`Restart` and `Shut down`; all but `Lock` ask for a second Enter. See
+[Windows and session
+commands](../scootlaunch/panel.md#windows-and-session-commands).
+
 The menu follows the look. A value in your own `launch.toml` (font,
 width, rows) wins per key, and `theme.targets.launcher.enable = false`
 keeps the look out of the menu.

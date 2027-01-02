@@ -23,11 +23,15 @@ pub fn commands(folders: [str]) -> Vec<scootlaunch.entry.Entry> needs { std.os.L
 }
 
 /// The open windows as entries, their names and pictures from `apps`.
-pub fn windows(all: Vec<scootui.shell.Window>, apps: Vec<scootlaunch.entry.Entry>) -> Vec<scootlaunch.entry.Entry> {
+///
+/// `typed`: they stand among programs, and only once something is typed.
+pub fn windows(all: Vec<scootui.shell.Window>, apps: Vec<scootlaunch.entry.Entry>, typed: bool = false) -> Vec<scootlaunch.entry.Entry> {
     let out: Vec<scootlaunch.entry.Entry> = []
     for i in 0..all.len() {
         if !all[i].open { continue }
         let e = window(clean(all[i].title), clean(all[i].app), apps)
+        e.typed = typed
+        if typed { e.aside = "Window" }
         e.id = "win:${if i < 10 { "000" } else if i < 100 { "00" } else if i < 1000 { "0" } else { "" }}${i}"
         out.push(move e)
     }

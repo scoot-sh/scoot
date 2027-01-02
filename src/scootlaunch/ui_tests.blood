@@ -100,3 +100,44 @@ test "the answer to a sum comes before all that fits, and only where it is asked
     // With nothing typed it is not there.
     assert !u.listed("").contains("2,") && !u.is_answer(0)
 }
+
+/// The ids of what `text` finds.
+priv fn found(mut u: Ui, text: str) -> str {
+    u.line.clear()
+    for i in 0..text.len() { let _ = u.key(text.byte(i).to_u32(), false, std.bytes.of_str(text[i..i + 1])) }
+    let out = ""
+    for i in 0..u.order.len() { out.push("${u.entries[u.at(i).0].id} ") }
+    out
+}
+
+test "windows and the session's rows are found by typing, and no quick Return ends the session" {
+    let all = entries(["Slog outer", "Zed"], false)
+    for (id, name) in [("win:0000", "Login page"), ("win:0001", "Zed")] { all.push(scootlaunch.entry.Entry { id: id.clone(), name: name.clone(), aside: "Window", typed: true }) }
+    all.push(scootlaunch.entry.Entry { id: "hidden", name: "Shutdown helper", exec: ["x"], hidden: .Some(.NoDisplay) })
+    all.push(scootlaunch.entry.Entry { id: "shutter", name: "Auto shutter download", exec: ["x"] })
+    all.append_move(scootlaunch.session.entries())
+    let u = Ui.new(move all, scootlaunch.history.History.new(), 0, 4, .Entries, secret.line.Line.plain(MAX_TYPED))
+    assert found(mut u, "") == "shutter 0 1 "
+    // A program goes before a window of the same name.
+    assert found(mut u, "zed") == "1 win:0001 "
+    // By itself it is the first, and with anything else it is not, however well it fits.
+    assert found(mut u, "log out") == "0 do:1 "
+    assert found(mut u, "log") == "win:0000 do:1 0 "
+    // One that is hidden is none of them, and makes no way for it either.
+    assert found(mut u, "shutdown") == "shutter do:4 "
+    assert found(mut u, "sign") == "do:1 "
+    assert found(mut u, "lock") == "do:0 "
+    u.allow("do:0", false)
+    assert found(mut u, "lock") == ""
+    u.allow("do:0", true)
+    u.again()
+    assert u.order.len() == 1
+    // What was chosen stays so when more is found.
+    u.allow("do:1", false)
+    let _ = found(mut u, "lo")
+    let _ = u.key(scootkit.keysyms.DOWN, false, b"")
+    let was = u.chosen()
+    u.allow("do:1", true)
+    u.again()
+    assert u.chosen() == was && was is .Some(_)
+}

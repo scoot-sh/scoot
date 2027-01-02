@@ -1,0 +1,151 @@
+# Windows and the session's commands among the programs, and the second word they want.
+
+<<<< scootlaunch/session.blood
+return .Do
+    }
+    s.armed = .Some
+====
+return .Arm
+    }
+    s.armed = .Some
+>>>>
+
+<<<< scootlaunch/session.blood
+if r == LOCK { return .Do }
+====
+if r <= LOGOUT { return .Do }
+>>>>
+
+<<<< scootlaunch/session.blood
+row == r && now < since + CONFIRM_NS
+====
+now < since + CONFIRM_NS
+>>>>
+
+<<<< scootlaunch/session.blood
+row == r && now < since + CONFIRM_NS
+====
+row == r
+>>>>
+
+<<<< scootlaunch/session.blood
+if now < since + TWICE_NS { return .Early }
+====
+if now < since + TWICE_NS { return .Do }
+>>>>
+
+<<<< scootlaunch/session.blood
+        s.armed = .None
+        return .Do
+====
+        return .Do
+>>>>
+
+<<<< scootlaunch/session.blood
+word.of(body).eq(b"yes")
+====
+word.of(body).eq(b"no")
+>>>>
+
+<<<< scootlaunch/session.blood
+if deed { s.link[0].conn.out.bool(true) }
+====
+if deed { s.link[0].conn.out.bool(false) }
+>>>>
+
+<<<< scootlaunch/session.blood
+news.push(.Can(e.token + SUSPEND))
+====
+news.push(.Can(e.token))
+>>>>
+
+<<<< scootlaunch/session.blood
+.Failed if deed => { s.busy = false; news
+====
+.Failed if deed => { news
+>>>>
+
+<<<< scootlaunch/session.blood
+{ r < SUSPEND && s.scoot != "" }
+====
+{ r < SUSPEND }
+>>>>
+
+<<<< scootlaunch/panel.blood
+if a.held || a.session.busy { return }
+====
+if a.session.busy { return }
+>>>>
+
+<<<< scootlaunch/panel.blood
+if a.held || a.session.busy { return }
+====
+if a.held { return }
+>>>>
+
+<<<< scootlaunch/panel.blood
+    if did != .Take && did != .Nothing { a.disarm(mut turn) }
+====
+>>>>
+
+<<<< scootlaunch/panel.blood
+            .Late => a.disarm(mut turn)
+====
+            .Late => {}
+>>>>
+
+<<<< scootlaunch/panel.blood
+    if more { a.panel.ui.again() }
+====
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.order.find_index({ r => !u.table.rows[r].last }) is .Some(k) {
+====
+    if u.order.find_index({ r => !u.table.rows[r].last }) is .Some(k) && k > 1_000_000 {
+>>>>
+
+<<<< scootlaunch/rank.blood
+        if row.off { continue }
+====
+>>>>
+
+<<<< scootlaunch/rank.blood
+let weight: i32 = if entries[i].typed { 9 } else { 10 }
+====
+let weight: i32 = if entries[i].typed { 11 } else { 10 }
+>>>>
+
+<<<< scootlaunch/ui.blood
+if u.at(i) == w { u.list.choose(i); return }
+====
+if u.at(i) == w { return }
+>>>>
+
+<<<< scootlaunch/draw.blood
+if p.ui.armed == Option<u64>.Some(e) { h = mix(h, 11) }
+====
+
+>>>>
+
+<<<< scootlaunch/panel.blood
+            a.held = held
+====
+>>>>
+
+<<<< scootlaunch/panel.blood
+            .Answer => if a.session.busy { a.end = .Gone(0) }
+====
+            .Answer => {}
+>>>>
+
+<<<< scootlaunch/session.blood
+    for n in news { if n is .Refused(why) { return why.clone() } }
+====
+>>>>
+
+<<<< scootkit/call.blood
+    there != 0 && there == scootkit.sys.peer(socket)
+====
+    there != 0
+>>>>

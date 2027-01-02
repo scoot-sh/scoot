@@ -22,7 +22,7 @@ priv struct Field { from: u64, to: u64, bits: u64, weight: i32 }
 
 /// An entry, or one of its actions.
 @derive(Copy)
-pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64 }
+pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64, typed: bool, pub last: bool, pub off: bool = false }
 
 pub struct Table {
     pub rows: Vec<Row> = []
@@ -75,17 +75,20 @@ pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history
     let t = Table {}
     for i in 0..entries.len() {
         let loved = past.weight(entries[i].id, now)
-        let name = t.field(entries[i].name, 10)
+        // Of two that fit alike the program comes first.
+        let weight: i32 = if entries[i].typed { 9 } else { 10 }
+        let (typed, last) = (entries[i].typed, entries[i].last)
+        let name = t.field(entries[i].name, weight)
         let words = ""
         for k in 0..entries[i].keywords.len() {
             if k > 0 { words.push(" ") }
             words.push(entries[i].keywords[k])
         }
         let rest = [t.field(entries[i].generic, 6), t.field(words, 5), t.field(program(entries[i]), 4)]
-        t.rows.push(Row { entry: i, action: .None, fields: [name, rest[0], rest[1], rest[2]], loved })
+        t.rows.push(Row { entry: i, action: .None, fields: [name, rest[0], rest[1], rest[2]], loved, typed, last })
         for k in 0..entries[i].actions.len() {
             let both = t.field("${entries[i].name}: ${entries[i].actions[k].name}", 10)
-            t.rows.push(Row { entry: i, action: .Some(k), fields: [both, rest[0], rest[1], rest[2]], loved })
+            t.rows.push(Row { entry: i, action: .Some(k), fields: [both, rest[0], rest[1], rest[2]], loved, typed, last })
         }
     }
     t
@@ -94,7 +97,7 @@ pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history
 /// A row that no search finds, for `entry`; its place.
 pub fn Table.unfound(mut t: Table, entry: u64) -> u64 {
     let none = Field { from: 0, to: 0, bits: 0, weight: 0 }
-    t.rows.push(Row { entry, action: .None, fields: [none, none, none, none], loved: 0 })
+    t.rows.push(Row { entry, action: .None, fields: [none, none, none, none], loved: 0, typed: true, last: false })
     t.rows.len() - 1
 }
 
@@ -126,6 +129,7 @@ pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
     let cap = perfect(f.query.len()) / 4
     for i in 0..t.rows.len() {
         let row = t.rows[i]
+        if row.off { continue }
         let best: i32 = -1
         for field in row.fields {
             if wanted & (field.bits ^ u64.MAX) != 0 { continue }
@@ -141,7 +145,7 @@ pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
 
 /// With nothing typed: the entries, the most loved first, then by name.
 priv fn Finder.all(mut f: Finder, t: Table) {
-    for i in 0..t.rows.len() { if t.rows[i].action is .None { f.found.push(i) } }
+    for i in 0..t.rows.len() { if t.rows[i].action is .None && !t.rows[i].typed { f.found.push(i) } }
     f.found.sort_unstable_by { a, b =>
         let (x, y) = (t.rows[a], t.rows[b])
         let names = std.slice.cmp(t.chars.view_of()[x.fields[0].from..x.fields[0].to], t.chars.view_of()[y.fields[0].from..y.fields[0].to])

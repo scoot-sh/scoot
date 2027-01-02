@@ -1,0 +1,175 @@
+/// Lock, log out, suspend, restart and shut down, as rows that a typed text
+/// finds. scoot does the first two, logind the rest once it says that it can.
+/// What ends the session or stops the machine is asked for twice.
+namespace scootlaunch.session
+
+/// What the id of such a row begins with.
+pub const MARK: str = "do:"
+
+priv const LOCK: u64 = 0
+priv const LOGOUT: u64 = 1
+/// The first of those that logind does.
+priv const SUSPEND: u64 = 2
+priv const NAMES: [str; 5] = ["Lock", "Log out", "Suspend", "Restart", "Shut down"]
+/// What else people call them.
+priv const WORDS: [str; 5] = ["lock screen", "logout sign out quit exit", "sleep", "reboot", "shutdown power off poweroff halt"]
+priv const CALLS: [str; 3] = ["Suspend", "Reboot", "PowerOff"]
+priv const LOGIND: str = "org.freedesktop.login1"
+/// logind's answers are short.
+priv const MOST: u64 = 65_536
+
+/// A second press counts only so long, and not before this: a double click is one wish.
+pub const CONFIRM_NS: u64 = 5_000_000_000
+priv const TWICE_NS: u64 = 300_000_000
+
+/// So long the panel waits for logind's answer. Then a password is asked for, most
+/// likely, and the panel makes way for that.
+pub const ANSWER_NS: u64 = 400_000_000
+/// Nobody types a password for longer.
+priv const PASSWORD_NS: u64 = 600_000_000_000
+
+/// What a press comes to.
+@derive(Copy, Eq, Show)
+pub enum Press { Arm, Early, Do }
+
+pub struct Session {
+    /// The rows are listed, so logind is asked.
+    priv wanted: bool = false
+    /// Where the scoot listens that shows the panel; "" where that is none.
+    priv scoot: str = ""
+    /// The line to logind, once opened.
+    priv link: Vec<dbus.Link> = []
+    /// The row that waits for its second press, and since when.
+    pub armed: Option<(u64, u64)> = .None
+    /// A deed was asked of logind and not answered yet.
+    pub busy: bool = false
+}
+
+/// What came of a turn.
+@derive(Eq)
+pub enum News {
+    /// logind can do row `r`.
+    Can(u64)
+    Done
+    Refused(str)
+}
+
+/// One that tells scoot at `scoot`; only if `wanted` logind is asked too.
+pub fn at(scoot: str, wanted: bool) -> Session { Session { wanted, scoot: scoot.clone() } }
+
+/// Where the rows are not listed.
+pub fn none() -> Session { Session {} }
+
+/// `display` is the socket to the compositor: another scoot, as one that runs in a
+/// window of this desktop or the other way round, is none of ours.
+pub fn Session.new(display: i32) -> Session needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let path = scootkit.control.scoot_path() ?? ""
+    Session { wanted: true, scoot: if path != "" && scootkit.control.same_process(path, display) { path } else { "" } }
+}
+
+/// The rows, in order. Those of logind are found once `Can` came for them.
+pub fn entries() -> Vec<scootlaunch.entry.Entry> {
+    let out: Vec<scootlaunch.entry.Entry> = []
+    for i in 0..NAMES.len() { out.push(scootlaunch.entry.Entry { id: "${MARK}${i}", name: NAMES[i].clone(), keywords: [WORDS[i].clone()], aside: if i < SUSPEND { "Session" } else { "System" }, typed: true, last: i != LOCK }) }
+    out
+}
+
+/// Which row an entry's id is.
+pub fn number(id: str) -> Option<u64> { if id.starts_with(MARK) { (try { .Some(std.text.parse_u64(id[MARK.len()..])?) } catch { _ => .None }) } else { .None } }
+
+/// Whether row `r` works before logind says anything.
+pub fn Session.can(s: Session, r: u64) -> bool { r < SUSPEND && s.scoot != "" }
+
+/// Asks logind what it can do, without waiting for it.
+pub fn Session.begin(mut s: Session) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
+    if !s.wanted || s.link.len() > 0 { return }
+    s.link.push(dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.sys.Env.var("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST))
+}
+
+pub fn Session.close(mut s: Session) needs { std.os.Libc } {
+    for l in mut s.link { l.close() }
+    s.link.clear()
+}
+
+pub fn Session.sources(s: Session) -> [(i32, i16, dbus.Part); 3] { if s.link.len() > 0 { s.link[0].sources() } else { [(-1, 0, .Socket), (-1, 0, .Watch), (-1, 0, .Timer)] } }
+
+/// Acts on `part` of the line, which is ready.
+pub fn Session.ready(mut s: Session, part: dbus.Part, mut news: Vec<News>) needs { std.os.Libc, dbus.sys.Sys } {
+    if s.link.len() == 0 { return }
+    s.link[0].ready(.Some(part))
+    while s.link[0].conn.next() is .Some(e) {
+        let deed = e.token >= 3
+        match e.what {
+            .Ready => for i in 0..3 { let _ = s.call(i) }
+            .Reply if deed => { s.busy = false; news.push(.Done) }
+            .Reply => {
+                let r = dbus.Reader.new()
+                let body = s.link[0].conn.text(e.m.body)
+                let word = r.text(body)
+                if s.link[0].conn.text(e.m.signature).eq(b"s") && r.done(body) && (word.of(body).eq(b"yes") || word.of(body).eq(b"challenge")) { news.push(.Can(e.token + SUSPEND)) }
+            }
+            .Failed if deed => { s.busy = false; news.push(.Refused("logind refused: ${std.text.from_utf8_lossy(s.link[0].conn.text(e.m.error))}")) }
+            _ => {}
+        }
+    }
+    if s.link[0].finish() && s.busy { s.busy = false; news.push(.Refused("the system bus went away")) }
+}
+
+/// Waits, with no panel any more, for what logind says to the deed: why not, or "". If the
+/// line were closed, the question for a password would go with it.
+pub fn Session.outcome(mut s: Session) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let turn: scootkit.turn.Turn<Option<dbus.Part>> = scootkit.turn.Turn.new()
+    let news: Vec<News> = []
+    turn.wake(.None, std.sys.Clock.now() + PASSWORD_NS)
+    while s.busy {
+        turn.clear()
+        for (fd, events, part) in s.sources() { turn.on(fd, events, .Some(part)) }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) { if who is .Some(part) { s.ready(part, mut news) } }
+        if turn.due(std.sys.Clock.now()) is .Some(_) { return "logind does not answer" }
+    }
+    for n in news { if n is .Refused(why) { return why.clone() } }
+    ""
+}
+
+/// Sends call `token`: 0 to 2 are the questions, 3 to 5 the deeds.
+priv fn Session.call(mut s: Session, token: u64) -> bool {
+    if s.link.len() == 0 || !s.link[0].conn.live() { return false }
+    let deed = token >= 3
+    s.link[0].conn.now = dbus.sys.now_ms()
+    s.link[0].conn.call(LOGIND, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", if deed { CALLS[token - 3].clone() } else { "Can${CALLS[token]}" }, if deed { "b" } else { "" }, .Some(token))
+    // It may ask for a password.
+    if deed { s.link[0].conn.out.bool(true) }
+    s.link[0].conn.end()
+}
+
+/// Row `r` was pressed at `now`.
+pub fn Session.press(mut s: Session, r: u64, now: u64) -> Press {
+    if r == LOCK { return .Do }
+    if s.armed is .Some((row, since)) && row == r && now < since + CONFIRM_NS {
+        if now < since + TWICE_NS { return .Early }
+        s.armed = .None
+        return .Do
+    }
+    s.armed = .Some((r, now))
+    .Arm
+}
+
+/// No second press will count. True if one was waited for.
+pub fn Session.disarm(mut s: Session) -> bool {
+    let was = s.armed is .Some(_)
+    s.armed = .None
+    was
+}
+
+/// Does it: why not, or "". What logind does is done when `Done` comes.
+pub fn Session.perform(mut s: Session, r: u64) -> str needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if r < SUSPEND {
+        let why = scootkit.control.tell_scoot(s.scoot, "{\"type\":\"action\",\"action\":\"${if r == LOCK { "lock" } else { "quit" }}\"}\n")
+        return if why == "" { "" } else { "scoot refused: ${why}" }
+    }
+    if !s.call(r - SUSPEND + 3) { return "logind is not there any more" }
+    if s.link[0].finish() { return "the system bus went away" }
+    s.busy = true
+    ""
+}

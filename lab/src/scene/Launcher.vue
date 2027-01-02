@@ -10,12 +10,14 @@
 // own color (app-color.ts, the twin of scoot-look app_color.rs) with the
 // app's wash across the selected row (look.rs Look::row_wash), both behind
 // `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
-// look's motion. A typed sum is answered in a first row of its own.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
+// look's motion. A typed sum is answered in a first row of its own; open
+// windows, and lock, log out and the like, are found after the programs.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
 import { rgba } from "../tokens/color"
 import { launcherSelection } from "./drawn"
+import { SESSION, finds } from "./session-rows"
 import { sum } from "./sum"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -78,12 +80,23 @@ const answer = computed(() => sum(state.launcherQuery))
 const matches = computed(() => {
   const q = state.launcherQuery.toLowerCase()
   if (!q) return APPS.length
-  return (answer.value ? 1 : 0) + APPS.filter((a) => {
-    let i = 0
-    for (const ch of a.toLowerCase()) if (ch === q[i]) i++
-    return i === q.length
-  }).length
+  return (answer.value ? 1 : 0) + APPS.filter((a) => finds(q, a)).length + windows.value.length + session.value.length
 })
+// Found only once something is typed, windows by title.
+const windows = computed(() => {
+  const q = state.launcherQuery
+  if (!q) return []
+  const all = state.workspaces.flatMap((w) => w.columns.flatMap((c) => c.windows))
+  return all.filter((w) => finds(q, w.title, [w.app])).sort((a, b) => a.title.localeCompare(b.title))
+})
+const session = computed(() => (state.launcherQuery ? SESSION.filter((s) => finds(state.launcherQuery, s.name, s.words)) : []))
+// What ends the session or stops the machine waits 5 s for a second Return.
+const armed = ref("")
+let forget: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => state.launcherQuery,
+  () => (armed.value = ""),
+)
 const shown = computed(() => Math.max(3, Math.min(L.value.rows, matches.value)))
 
 const panel = computed(() => {
@@ -191,11 +204,28 @@ onMounted(() => {
   nextTick(() => input.value?.focus({ preventScroll: true }))
 })
 onBeforeUnmount(() => {
+  clearTimeout(forget)
   const now = document.activeElement
   if (before?.isConnected && (!now || now === document.body || now === input.value)) before.focus({ preventScroll: true })
 })
 
 function run(value: string) {
+  const row = session.value.find((s) => s.name === value)
+  if (row?.twice && armed.value !== value) {
+    armed.value = value
+    clearTimeout(forget)
+    forget = setTimeout(() => (armed.value = ""), 5000)
+    return
+  }
+  if (row?.name === "Lock") state.surfaces.lock = true
+  const at = value.startsWith("win:") ? value.slice(4) : ""
+  state.workspaces.forEach((w, i) =>
+    w.columns.forEach((c, j) =>
+      c.windows.forEach((win, k) => {
+        if (win.id === at) [state.activeWorkspace, w.focused, c.focused] = [i, j, k]
+      }),
+    ),
+  )
   state.surfaces.launcher = false
   state.launcherQuery = ""
   if (value === "Foot") openTerminal()
@@ -240,6 +270,16 @@ function tabMoves(e: KeyboardEvent) {
           <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
           <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
+        </CommandItem>
+        <CommandItem v-for="w in windows" :key="w.id" :value="`win:${w.id}`" :keywords="[query]" class="row" :class="{ own: !!tileStyle(w.app) }" :style="rowStyle(w.app)">
+          <span class="tile" :style="tileStyle(w.app)">{{ w.title[0]!.toUpperCase() }}</span>
+          <CommandItemText class="name">{{ w.title }}</CommandItemText>
+          <span class="kind">Window</span>
+        </CommandItem>
+        <CommandItem v-for="s in session" :key="s.name" :value="s.name" :keywords="[query]" class="row">
+          <span class="tile">{{ s.name[0] }}</span>
+          <CommandItemText class="name">{{ armed === s.name ? `${s.name}? Enter again` : s.name }}</CommandItemText>
+          <span v-if="armed !== s.name" class="kind">{{ s.aside }}</span>
         </CommandItem>
       </CommandList>
       <CommandEmpty class="empty">No applications</CommandEmpty>

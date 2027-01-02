@@ -65,7 +65,7 @@ theme, falls back to the tile.
 | typing | filters the list |
 | Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab | move the selection |
 | Page Up / Page Down, Ctrl+Home / Ctrl+End | by page, to the ends |
-| Enter | launch the selection, or copy it when it is an [answer](#sums-and-units) (windows mode: activate the window) |
+| Enter | launch the selection, focus it when it is a [window](#windows-and-session-commands), or copy it when it is an [answer](#sums-and-units) |
 | Ctrl+Enter | run the typed text as a command (windows mode: nothing) |
 | Escape, or a click outside the panel (below a short one included) | dismiss (exit 1); with a [motion](#motion) set, Escape fades out first |
 
@@ -123,6 +123,41 @@ most others do.
 > **Symptom:** the panel says `cannot copy` and stays open.
 > Usually the compositor offers neither protocol. Run `scootlaunch --copy
 > test` in a terminal to see the reason.
+
+## Windows and session commands
+
+Once you type, the apps panel also finds your open windows and five
+commands. The end of each row says what it is.
+
+| Row | Found by | Enter |
+|---|---|---|
+| an open window | its title or its app's name | focuses it |
+| `Lock` | `lock` | locks the screen at once |
+| `Log out` | `log out`, `sign out`, `quit`, `exit` | asks, then ends the scoot session |
+| `Suspend` | `suspend`, `sleep` | asks, then suspends the machine |
+| `Restart` | `restart`, `reboot` | asks, then restarts it |
+| `Shut down` | `shut down`, `power off`, `halt` | asks, then turns it off |
+
+Commands that ask change their row to `Shut down? Enter again`. A second
+Enter or click within 5 seconds does it. Typing, moving to another row or
+waiting takes the question back, and a key held down or a double click
+does not count as the second one. Such a command is never the first row
+while an app or a window also matches.
+
+A command that cannot work here is not listed:
+
+- `Lock` and `Log out` need the panel to be on a scoot desktop.
+- `Suspend`, `Restart` and `Shut down` need logind (or elogind) to allow
+  them. If it wants a password first, the panel closes to make way for
+  that prompt.
+
+Windows need `wlr-foreign-toplevel-management`, as
+[windows mode](#windows) does; without it the panel lists none. Neither
+appears in `--run`, `--windows`, `--dmenu` or `--query`.
+
+> **Symptom:** the panel says `logind refused`.
+> Your user may not do that now, or no password prompt (a polkit agent) is
+> running. `loginctl poweroff` in a terminal shows the reason.
 
 ## Config
 

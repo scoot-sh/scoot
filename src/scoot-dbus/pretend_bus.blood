@@ -19,6 +19,9 @@ pub struct Pretend {
     pub deeds: str = ""
     /// The error logind answers with, "" if it does as it is told.
     pub refuses: str = ""
+    /// logind does not answer a deed before `relent`: it asks for a password.
+    pub asks: bool = false
+    priv late: u32 = 0
     /// logind answers a deed with words, where it has nothing to say.
     pub babbles: bool = false
 }
@@ -71,6 +74,12 @@ priv fn Pretend.answer(mut b: Pretend, serial: u32, signature: str, body: [u8], 
     pad(mut out, 8)
     out.push_bytes(body)
     std.os.write_raw_all(b.line, out)?
+}
+
+/// The password was typed, or not: what was asked while `asks` is answered.
+pub fn Pretend.relent(mut b: Pretend) needs { std.os.Libc } fails { std.os.Errno } {
+    let refuses = b.refuses.clone()
+    b.answer(b.late, "", b"", refuses)?
 }
 
 /// Takes in what came, and answers. False when nothing did.
@@ -147,6 +156,7 @@ priv fn Pretend.take(mut b: Pretend, whole: [u8], head: u64, serial: u32) needs 
         b.answer(serial, "s", body, "")?
     } else if words.contains("login1.Manager") {
         for deed in ["Suspend", "Reboot", "PowerOff"] { if words.contains(".${deed}.") { b.deeds.push("${deed} ${whole[head] != 0}; ") } }
+        if b.asks { b.late = serial; return }
         let refuses = b.refuses.clone()
         if b.babbles { text(mut body, "perhaps") }
         b.answer(serial, if b.babbles { "s" } else { "" }, body, refuses)?

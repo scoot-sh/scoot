@@ -939,9 +939,9 @@ pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corne
                 if argv.len() != 0 { return }
 >>>>
 <<<< scootlaunch/rank.blood  # Table.of
-        let name = t.field(entries[i].name, 10)
+        let weight: i32 = if entries[i].typed { 9 } else { 10 }
 ====
-        let name = t.field(entries[i].name, 11)
+        let weight: i32 = if entries[i].typed { 9 } else { 11 }
 >>>>
 <<<< scootlaunch/switcher.blood  # App.paint_card
     a.pictures.put(mut a.band, mut a.text, a.look, picture, a.cards.all[i].icon, a.words, own, (a.look.accent, a.skin.on_accent))
