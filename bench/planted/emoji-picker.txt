@@ -95,7 +95,7 @@ a.cmp(b)
 >>>>
 
 <<<< scootlaunch/ui.blood
-    while from < to && typed[from] == ' ' { from += 1 }
+    while from < to && (typed[from] == ' ' || typed[from] == scootlaunch.emoji.SIGN) { from += 1 }
 ====
 >>>>
 

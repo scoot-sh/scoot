@@ -49,7 +49,7 @@ def lines(test, words):
         if all("\U0001f1e6" <= c <= "\U0001f1ff" for c in e):
             land = "".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in e)
             more.update(dict.fromkeys([land, *ALSO.get(land, "").split()]))
-        for w in own:  # Without accents too.
+        for w in sorted(own):  # Without accents too.
             bare = "".join(c for c in unicodedata.normalize("NFKD", w) if not unicodedata.combining(c))
             if bare != w:
                 more[bare] = None

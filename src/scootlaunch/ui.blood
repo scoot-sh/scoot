@@ -103,9 +103,9 @@ pub fn Ui.seeks_emoji(u: Ui) -> bool { u.past is .Some(_) && (u.only_emoji || !u
 /// in chats.
 priv fn Ui.span(u: Ui) -> (u64, u64) {
     if !u.seeks_emoji() { return (0, u.line.view().len()) }
-    let (typed, from) = (u.line.view(), if u.only_emoji { 0u64 } else { 1 })
+    let (typed, from) = (u.line.view(), 0u64)
     let to = typed.len()
-    while from < to && typed[from] == ' ' { from += 1 }
+    while from < to && (typed[from] == ' ' || typed[from] == scootlaunch.emoji.SIGN) { from += 1 }
     while to > from && (typed[to - 1] == ' ' || typed[to - 1] == scootlaunch.emoji.SIGN) { to -= 1 }
     (from, to)
 }
