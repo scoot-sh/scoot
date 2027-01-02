@@ -58,8 +58,8 @@ packages, and stay in this shell, as its own has too long a `TMPDIR`.
 When a package that others use changes, it runs those of them whose code reaches the changed
 function; a package without tests of its own counts as a whole. Before the
 tests it compiles all of `src/` and `bench/`, as Blood would not notice what no test uses.
-Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
-bloodtest would have chosen (`dev/ci.md`). A change to a look makes
+On a pull request CI runs the tests of `src/` that it picks; the merge queue and the
+night run all (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
 every edit; `bloodtest.rules` says it for a few, and must name all that they read.
 It also says which data no test of Blood reads: a new kind of file outside `src/` that one does read has to be
@@ -135,10 +135,10 @@ layout, `scoot-ipc` the wire protocol and `scootctl` the client behind
 
 ## CI
 
-Every pull request runs `.github/workflows/ci.yml`: `blood check` and every test
-on arm64, the repository's rules, the lab, `nix fmt` and
+Every pull request runs `.github/workflows/ci.yml`: `blood check` and, on
+arm64, the tests of Blood that the change can reach, the repository's rules, the lab, `nix fmt` and
 `nix flake check`. Jobs are split by path; the packages, the login and lock
-machines and x86-64 meet a change of the programs in the
+machines and x86-64, and all other tests of Blood, meet a change of the programs in the
 merge queue, the other distributions at night. Shared files (`flake.*`, `.github/`, anything unlisted) run
 everything. [ci.md](ci.md) says why the jobs are shaped as they are.
 Build and test steps run through Nix, so the flake stays the only

@@ -67,7 +67,7 @@ HAND_PROBES = (
     ("scripts/test_blood_build.sh", "blood"),
     ("scripts/blood-trim", "blood"),
     ("scripts/test_blood_trim.sh", "blood"),
-    ("scripts/bloodtest-audit", "blood"),
+    ("scripts/bloodtest-picks", "blood"),
     ("bloodtest.rules", "blood"),
     ("scripts/promo-shots.sh", "promo"),
     ("scripts/test_promo_shots.py", "promo"),

@@ -241,6 +241,10 @@ jobs:
       - name: The shell of CI's Blood jobs
         run: nix develop .#blood-ci --command blood --version
 
+      # Which picks the tests of a pull request there: from source it takes half a minute.
+      - name: bloodtest, as flake.lock pins it
+        run: nix build --no-link --print-out-paths --inputs-from . bloodtest#default
+
       # After our own, so that one of nixpkgs' that does not build hides none of it.
       - name: What else the desktop needs that no other cache has
         run: nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"
