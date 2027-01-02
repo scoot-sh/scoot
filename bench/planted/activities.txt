@@ -119,9 +119,9 @@ priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .
 >>>>
 
 <<<< scootnotify/desk.blood  # Clear all takes the rings as well
-pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.stands() }) is .Some(i) { d.close(i, .Dismissed) } }
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => c.stands() && !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
 ====
-pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.id > 0 }) is .Some(i) { d.close(i, .Dismissed) } }
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
 >>>>
 
 <<<< scootbar/rings.blood  # some rings are seen, and not that there are more
@@ -174,4 +174,10 @@ pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.id > 
 pub fn Service.blind() -> Service { Service { desk: Desk { again: 0xffff_ffff_ffff_ffff } } }
 ====
 pub fn Service.blind() -> Service { Service {} }
+>>>>
+
+<<<< scootnotify/desk.blood  # a fullscreen window makes cards of the rings
+    for i in 0..d.cards.len() { if d.cards[i].stands() && d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+====
+    for i in 0..d.cards.len() { if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
 >>>>

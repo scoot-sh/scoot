@@ -171,6 +171,8 @@ pub struct Desk {
     pub paused: bool = false
     /// No bar shows a ring before this.
     pub again: u64 = 0
+    /// A fullscreen window is in front: only critical cards are up.
+    pub covered: bool = false
     priv next_key: u64 = 1
     busy: Vec<Allowance> = []
 }
@@ -295,7 +297,8 @@ priv fn Desk.renew(mut d: Desk, i: u64, now: Now) {
         return d.lift(i)
     }
     d.cards[i].opened = false
-    if was != .Waiting { d.cards[i].stay = started(d.cards[i].ms, was is .Held(_) || d.paused, now.at) }
+    // One that is no longer critical may have to wait now. And nobody saw what it says now.
+    if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting; d.cards[i].shown = .None } else if was != .Waiting { d.cards[i].stay = started(d.cards[i].ms, was is .Held(_) || d.paused, now.at) }
 }
 
 /// Puts card `i` from the bar on the stack, as the newest.
@@ -446,7 +449,7 @@ pub fn Desk.close(mut d: Desk, i: u64, reason: Reason) {
     if !c.keep { return }
     let note = c.note
     note.settle()
-    d.remember(Entry { key: 0, id: c.id, note, tie: .Closed, created: c.created, seen: reason != .Expired && c.stay != .Waiting && c.stay != .Bound, origin: c.origin })
+    d.remember(Entry { key: 0, id: c.id, note, tie: .Closed, created: c.created, seen: reason != .Expired && !(c.shown is .None), origin: c.origin })
 }
 
 /// Puts an entry at the new end of the history, and drops what no longer fits.
@@ -494,8 +497,8 @@ pub fn Desk.dismiss(mut d: Desk, id: u32) -> bool {
 
 pub fn Desk.dismiss_all(mut d: Desk) { while d.cards.len() > 0 { d.close(0, .Dismissed) } }
 
-/// The same for those on the stack.
-pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.stands() }) is .Some(i) { d.close(i, .Dismissed) } }
+/// The same for those on the stack, but for those that wait behind a fullscreen window.
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => c.stands() && !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
 
 @derive(Copy, Eq, Show)
 pub enum Did { Done, Unknown, Closed, NoAction }
@@ -577,11 +580,24 @@ pub fn Desk.clear_all(mut d: Desk, app: Option<str>) -> u64 {
 /// A card is on screen for the first time: its time begins.
 pub fn Desk.presented(mut d: Desk, id: u32, now: Now) {
     let .Some(i) = d.card(id) else { return }
-    if d.cards[i].stay != .Waiting { return }
+    // A picture from before the window came in front may be taken only now.
+    if d.cards[i].stay != .Waiting || d.holds_back(d.cards[i]) { return }
     let ms = if d.cards[i].opened { Option<u32>.Some(std.num.max(d.limits.stay_normal, 1000)) } else { d.cards[i].ms }
     d.cards[i].stay = started(ms, d.paused, now.at)
-    d.cards[i].shown = .Some(now.wall)
+    if d.cards[i].shown is .None { d.cards[i].shown = .Some(now.wall) }
 }
+
+/// A fullscreen window came in front, or is there no more. The cards that it holds back
+/// have all of their time once they are seen again. True if that is news.
+pub fn Desk.cover(mut d: Desk, on: bool) -> bool {
+    if d.covered == on { return false }
+    d.covered = on
+    for i in 0..d.cards.len() { if d.cards[i].stands() && d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } }
+    true
+}
+
+/// Whether this card waits behind a fullscreen window.
+pub fn Desk.holds_back(d: Desk, c: Card) -> bool { d.covered && c.note.urgency != .Critical }
 
 /// When its time is over, if that is known.
 priv fn Card.ends(c: Card) -> Option<u64> { match c.stay { .Until(t) => .Some(t), .Ring(t) => t, .Waiting | .Ever | .Held(_) | .Bound => .None } }

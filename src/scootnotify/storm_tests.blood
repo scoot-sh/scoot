@@ -233,7 +233,9 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
 
 /// Other settings, and the look there is now.
 priv fn Rig.dress(mut r: Rig, mut t: std.Tape) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad } {
+    let holds = r.config.holds
     if t.pick(2) == 0 { r.config = settings_of(mut t) }
+    r.config.holds = holds
     r.h.screen[0].follow(r.config, .Some(worn(r.look)?), r.gap, std.sys.Clock.now(), mut r.h.disks.reach)
 }
 
@@ -332,16 +334,20 @@ fn Screen.state(s: Screen) -> str {
 }
 
 /// One storm; what went wrong, or "". An end of the connection is one such thing.
-priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
-    try { blow(seed, steps, mut tale)? } catch { Stopped { why, .. } => "it ended: ${why}", _ => ? }
+priv fn storm(seed: u64, steps: u64, fills: bool, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+    try { blow(seed, steps, fills, mut tale)? } catch { Stopped { why, .. } => "it ended: ${why}", _ => ? }
 }
 
-priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+priv fn blow(seed: u64, steps: u64, fills: bool, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
     let t = std.tape.fresh(seed)
     let look = ["afterglow", "linen", ""][seed % 3]
     let scale = [120i64, 180, 240][t.pick(3)]
     let ends = scootkit.sys.pair()?
-    let r = rig(look, scootui.pretend.Compositor.new(ends.1, scale), ends, settings_of(mut t))?
+    let c = scootui.pretend.Compositor.new(ends.1, scale)
+    c.tells = fills
+    let config = settings_of(mut t)
+    config.holds = fills
+    let r = rig(look, c, ends, config)?
     r.c.rests = true
     // One in five is a rush, with a compositor that is slow to give memory back.
     let rush = seed % 5 == 1
@@ -350,6 +356,11 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     tale.push("look ${look}, scale ${scale}")
     for step in 0..steps {
         tale.push("${std.sys.Clock.now() / MS}: ${r.happen(mut t)?}")
+        if fills && t.pick(3) == 0 && r.c.outputs.len() > 0 {
+            let does = t.pick(4)
+            if does == 0 { r.c.fill(.None) } else if does == 1 { r.c.turn_to(!r.c.is_filled()) } else { r.c.fill(.Some(t.pick(r.c.outputs.len()))) }
+            tale.push("${std.sys.Clock.now() / MS}: the focused window is ${if r.c.is_filled() { "" } else { "not " }}fullscreen")
+        }
         if rush && t.pick(2) == 0 {
             // Before the surface has settled from the last, for longer than it takes to.
             for _ in 0..2 + t.pick(12) {
@@ -377,6 +388,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         if step % 6 != 5 || r.c.hoards { continue }
         tale.push("${std.sys.Clock.now() / MS}: at rest")
         let why = if r.rest()? { r.compare()? } else { "it does not come to rest: waits ${r.h.screen[0].waits}, the center ${r.h.screen[0].pane.waits}, probing ${r.h.screen[0].pane.probing}, stale ${r.h.screen[0].pane.stale}, toast ${r.h.screen[0].toaster.shows()}; ${r.h.screen[0].state()}\n  ${r.c.state()}" }
+        if why == "" && fills && r.c.is_filled() && r.h.screen[0].scene.stack.cards.any({ c => !c.critical }) { why = "a card over a fullscreen window" }
         if r.c.wrong != "" { why = r.c.wrong.clone() }
         if why != "" { r.close(); return why }
     }
@@ -394,10 +406,31 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)
                     scootui.pretend.paper(seed % 3)?
-                    let why = storm(seed, plays.steps, mut tale)?
+                    let why = storm(seed, plays.steps, false, mut tale)?
                     if why != "" {
                         for line in tale { std.sys.Stdio.eprintln(line) }
                         std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}
+
+test "the same with fullscreen windows that hold cards back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let plays = scootui.pretend.plays([1u64, 2, 3, 5, 8, 13])
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootnotify", seed)
+                    scootui.pretend.paper(seed % 3)?
+                    let why = storm(seed, plays.steps, true, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}, with fullscreen windows: ${why}")
                     }
                 }
             }

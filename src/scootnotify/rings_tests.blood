@@ -321,11 +321,29 @@ test "a script that always names an id of its own has one ring, and one card at 
     assert p.say(work("build", 0, 9999)) != id
 }
 
+test "a fullscreen window holds back what comes of work, and leaves the ring where it is" {
+    let p = Pair {}
+    let id = p.say(work("files", 10))
+    assert p.d.cover(true) && p.d.cards[0].stay is .Ring(.Some(_))
+    p.turn()
+    assert p.told == ""
+    let _ = p.say(work("files", 20, id))
+    assert p.up() == [] && p.shows.contains("files at 20")
+    let _ = p.say(Arrival { note: Note { app: "files" }, replaces: id, expire: 2000 })
+    p.d.presented(id, ring_time(1))
+    assert p.shows == "" && p.d.cards[0].stay == .Waiting && p.d.holds_back(p.d.cards[0])
+    // Clearing what is up leaves it.
+    p.d.dismiss_up()
+    assert p.d.cards.len() == 1 && p.d.cover(false)
+    p.d.presented(id, ring_time(9000))
+    assert p.d.due() == Option<u64>.Some(11_000)
+}
+
 test "clearing the stack leaves the bar's alone" {
     let p = Pair {}
     let _ = p.say(work("files", 10))
     for _ in 0..3 { let _ = p.say(Arrival { note: Note { app: "mail" } }) }
-    p.d.dismiss_stack()
+    p.d.dismiss_up()
     assert p.d.cards.len() == 1 && p.up() == []
     p.d.dismiss_all()
     p.turn()
@@ -361,8 +379,9 @@ test "in any order of news, clicks, time and a bar that comes and goes, no work 
         for _ in 0..60 {
             let id = if p.d.cards.len() == 0 { 0 } else { p.d.cards[t.pick(p.d.cards.len())].id }
             let before = p.up()
-            match t.pick(13) {
+            match t.pick(14) {
                 12 => p.d.quiet = !p.d.quiet
+                13 => { let _ = p.d.cover(!p.d.covered) }
                 0 | 1 | 2 => { let _ = p.d.notify(with_urgency(t.pick(4) == 0, work(["a", "b"][t.pick(2)], [0u8, 40, 99, 100][t.pick(4)], if t.pick(2) == 0 { id } else { 0 }, [-1i32, 0, 20_000, 500][t.pick(4)])), ":1", ring_time(p.at)) }
                 3 => { let _ = p.d.notify(Arrival { note: Note { app: "a" }, replaces: id }, ":1", ring_time(p.at)) }
                 4 | 5 | 6 => p.answer()
