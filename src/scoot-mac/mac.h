@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SMAC_NONE, SMAC_SCREENS, SMAC_OPENED, SMAC_CLOSED, SMAC_FOCUSED, SMAC_AWAY, SMAC_FRAMED, SMAC_KEY, SMAC_LINE, SMAC_QUIT, SMAC_REFUSED, SMAC_TITLE };
+enum { SMAC_NONE, SMAC_SCREENS, SMAC_OPENED, SMAC_CLOSED, SMAC_FOCUSED, SMAC_AWAY, SMAC_FRAMED, SMAC_KEY, SMAC_LINE, SMAC_QUIT, SMAC_TITLE };
 
 struct smac_event { uint64_t window; uint64_t number; int32_t kind; int32_t x, y, w, h; int32_t flag; };
 struct smac_screen { uint64_t id; int32_t x, y, w, h; int32_t ux, uy, uw, uh; };

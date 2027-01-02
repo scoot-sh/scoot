@@ -1,4 +1,6 @@
 /target
+# scripts/mac-build
+/build/
 result
 result-*
 .direnv

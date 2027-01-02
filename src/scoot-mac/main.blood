@@ -4,6 +4,7 @@ namespace scoot_mac
 priv const BAR: i32 = 28
 /// For a program to answer before we end.
 priv const LAST_MS: i32 = 1500
+priv const RESCUE_NS: u64 = 3_000_000_000
 
 priv const USAGE: str = "scoot-mac [--app BUNDLE]... [--no-bar] [--no-keys]
   Tiles the windows of every program that macOS lets it, or only of those named.
@@ -31,6 +32,8 @@ priv struct Desk {
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
+    // Whoever reads what we say may be gone: that must not end us with windows hidden.
+    std.sys.Process.ignore_sigpipe()
     let wishes = wishes_of(std.os.args()) catch { scoot_tiler.Unknown { text } => {
         std.sys.Stdio.eprintln("scoot-mac: what is \"$text\"?\n$USAGE")
         return 2
@@ -66,7 +69,10 @@ priv fn wishes_of(args: Vec<str>) -> Wishes fails { scoot_tiler.Unknown } {
 priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
     let none = Display { id: 0, x: 0, y: 0, w: 0, h: 0, ux: 0, uy: 0, uw: 0, uh: 0 }
     let nothing = Event { window: 0, number: 0, kind: 0, x: 0, y: 0, w: 0, h: 0, flag: 0 }
-    let _ = Mac.start()
+    if Mac.start() == 0 {
+        std.sys.Stdio.eprintln("scoot-mac: there is one that runs already")
+        return
+    }
     let d = Desk {
         tiler: scoot_tiler.Tiler.new(scoot_core.Config {}), wishes: move wishes, start: std.time.Timer.start(), displays: Vec.filled(16, none),
         event: [nothing], text: [0; 1024],
@@ -80,7 +86,8 @@ priv fn run(move wishes: Wishes) needs { std.sys.Host, Mac } {
     screens(mut d)
     Mac.watch()
     if d.wishes.rescue {
-        while Mac.next(mut d.event, 1000) != 0 { let _ = hear(mut d) }
+        // Programs tell of themselves in a moment; one that never falls silent is not waited for.
+        while now(d) < RESCUE_NS && Mac.next(mut d.event, 1000) != 0 { if !hear(mut d) { break } }
         leave(mut d)
         return
     }
@@ -129,7 +136,7 @@ priv fn hear(mut d: Desk) -> bool needs { std.sys.Host, Mac } {
         let title = title(mut d, e.window)
         d.tiler.hear(.Opened { id, info: scoot_core.WindowInfo { app_id, title }, frame, focus: e.flag != 0 }, at)
     } else if e.kind == CLOSED {
-        d.tiler.hear(.Closed(id), at)
+        d.tiler.hear(if e.flag != 0 { .SetAside(id) } else { .Closed(id) }, at)
     } else if e.kind == FOCUSED {
         d.tiler.hear(.Focused(id), at)
     } else if e.kind == AWAY {

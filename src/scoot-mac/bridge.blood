@@ -39,8 +39,7 @@ pub const FRAMED: i32 = 6
 pub const KEY: i32 = 7
 pub const LINE: i32 = 8
 pub const QUIT: i32 = 9
-pub const REFUSED: i32 = 10
-pub const TITLE: i32 = 11
+pub const TITLE: i32 = 10
 
 pub fn room(n: u64) -> std.ffi.CSize { std.ffi.CSize.from_u64(n) }
 

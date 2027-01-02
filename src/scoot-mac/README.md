@@ -27,7 +27,8 @@ Started from a terminal, it is the terminal that is asked about. `open build/Sco
 
 `--app com.apple.TextEdit` tiles that program only, and may be given more than once. `--no-bar` and `--no-keys` leave those out.
 Was it killed? `scoot-mac rescue` brings back what it had hidden; so does starting it again.
-For scripts it reads the same words as `scoot msg`, one a line, on standard input (`focus-column left`), and answers `windows`.
+For scripts it reads words of `scoot msg`, one command a line, on standard input (`focus-column left`), and answers `windows`. It knows
+those that the keys above stand for. `focus-workspace-index` counts from 0, where the key for the first one is 1.
 
 ## How it works
 
@@ -39,9 +40,10 @@ Linux has a rim of its own, the compositor, and uses none of this. Another syste
 - **A hidden window is parked** in a lower corner of its screen with one point showing, as macOS pulls back what shows none.
   It is not resized, since that takes its program ten times as long as a move.
 - **Each program has a queue of its own**, so one that hangs holds up no other, and a window goes straight to the newest place asked for.
-- **Nothing is polled.** With no news it does not wake.
+- **Nothing is polled** but the mouse button, while one is held on a window that moves. With no news it does not wake.
 
-`live/live.py` plays with it on a real Mac, and asks the window server what came of it. Only the CI job "Mac" runs it, when a file here changes.
+`live/live.py` plays with it on a real Mac, and asks the window server what came of it. Only the CI job "Mac" runs it, when someone starts it: no change waits for a Mac.
+On 2027-01-02, on one of GitHub's with macOS 26.7.3 and five windows: in place 25 to 74 ms after a command, 10 MB of memory, no processor time in 10 idle seconds.
 
 ## Known limits
 

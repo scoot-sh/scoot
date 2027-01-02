@@ -28,6 +28,9 @@ static int panes(NSString *name, int count, int smallest) {
         if (c[0] == 'c') { [kept.lastObject close]; [kept removeLastObject]; }
         if (c[0] == 'm') [kept[0] miniaturize:nil];
         if (c[0] == 'u') [kept[0] deminiaturize:nil];
+        /* h and s: all of them hidden, and shown. */
+        if (c[0] == 'h') [NSApp hide:nil];
+        if (c[0] == 's') [NSApp unhideWithoutActivation];
     });
     dispatch_resume(in);
     [NSApp activateIgnoringOtherApps:YES];

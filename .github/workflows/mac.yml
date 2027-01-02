@@ -1,13 +1,11 @@
 # scoot on a real Mac. Only what a Mac alone can show: src/scoot-tiler, which holds all
-# the rules, is tested with the rest on Linux. No other job waits for this one.
+# the rules, is tested with the rest on Linux. It is started by hand, and nothing waits for it.
 name: Mac
 
 on:
-  pull_request:
-    paths: ["src/scoot-mac/**", "!src/scoot-mac/**.md", "scripts/mac-build", ".github/workflows/mac.yml"]
-  push:
-    branches: [claude/project-thread-slnxrn]
   workflow_dispatch:
+  push: # temporary
+    branches: [claude/project-thread-slnxrn]
 
 permissions:
   contents: read

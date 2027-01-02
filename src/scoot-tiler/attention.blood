@@ -14,7 +14,7 @@ pub struct Attention {
     priv waiting: Option<u64> = .None
     /// What the platform said last while another was waited for.
     priv stray: Option<Stray> = .None
-    /// The window that had it before nothing did, and until when that may be because it closed.
+    /// The window that had it before the platform took it away, and until when that may be because it closed.
     priv lost: Option<(scoot_core.WindowId, u64)> = .None
 }
 
@@ -43,6 +43,7 @@ priv fn believe(mut a: Attention, said: Stray, now: u64) -> Heard {
     a.stray = .None
     match said {
         .Window(id) => {
+            if a.held is .Some(was) && was != id { a.lost = .Some((was, now.saturating_add(PATIENCE_NS))) }
             a.held = .Some(id)
             a.away = false
             .Window(id)
@@ -60,6 +61,11 @@ priv fn believe(mut a: Attention, said: Stray, now: u64) -> Heard {
 priv fn closed(mut a: Attention, id: scoot_core.WindowId, now: u64) {
     if a.held == Option<scoot_core.WindowId>.Some(id) { a.held = .None }
     if a.away && a.lost is .Some(was) && was.0 == id && now < was.1 { a.away = false }
+}
+
+/// The window that the platform gave the keyboard to just now, if `id` had it until then.
+priv fn left_for(a: Attention, id: scoot_core.WindowId, now: u64) -> Option<scoot_core.WindowId> {
+    if a.lost is .Some(was) && was.0 == id && now < was.1 { a.held } else { .None }
 }
 
 /// The order never came about: what was said meanwhile is how it is.

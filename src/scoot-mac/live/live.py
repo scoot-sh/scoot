@@ -131,21 +131,26 @@ def main():
             scoot.windows()
             slow.append((time.monotonic() - start) * 1000)
         say(max(slow) < 100, f"answers while a program hangs: {max(slow):.0f} ms")
+        # Nor does it take the keyboard once it wakes, if the user has gone on.
+        for line in ["focus-column left"] * 4 + ["focus-column right"] * 4:
+            scoot.tell(line)
+            time.sleep(0.05)
+        keyboard = [w for w in scoot.windows() if w[4]]
         os.kill(panes["red"].pid, signal.SIGCONT)
+        time.sleep(1)
+        say(keyboard == [w for w in scoot.windows() if w[4]], f"and does not take the keyboard when it goes on: {keyboard}")
         ms, seen = settle(hands, scoot, 10)
         say(ms is not None, "and that program's windows follow once it goes on")
 
-        panes["green"].stdin.write("c")
-        panes["green"].stdin.flush()
+        press = lambda name, key: (panes[name].stdin.write(key), panes[name].stdin.flush())
+        press("green", "c")
         time.sleep(1)
         ms, seen = settle(hands, scoot)
         say(ms is not None and sorted(seen.panes) == ["green1", "red1", "red2", "wide1"], "closes the gap when a window closes")
-        panes["red"].stdin.write("m")
-        panes["red"].stdin.flush()
+        press("red", "m")
         time.sleep(2)
         say(len(scoot.windows()) == 3, "a window in the Dock is not tiled")
-        panes["red"].stdin.write("u")
-        panes["red"].stdin.flush()
+        press("red", "u")
         time.sleep(2)
         ms, seen = settle(hands, scoot)
         say(ms is not None and len(seen.panes) == 4, "and is once it is back")
@@ -162,9 +167,17 @@ def main():
         own = next((line.strip() for line in footprint.splitlines() if "Footprint" in line), "?")
         say(after - before <= 0.02, f"idle for 10 s: {(after - before) * 1000:.0f} ms of processor time; {mib:.0f} MiB with what all programs share; {own}")
 
-        scoot.tell("quit")
-        say(scoot.p.wait(5) == 0, "quits")
-        time.sleep(0.5)
+        scoot.tell("focus-workspace down")
+        settle(hands, scoot)
+        press("red", "h")
+        time.sleep(1)
+        say(len(scoot.windows()) == 2, "the windows of a hidden program are not tiled")
+        # As the Dock and logging out do.
+        bundle = program.split("/Contents/")[0]
+        subprocess.run(["osascript", "-e", f'tell application "{bundle}" to quit'], check=False, timeout=10)
+        say(scoot.p.wait(5) == 0, "quits when macOS asks it to")
+        press("red", "s")
+        time.sleep(1)
         seen = Seen(hands)
         say(len(seen.visible()) == 4, f"leaves every window where it can be seen: {seen.panes}")
 

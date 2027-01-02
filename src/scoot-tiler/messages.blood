@@ -8,6 +8,8 @@ pub enum News {
     ScreenGone { id: scoot_core.OutputId }
     Opened { id: scoot_core.WindowId, info: scoot_core.WindowInfo, frame: scoot_core.Rect, focus: bool }
     Closed { id: scoot_core.WindowId }
+    /// It is still there, but hidden, in the Dock or in full screen. It may be `Opened` again.
+    SetAside { id: scoot_core.WindowId }
     /// A window has the keyboard.
     Focused { id: scoot_core.WindowId }
     /// Something that is not tiled has it.

@@ -222,3 +222,57 @@ test "the words are read, and others refused" {
         assert refused
     }
 }
+
+/// The user drags window `id` by 200 points, or makes it that much wider, and lets go; the last news may come after that.
+priv fn drag(mut m: Mac, id: scoot_core.WindowId, wider: bool, late: bool) {
+    let number = (m.panes.find({ p => p.id == id }) ?? m.panes[0]).done
+    m.tell(.Hand(true))
+    for i in 0..m.panes.len() { if m.panes[i].id == id { if wider { m.panes[i].frame.w += 200 } else { m.panes[i].frame.x += 200 } } }
+    let at = (m.panes.find({ p => p.id == id }) ?? m.panes[0]).frame
+    if late { m.tell(.Hand(false)) }
+    m.tell(.Framed { id, frame: at, after: number })
+    if !late { m.tell(.Hand(false)) }
+}
+
+test "a window that is dragged goes back however often, and what it was dragged to is not taken for its smallest size" {
+    let m = three()
+    assert m.rest()
+    let .Some(id) = m.tiler.world.focused_window() else { assert false; return }
+    let before = m.tiler.spot(id)
+    for n in 0..8 {
+        drag(mut m, id, n % 2 == 0, n % 4 < 2)
+        assert m.rest()
+        assert m.wrong() == ""
+        assert m.tiler.spot(id) == before
+    }
+}
+
+test "when a window closes, another of its program on another workspace does not take the user there" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.MoveWindowToWorkspace(.Down))
+    let _ = m.tiler.act(.FocusWorkspace(.Up))
+    assert m.rest()
+    let .Some(closes) = m.tiler.world.focused_window() else { assert false; return }
+    assert closes.n != 3
+    m.panes.retain { p => p.id != closes }
+    m.keyboard = .Some(scoot_core.WindowId { n: 3 })
+    m.tell(.Focused(scoot_core.WindowId { n: 3 }))
+    m.tell(.Closed(closes))
+    assert m.rest()
+    assert m.wrong() == ""
+    assert m.keyboard == Option<scoot_core.WindowId>.Some(scoot_core.WindowId { n: 3 - closes.n })
+}
+
+test "a hidden window that is set aside is put where it can be found" {
+    let m = three()
+    assert m.rest()
+    let _ = m.tiler.act(.FocusWorkspace(.Down))
+    assert m.rest()
+    m.tell(.SetAside(scoot_core.WindowId { n: 2 }))
+    m.tiler.orders(m.now, mut m.orders)
+    m.carry_out()
+    let f = (m.panes.find({ p => p.id.n == 2 }) ?? m.panes[0]).frame
+    assert f.x >= 0 && f.y >= 38 && f.right() <= 1728 && f.bottom() <= 1117
+    assert m.tiler.world.windows().len() == 2
+}

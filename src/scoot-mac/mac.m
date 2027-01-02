@@ -10,6 +10,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
 #include <os/lock.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include "mac.h"
 
@@ -24,7 +25,8 @@ static const float PATIENCE = 0.5f;
 @property(assign) AXUIElementRef element;
 @property(copy) NSString *title;
 @property(assign) uint64_t number;
-@property(assign) BOOL waits, busy, resize, gone;
+/* aside: it is there, but hidden, in the Dock or in full screen, and so not tiled. */
+@property(assign) BOOL waits, busy, resize, gone, aside;
 @property(assign) CGRect want;
 @property(assign) uint64_t order, done;
 @end
@@ -38,7 +40,8 @@ static const float PATIENCE = 0.5f;
 @property(assign) AXObserverRef observer;
 @property(strong) dispatch_queue_t queue;
 @property(strong) NSMutableArray<SmacWindow *> *windows;
-@property(assign) BOOL gone;
+/* ready: it told us that it will tell of its windows. */
+@property(assign) BOOL gone, ready;
 @end
 @implementation SmacApp
 - (void)dealloc {
@@ -56,6 +59,8 @@ static NSMutableDictionary<NSNumber *, SmacApp *> *owners;
 static NSMutableSet<NSString *> *chosen;
 static NSMutableArray<NSString *> *lines;
 static uint64_t last_window;
+/* Counts the orders for the keyboard: one that comes late to its turn must not take it from a newer one. */
+static uint64_t keyboard_turn;
 static BOOL woken;
 static dispatch_group_t work;
 
@@ -80,6 +85,7 @@ static BOOL frame_of(AXUIElementRef element, CGRect *out) {
     CFTypeRef at = NULL, size = NULL;
     BOOL ok = AXUIElementCopyAttributeValue(element, kAXPositionAttribute, &at) == kAXErrorSuccess
         && AXUIElementCopyAttributeValue(element, kAXSizeAttribute, &size) == kAXErrorSuccess
+        && CFGetTypeID(at) == AXValueGetTypeID() && CFGetTypeID(size) == AXValueGetTypeID()
         && AXValueGetValue(at, kAXValueTypeCGPoint, &out->origin) && AXValueGetValue(size, kAXValueTypeCGSize, &out->size);
     if (at) CFRelease(at);
     if (size) CFRelease(size);
@@ -101,28 +107,33 @@ static BOOL is_true(AXUIElementRef element, CFStringRef name) {
     return yes;
 }
 
-/* One that is to be tiled: a plain window that can be moved and sized, and that is there to see. */
-static BOOL is_plain(AXUIElementRef element) {
+enum plain { PLAIN, NOT_PLAIN, GONE, UNKNOWN };
+
+/* Plain is one that is to be tiled: it can be moved and sized, and is there to see.
+   A call that took too long says nothing of the window. */
+static enum plain plainness(AXUIElementRef element) {
     CFTypeRef kind = NULL;
     Boolean moves = false, sizes = false;
-    AXUIElementCopyAttributeValue(element, kAXSubroleAttribute, &kind);
+    AXError e = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute, &kind);
     BOOL standard = kind && CFEqual(kind, kAXStandardWindowSubrole);
     if (kind) CFRelease(kind);
-    if (!standard) return NO;
-    AXUIElementIsAttributeSettable(element, kAXPositionAttribute, &moves);
-    AXUIElementIsAttributeSettable(element, kAXSizeAttribute, &sizes);
-    return moves && sizes && !is_true(element, kAXMinimizedAttribute) && !is_true(element, CFSTR("AXFullScreen"));
+    if (e == kAXErrorInvalidUIElement) return GONE;
+    if (e == kAXErrorCannotComplete || e == kAXErrorAPIDisabled) return UNKNOWN;
+    if (!standard) return NOT_PLAIN;
+    if (AXUIElementIsAttributeSettable(element, kAXPositionAttribute, &moves) != kAXErrorSuccess || AXUIElementIsAttributeSettable(element, kAXSizeAttribute, &sizes) != kAXErrorSuccess) return UNKNOWN;
+    return moves && sizes && !is_true(element, kAXMinimizedAttribute) && !is_true(element, CFSTR("AXFullScreen")) ? PLAIN : NOT_PLAIN;
 }
 
-static void tell_frame(int32_t kind, SmacWindow *w, int32_t flag) {
+static BOOL tell_frame(int32_t kind, SmacWindow *w, int32_t flag) {
     CGRect r;
     uint64_t done;
     os_unfair_lock_lock(&lock);
     BOOL stale = w.waits || w.gone;
     done = w.done;
     os_unfair_lock_unlock(&lock);
-    if ((stale && kind == SMAC_FRAMED) || !frame_of(w.element, &r)) return;
+    if ((stale && kind == SMAC_FRAMED) || !frame_of(w.element, &r)) return NO;
     tell((struct smac_event){.kind = kind, .window = w.number, .number = done, .x = (int32_t)lround(r.origin.x), .y = (int32_t)lround(r.origin.y), .w = (int32_t)lround(r.size.width), .h = (int32_t)lround(r.size.height), .flag = flag});
+    return YES;
 }
 
 /* ---- the windows of one program; all of this on its queue ---- */
@@ -143,42 +154,49 @@ static void forget(SmacApp *app, SmacWindow *w) {
     tell_kind(SMAC_CLOSED, w.number);
 }
 
+/* Not to be tiled for now. It keeps its number, and can still be moved back to where it is seen. */
+static void set_aside(SmacWindow *w) {
+    if (w.aside) return;
+    w.aside = YES;
+    tell((struct smac_event){.kind = SMAC_CLOSED, .window = w.number, .flag = 1});
+}
+
 static uint64_t focused_in(SmacApp *app) {
     CFTypeRef element = NULL;
     uint64_t number = 0;
     if (AXUIElementCopyAttributeValue(app.element, kAXFocusedWindowAttribute, &element) == kAXErrorSuccess && element) {
         SmacWindow *w = known(app, element);
-        if (w) number = w.number;
+        if (w && !w.aside) number = w.number;
         CFRelease(element);
     }
     return number;
 }
 
 static void look(SmacApp *app) {
-    if (app.gone) return;
+    if (app.gone || !app.ready) return;
     if (is_true(app.element, kAXHiddenAttribute)) {
-        for (SmacWindow *w in [app.windows copy]) forget(app, w);
+        for (SmacWindow *w in app.windows) set_aside(w);
         return;
     }
     CFTypeRef list = NULL;
     if (AXUIElementCopyAttributeValue(app.element, kAXWindowsAttribute, &list) != kAXErrorSuccess || !list) return;
     for (SmacWindow *w in [app.windows copy]) {
-        CFTypeRef role = NULL;
-        AXError e = AXUIElementCopyAttributeValue(w.element, kAXRoleAttribute, &role);
-        if (role) CFRelease(role);
-        /* A call that took too long says nothing of the window. */
-        if (e == kAXErrorInvalidUIElement || (e == kAXErrorSuccess && !is_plain(w.element))) forget(app, w);
+        enum plain is = plainness(w.element);
+        if (is == GONE) forget(app, w);
+        else if (is == NOT_PLAIN) set_aside(w);
+        else if (is == PLAIN && w.aside && tell_frame(SMAC_OPENED, w, 0)) w.aside = NO;
     }
     CFTypeRef keyboard = NULL;
     AXUIElementCopyAttributeValue(app.element, kAXFocusedWindowAttribute, &keyboard);
     BOOL front = is_true(app.element, kAXFrontmostAttribute);
     for (id each in (__bridge NSArray *)list) {
         AXUIElementRef element = (__bridge AXUIElementRef)each;
-        if (known(app, element) || !is_plain(element)) continue;
+        AXUIElementSetMessagingTimeout(element, PATIENCE);
+        CGRect there;
+        if (known(app, element) || plainness(element) != PLAIN || !frame_of(element, &there)) continue;
         SmacWindow *w = [SmacWindow new];
         w.element = (AXUIElementRef)CFRetain(element);
         w.title = title_of(element);
-        AXUIElementSetMessagingTimeout(element, PATIENCE);
         os_unfair_lock_lock(&lock);
         w.number = ++last_window;
         windows[@(w.number)] = w;
@@ -187,7 +205,8 @@ static void look(SmacApp *app) {
         [app.windows addObject:w];
         for (id name in @[ (__bridge id)kAXUIElementDestroyedNotification, (__bridge id)kAXMovedNotification, (__bridge id)kAXResizedNotification, (__bridge id)kAXTitleChangedNotification ])
             AXObserverAddNotification(app.observer, element, (__bridge CFStringRef)name, (void *)(intptr_t)app.pid);
-        tell_frame(SMAC_OPENED, w, front && keyboard && CFEqual(keyboard, element));
+        /* Without a frame it is not told of now, but the next time we look. */
+        if (!tell_frame(SMAC_OPENED, w, front && keyboard && CFEqual(keyboard, element))) w.aside = YES;
     }
     if (keyboard) CFRelease(keyboard);
     CFRelease(list);
@@ -195,7 +214,7 @@ static void look(SmacApp *app) {
 
 /* Who has the keyboard, asked on the program's queue so that it comes after the windows it speaks of. */
 static void tell_focus(SmacApp *app) {
-    if (app.gone || !is_true(app.element, kAXFrontmostAttribute)) return;
+    if (app.gone || !app.ready || !is_true(app.element, kAXFrontmostAttribute)) return;
     uint64_t number = focused_in(app);
     if (!number) {
         look(app);
@@ -235,6 +254,7 @@ static void heard(AXObserverRef observer, AXUIElementRef element, CFStringRef na
 }
 
 static void detach(pid_t pid);
+static void listen_to(SmacApp *app, int tries);
 
 static void attach(NSRunningApplication *running, int tries) {
     NSString *bundle = running.bundleIdentifier;
@@ -252,34 +272,36 @@ static void attach(NSRunningApplication *running, int tries) {
     AXUIElementSetMessagingTimeout(app.element, PATIENCE);
     apps[@(pid)] = app;
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), kCFRunLoopCommonModes);
-    dispatch_async(app.queue, ^{
-        AXError e = kAXErrorSuccess;
-        for (id name in @[ (__bridge id)kAXWindowCreatedNotification, (__bridge id)kAXFocusedWindowChangedNotification, (__bridge id)kAXMainWindowChangedNotification, (__bridge id)kAXApplicationActivatedNotification, (__bridge id)kAXApplicationHiddenNotification, (__bridge id)kAXApplicationShownNotification, (__bridge id)kAXWindowMiniaturizedNotification, (__bridge id)kAXWindowDeminiaturizedNotification ]) {
-            AXError one = AXObserverAddNotification(app.observer, app.element, (__bridge CFStringRef)name, (void *)(intptr_t)pid);
-            if (one == kAXErrorCannotComplete || one == kAXErrorAPIDisabled) {
-                e = one;
-                break;
-            }
+    dispatch_async(app.queue, ^{ listen_to(app, tries); });
+}
+
+/* On the program's queue. Until this is through, nothing is known of its windows. */
+static void listen_to(SmacApp *app, int tries) {
+    if (app.gone || app.ready) return;
+    AXError e = kAXErrorSuccess;
+    for (id name in @[ (__bridge id)kAXWindowCreatedNotification, (__bridge id)kAXFocusedWindowChangedNotification, (__bridge id)kAXMainWindowChangedNotification, (__bridge id)kAXApplicationActivatedNotification, (__bridge id)kAXApplicationHiddenNotification, (__bridge id)kAXApplicationShownNotification, (__bridge id)kAXWindowMiniaturizedNotification, (__bridge id)kAXWindowDeminiaturizedNotification ]) {
+        AXError one = AXObserverAddNotification(app.observer, app.element, (__bridge CFStringRef)name, (void *)(intptr_t)app.pid);
+        if (one == kAXErrorCannotComplete || one == kAXErrorAPIDisabled) {
+            e = one;
+            break;
         }
-        if (e == kAXErrorCannotComplete && tries > 0) {
-            /* A program that has only just started does not answer yet. */
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                if (apps[@(pid)] != app) return;
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(app.observer), kCFRunLoopCommonModes);
-                [apps removeObjectForKey:@(pid)];
-                attach(running, tries - 1);
-            });
-            return;
-        }
-        if (e != kAXErrorSuccess) {
-            /* Not allowed, or not for now. It is tried again when the user goes to that program. */
-            dispatch_async(dispatch_get_main_queue(), ^{ if (apps[@(pid)] == app) detach(pid); });
-            tell_kind(SMAC_REFUSED, (uint64_t)pid);
-            return;
-        }
-        look(app);
-        tell_focus(app);
-    });
+    }
+    if (e == kAXErrorCannotComplete && tries > 0) {
+        /* A program that has only just started does not answer yet. */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), app.queue, ^{ listen_to(app, tries - 1); });
+        return;
+    }
+    if (e != kAXErrorSuccess) {
+        /* Not allowed, or not for now. It is tried again when the user goes to that program. */
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (apps[@(app.pid)] == app) detach(app.pid);
+            if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app.pid) tell_kind(SMAC_AWAY, 0);
+        });
+        return;
+    }
+    app.ready = YES;
+    look(app);
+    tell_focus(app);
 }
 
 static void detach(pid_t pid) {
@@ -369,33 +391,55 @@ void smac_place(uint64_t window, int32_t x, int32_t y, int32_t width, int32_t he
 @end
 static SmacQuiet *quiet;
 
+static uint64_t next_turn(void) {
+    os_unfair_lock_lock(&lock);
+    uint64_t turn = ++keyboard_turn;
+    os_unfair_lock_unlock(&lock);
+    return turn;
+}
+
+static BOOL is_turn(uint64_t turn) {
+    os_unfair_lock_lock(&lock);
+    BOOL yes = turn == keyboard_turn;
+    os_unfair_lock_unlock(&lock);
+    return yes;
+}
+
 void smac_focus_none(void) {
-    if (!quiet) {
-        quiet = [[SmacQuiet alloc] initWithContentRect:NSMakeRect(0, 0, 1, 1) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
-        quiet.alphaValue = 0;
-        quiet.ignoresMouseEvents = YES;
-        quiet.releasedWhenClosed = NO;
-        quiet.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorIgnoresCycle;
+    @autoreleasepool {
+        next_turn();
+        if (!quiet) {
+            quiet = [[SmacQuiet alloc] initWithContentRect:NSMakeRect(0, 0, 1, 1) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+            quiet.alphaValue = 0;
+            quiet.ignoresMouseEvents = YES;
+            quiet.releasedWhenClosed = NO;
+            quiet.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorIgnoresCycle;
+        }
+        [quiet makeKeyAndOrderFront:nil];
+        tell_kind(SMAC_AWAY, 0);
     }
-    [quiet makeKeyAndOrderFront:nil];
-    tell_kind(SMAC_AWAY, 0);
 }
 
 void smac_focus(uint64_t window) {
-    [quiet orderOut:nil];
-    os_unfair_lock_lock(&lock);
-    SmacWindow *w = windows[@(window)];
-    SmacApp *app = owners[@(window)];
-    os_unfair_lock_unlock(&lock);
-    if (!w) return;
-    dispatch_group_async(work, app.queue, ^{
-        AXUIElementSetAttributeValue(w.element, kAXMainAttribute, kCFBooleanTrue);
-        AXUIElementPerformAction(w.element, kAXRaiseAction);
-        if (AXUIElementSetAttributeValue(app.element, kAXFrontmostAttribute, kCFBooleanTrue) != kAXErrorSuccess)
-            dispatch_async(dispatch_get_main_queue(), ^{ [[NSRunningApplication runningApplicationWithProcessIdentifier:app.pid] activateWithOptions:0]; });
-        /* No notification comes when it had it already. */
-        tell_focus(app);
-    });
+    @autoreleasepool {
+        [quiet orderOut:nil];
+        uint64_t turn = next_turn();
+        os_unfair_lock_lock(&lock);
+        SmacWindow *w = windows[@(window)];
+        SmacApp *app = owners[@(window)];
+        os_unfair_lock_unlock(&lock);
+        if (!w) return;
+        dispatch_group_async(work, app.queue, ^{
+            if (!is_turn(turn)) return;
+            AXUIElementSetAttributeValue(w.element, kAXMainAttribute, kCFBooleanTrue);
+            AXUIElementPerformAction(w.element, kAXRaiseAction);
+            if (!is_turn(turn)) return;
+            if (AXUIElementSetAttributeValue(app.element, kAXFrontmostAttribute, kCFBooleanTrue) != kAXErrorSuccess)
+                dispatch_async(dispatch_get_main_queue(), ^{ if (is_turn(turn)) [[NSRunningApplication runningApplicationWithProcessIdentifier:app.pid] activateWithOptions:0]; });
+            /* No notification comes when it had it already. */
+            tell_focus(app);
+        });
+    }
 }
 
 int32_t smac_settle(int32_t wait_ms) { return dispatch_group_wait(work, dispatch_time(DISPATCH_TIME_NOW, (int64_t)wait_ms * NSEC_PER_MSEC)) == 0; }
@@ -403,11 +447,13 @@ int32_t smac_settle(int32_t wait_ms) { return dispatch_group_wait(work, dispatch
 /* ---- the system ---- */
 
 int32_t smac_allowed(const char *bundle, int32_t ask) {
-    NSMutableDictionary *how = [NSMutableDictionary dictionaryWithObject:@(ask != 0) forKey:(__bridge id)kAXTrustedCheckOptionPrompt];
-    /* macOS 27.3 can allow one program at a time. Older ones have not got the word. */
-    CFStringRef *one = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
-    if (*bundle && one) how[(__bridge id)*one] = @(bundle);
-    return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)how);
+    @autoreleasepool {
+        NSMutableDictionary *how = [NSMutableDictionary dictionaryWithObject:@(ask != 0) forKey:(__bridge id)kAXTrustedCheckOptionPrompt];
+        /* macOS 27.3 can allow one program at a time. Older ones have not got the word. */
+        CFStringRef *one = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
+        if (*bundle && one) how[(__bridge id)*one] = @(bundle);
+        return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)how);
+    }
 }
 
 static OSStatus pressed(EventHandlerCallRef next, EventRef event, void *data) {
@@ -424,25 +470,27 @@ int32_t smac_key(uint32_t code, int32_t shift, uint32_t number) {
     return RegisterEventHotKey(code, controlKey | optionKey | (shift ? shiftKey : 0), (EventHotKeyID){'scot', number}, GetApplicationEventTarget(), 0, &ref) == noErr;
 }
 
-int32_t smac_hand(void) { return NSEvent.pressedMouseButtons != 0; }
+int32_t smac_hand(void) { @autoreleasepool { return NSEvent.pressedMouseButtons != 0; } }
 
 int32_t smac_screens(struct smac_screen *out, size_t room) {
-    NSArray<NSScreen *> *all = NSScreen.screens;
-    if (!all.count) return 0;
-    /* AppKit counts from the bottom of the main screen, Accessibility from its top. */
-    CGFloat top = NSMaxY(all[0].frame);
-    size_t n = 0;
-    for (NSScreen *s in all) {
-        if (n == room) break;
-        NSRect f = s.frame, u = s.visibleFrame;
-        out[n++] = (struct smac_screen){[s.deviceDescription[@"NSScreenNumber"] unsignedLongLongValue], (int32_t)f.origin.x, (int32_t)(top - NSMaxY(f)), (int32_t)f.size.width, (int32_t)f.size.height, (int32_t)u.origin.x, (int32_t)(top - NSMaxY(u)), (int32_t)u.size.width, (int32_t)u.size.height};
+    @autoreleasepool {
+        NSArray<NSScreen *> *all = NSScreen.screens;
+        if (!all.count) return 0;
+        /* AppKit counts from the bottom of the main screen, Accessibility from its top. */
+        CGFloat top = NSMaxY(all[0].frame);
+        size_t n = 0;
+        for (NSScreen *s in all) {
+            if (n == room) break;
+            NSRect f = s.frame, u = s.visibleFrame;
+            out[n++] = (struct smac_screen){[s.deviceDescription[@"NSScreenNumber"] unsignedLongLongValue], (int32_t)f.origin.x, (int32_t)(top - NSMaxY(f)), (int32_t)f.size.width, (int32_t)f.size.height, (int32_t)u.origin.x, (int32_t)(top - NSMaxY(u)), (int32_t)u.size.width, (int32_t)u.size.height};
+        }
+        return (int32_t)n;
     }
-    return (int32_t)n;
 }
 
-void smac_choose(const char *bundle) { [chosen addObject:@(bundle)]; }
+void smac_choose(const char *bundle) { @autoreleasepool { [chosen addObject:@(bundle)]; } }
 
-void smac_watch(void) { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) attach(a, 20); }
+void smac_watch(void) { @autoreleasepool { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) attach(a, 20); } }
 
 static void hear_signal(int number) {
     signal(number, SIG_IGN);
@@ -480,34 +528,54 @@ static void hear_lines(void) {
 }
 
 int32_t smac_line(uint8_t *out, size_t room) {
-    if (!lines.count) return -1;
-    NSData *text = [lines[0] dataUsingEncoding:NSUTF8StringEncoding];
-    [lines removeObjectAtIndex:0];
-    if (text.length > room) return 0;
-    memcpy(out, text.bytes, text.length);
-    return (int32_t)text.length;
+    @autoreleasepool {
+        if (!lines.count) return -1;
+        NSData *text = [lines[0] dataUsingEncoding:NSUTF8StringEncoding];
+        [lines removeObjectAtIndex:0];
+        if (text.length > room) return 0;
+        memcpy(out, text.bytes, text.length);
+        return (int32_t)text.length;
+    }
 }
 
 int32_t smac_title(uint64_t window, uint8_t *out, size_t room) {
-    os_unfair_lock_lock(&lock);
-    NSData *text = [windows[@(window)].title dataUsingEncoding:NSUTF8StringEncoding];
-    os_unfair_lock_unlock(&lock);
-    if (!text || text.length > room) return 0;
-    memcpy(out, text.bytes, text.length);
-    return (int32_t)text.length;
+    @autoreleasepool {
+        os_unfair_lock_lock(&lock);
+        NSData *text = [windows[@(window)].title dataUsingEncoding:NSUTF8StringEncoding];
+        os_unfair_lock_unlock(&lock);
+        if (!text || text.length > room) return 0;
+        memcpy(out, text.bytes, text.length);
+        return (int32_t)text.length;
+    }
 }
 
 int32_t smac_bundle(uint64_t window, uint8_t *out, size_t room) {
-    os_unfair_lock_lock(&lock);
-    SmacApp *app = owners[@(window)];
-    os_unfair_lock_unlock(&lock);
-    NSData *text = [[NSRunningApplication runningApplicationWithProcessIdentifier:app ? app.pid : -1].bundleIdentifier dataUsingEncoding:NSUTF8StringEncoding];
-    if (!text || text.length > room) return 0;
-    memcpy(out, text.bytes, text.length);
-    return (int32_t)text.length;
+    @autoreleasepool {
+        os_unfair_lock_lock(&lock);
+        SmacApp *app = owners[@(window)];
+        os_unfair_lock_unlock(&lock);
+        NSData *text = [[NSRunningApplication runningApplicationWithProcessIdentifier:app ? app.pid : -1].bundleIdentifier dataUsingEncoding:NSUTF8StringEncoding];
+        if (!text || text.length > room) return 0;
+        memcpy(out, text.bytes, text.length);
+        return (int32_t)text.length;
+    }
 }
 
+/* To quit by the Dock, by a script or by logging out: as by Control-C, so that no window stays hidden.
+   AppKit's own answer would end the program on the spot. */
+@interface SmacQuit : NSObject
+@end
+@implementation SmacQuit
+- (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    (void)event, (void)reply;
+    tell_kind(SMAC_QUIT, 0);
+}
+@end
+
 int32_t smac_start(void) {
+    /* Two at once would fight over the windows. */
+    int only = open([NSTemporaryDirectory() stringByAppendingPathComponent:@"scoot-mac.lock"].fileSystemRepresentation, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (only >= 0 && flock(only, LOCK_EX | LOCK_NB) != 0) return 0;
     news = [NSMutableArray new];
     apps = [NSMutableDictionary new];
     windows = [NSMutableDictionary new];
@@ -518,6 +586,9 @@ int32_t smac_start(void) {
     [NSApplication sharedApplication];
     NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
     [NSApp finishLaunching];
+    static SmacQuit *quit;
+    quit = [SmacQuit new];
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:quit andSelector:@selector(quit:reply:) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
     NSOperationQueue *main = NSOperationQueue.mainQueue;
     [center addObserverForName:NSWorkspaceDidLaunchApplicationNotification object:nil queue:main usingBlock:^(NSNotification *n) { attach(n.userInfo[NSWorkspaceApplicationKey], 20); }];
@@ -526,7 +597,10 @@ int32_t smac_start(void) {
         NSRunningApplication *front = n.userInfo[NSWorkspaceApplicationKey];
         attach(front, 2);
         SmacApp *app = apps[@(front.processIdentifier)];
-        if (app) dispatch_async(app.queue, ^{ tell_focus(app); });
+        if (app) dispatch_async(app.queue, ^{
+            if (app.ready) tell_focus(app);
+            else tell_kind(SMAC_AWAY, 0);
+        });
         else tell_kind(SMAC_AWAY, 0);
     }];
     for (NSNotificationName name in @[ NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceDidWakeNotification ])
@@ -546,6 +620,8 @@ int32_t smac_start(void) {
     hear_signal(SIGINT);
     hear_signal(SIGTERM);
     hear_signal(SIGHUP);
+    /* In the background of a terminal, reading what is typed there would stop us. */
+    signal(SIGTTIN, SIG_IGN);
     hear_lines();
     return 1;
 }
@@ -593,42 +669,46 @@ static NSColor *gold(void) { return [NSColor colorWithSRGBRed:0xf2 / 255.0 green
 static NSColor *charcoal(void) { return [NSColor colorWithSRGBRed:0x15 / 255.0 green:0x13 / 255.0 blue:0x1a / 255.0 alpha:0.94]; }
 
 void smac_border(int32_t shown, int32_t x, int32_t y, int32_t w, int32_t h) {
-    static NSWindow *ring;
-    if (!shown) { [ring orderOut:nil]; return; }
-    const int32_t out = 4;
-    if (!ring) {
-        ring = overlay(NSFloatingWindowLevel);
-        CALayer *l = ring.contentView.layer;
-        l.borderWidth = 2;
-        l.borderColor = gold().CGColor;
-        l.cornerRadius = 18;
-        l.cornerCurve = kCACornerCurveContinuous;
+    @autoreleasepool {
+        static NSWindow *ring;
+        if (!shown) { [ring orderOut:nil]; return; }
+        const int32_t out = 4;
+        if (!ring) {
+            ring = overlay(NSFloatingWindowLevel);
+            CALayer *l = ring.contentView.layer;
+            l.borderWidth = 2;
+            l.borderColor = gold().CGColor;
+            l.cornerRadius = 18;
+            l.cornerCurve = kCACornerCurveContinuous;
+        }
+        [ring setFrame:flipped(x - out, y - out, w + 2 * out, h + 2 * out) display:YES];
+        [ring orderFrontRegardless];
     }
-    [ring setFrame:flipped(x - out, y - out, w + 2 * out, h + 2 * out) display:YES];
-    [ring orderFrontRegardless];
 }
 
 void smac_bar(int32_t shown, int32_t x, int32_t y, int32_t w, int32_t h, const char *left, const char *right) {
-    static NSWindow *bar;
-    static NSTextField *ends[2];
-    if (!shown) { [bar orderOut:nil]; return; }
-    if (!bar) {
-        bar = overlay(NSFloatingWindowLevel);
-        bar.contentView.layer.backgroundColor = charcoal().CGColor;
-        bar.contentView.layer.cornerRadius = 10;
-        for (int i = 0; i < 2; i++) {
-            ends[i] = [NSTextField labelWithString:@""];
-            ends[i].font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
-            ends[i].textColor = i ? [NSColor colorWithWhite:0.9 alpha:1] : gold();
-            ends[i].alignment = i ? NSTextAlignmentRight : NSTextAlignmentLeft;
-            ends[i].lineBreakMode = NSLineBreakByTruncatingTail;
-            [bar.contentView addSubview:ends[i]];
+    @autoreleasepool {
+        static NSWindow *bar;
+        static NSTextField *ends[2];
+        if (!shown) { [bar orderOut:nil]; return; }
+        if (!bar) {
+            bar = overlay(NSFloatingWindowLevel);
+            bar.contentView.layer.backgroundColor = charcoal().CGColor;
+            bar.contentView.layer.cornerRadius = 10;
+            for (int i = 0; i < 2; i++) {
+                ends[i] = [NSTextField labelWithString:@""];
+                ends[i].font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+                ends[i].textColor = i ? [NSColor colorWithWhite:0.9 alpha:1] : gold();
+                ends[i].alignment = i ? NSTextAlignmentRight : NSTextAlignmentLeft;
+                ends[i].lineBreakMode = NSLineBreakByTruncatingTail;
+                [bar.contentView addSubview:ends[i]];
+            }
         }
+        [bar setFrame:flipped(x, y, w, h) display:NO];
+        for (int i = 0; i < 2; i++) {
+            ends[i].stringValue = [NSString stringWithUTF8String:i ? right : left] ?: @"";
+            ends[i].frame = NSMakeRect(i ? w / 2 : 12, (h - 16) / 2, w / 2 - 12, 16);
+        }
+        [bar orderFrontRegardless];
     }
-    [bar setFrame:flipped(x, y, w, h) display:NO];
-    for (int i = 0; i < 2; i++) {
-        ends[i].stringValue = [NSString stringWithUTF8String:i ? right : left] ?: @"";
-        ends[i].frame = NSMakeRect(i ? w / 2 : 12, (h - 16) / 2, w / 2 - 12, 16);
-    }
-    [bar orderFrontRegardless];
 }

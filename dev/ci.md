@@ -23,9 +23,8 @@ the one required check.
 cost and what may be cached. `blood-nightly.yml` runs what takes hours, two of
 its jobs once a week (`scripts/night-jobs`).
 
-- **One job runs on a Mac, and nothing waits for it:** `mac.yml` tries `scoot-mac` on a
-  real screen, only where that folder or its build changes. GitHub's Macs may take ten
-  minutes to come. Its rules are in `scoot-tiler`, tested on Linux. `docs/PACKAGE.md`, "On a
+- **No job runs on a Mac by itself:** start `mac.yml` by hand to try `scoot-mac` on a real
+  screen, after a change in its folder. GitHub's Macs may take ten minutes to come. Its rules are in `scoot-tiler`, tested on Linux. `docs/PACKAGE.md`, "On a
   Mac", has what Linux jobs prove of the client there; the Darwin flake checks
   are local-only.
 - **A pull request that changes a program** runs its tests and the lab, whose
