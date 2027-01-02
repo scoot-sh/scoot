@@ -140,7 +140,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
     let h = House.new(move link, move server, config, path, looks, move disks)?
     try {
         h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP, mut h.disks.reach)?)
-        h.s.headless = false
+        h.s.see()
         h.listen()
     } catch { Blind { why } => warn(why) }
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, now()) }
@@ -158,7 +158,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
 
 /// One that shows nothing yet.
 fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Config, path: str, looks: str, move disks: scootkit.disks.Disks) -> House needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } fails { Stopped } {
-    let h = House { link: move link, s: Service {}, server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path(), disks }
+    let h = House { link: move link, s: Service.blind(), server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path(), disks }
     h.s.machine = scootkit.base.machine_id()
     // Only that nobody's id is given out twice hangs on it.
     if h.ids != "" && !h.disks.answer([h.ids.clone()]) {
@@ -267,11 +267,12 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
     h.screen[0].presented(mut taken)
     for id in taken { h.s.desk.presented(id, t) }
     h.s.desk.pause(h.screen[0].holds(), t.at)
+    // First of all: what no bar shows may go to the history, which the center shows.
+    h.ring(t)
     if h.feed.bells != h.screen[0].bells { h.screen[0].set_bells(h.feed.bells) }
     if std.mem.replace(mut h.screen[0].pane.seeks, false) { h.feed.seek() }
     h.show_center(ns, t)?
     h.mark(ns)
-    h.ring(t)
     if h.s.moved || h.screen[0].stale || h.screen[0].old(t.wall) {
         h.s.moved = false
         let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))

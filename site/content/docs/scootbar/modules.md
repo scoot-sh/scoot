@@ -338,8 +338,8 @@ notify-send -a builds -r 77 "Build finished"
 - **Nothing in progress** takes no space.
 - **Actions**: `open N`, where `N` is the notification's id, as
   `scootbar msg query activities` lists them.
-- **Without the module**, or while the bar is hidden or has no room for it,
-  the work shows as cards.
+- **Without the module**, or while the bar is hidden or has no room for all
+  the rings and the number after them, the work shows as cards.
 - `activities` is a built-in name now: a `button`, `push`, `exec` or `bell`
   module of your own called `activities` needs another.
 

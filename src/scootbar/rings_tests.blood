@@ -99,6 +99,27 @@ test "rings that find no room are given back, and not asked for again at once" {
     }
 }
 
+test "a bar that has room for some of the rings, and not for the number, gives all back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = a_rig(dir, 1)?
+                let text = r.d.text().replace("[bar]\n", "[bar]\nmargin = '0,260'\n").replace("left = ['volume', 'note']", "left = []")
+                std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(text))?
+                assert r.asks("\"type\":\"reload\"") == OK && r.rest(200)?
+                let some = item(1, "a", 20)
+                assert r.works(some) == OK && r.rest(200)?
+                assert r.b.worker != 0
+                for i in 2..7u32 { some = "${some},${item(i, "a", 20)}" }
+                assert r.works(some) == OK && r.rest(200)?
+                let _ = r.worked()
+                assert r.b.worker == 0 && r.worker < 0
+                r.close()
+            }
+        }?
+    }
+}
+
 test "one tells of work at a time, and does nothing else on that line" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         std.r#test.with_temp_dir("b") { dir =>

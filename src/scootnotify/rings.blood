@@ -24,8 +24,6 @@ pub enum Word { Took, Refused, Open(u32), Other }
 
 pub struct Rings {
     strand: Strand = .Off
-    /// It is not asked again before this.
-    priv again: u64 = 0
     /// The cards it was told of last, and how.
     priv ids: Vec<u32> = []
     priv more: Vec<u32> = []
@@ -56,10 +54,15 @@ pub fn Rings.step(mut r: Rings, mut d: Desk, at: u64) -> Chore {
         }
         // What came since waits for its turn, unseen.
         d.bind(MAX_RINGS, mut r.more)
+        d.hush()
         return .Nothing
     }
-    if r.strand is .Off && (at < r.again || !d.has_rings()) { return .Nothing }
+    if r.strand is .Off && (at < d.again || !d.has_rings()) {
+        d.hush()
+        return .Nothing
+    }
     d.bind(MAX_RINGS, mut r.ids)
+    d.hush()
     if r.ids.len() == 0 {
         r.strand = .Off
         r.line.clear()
@@ -67,7 +70,7 @@ pub fn Rings.step(mut r: Rings, mut d: Desk, at: u64) -> Chore {
     }
     r.next.clear()
     say_rings(mut r.next, d, r.ids)
-    if r.strand is .Live && r.next == r.line { return .Nothing }
+    if r.strand is .Live && r.next == r.line && !d.unsure(r.ids) { return .Nothing }
     std.mem.swap(mut r.next, mut r.line)
     let first = r.strand is .Off
     r.strand = .Asking(at + (if first { RING_WAIT } else { RING_BUSY }))
@@ -84,7 +87,7 @@ pub fn Rings.took(mut r: Rings, mut d: Desk, now: Now) {
 /// The line is gone: all are cards, and the bar is not asked before `again`.
 pub fn Rings.lost(mut r: Rings, mut d: Desk, again: u64) {
     r.strand = .Off
-    r.again = again
+    d.again = again
     r.line.clear()
     d.unring()
 }

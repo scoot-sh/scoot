@@ -112,7 +112,8 @@ every card's clock.
   would not keep (`transient`, a rule's `history = false`, or
   `history_max = 0`) shows anyway, and so does one a rule lets through
   with `dnd_bypass`. An update (`replaces_id`) to a card already on
-  screen stays on screen.
+  screen stays on screen. One with progress is a
+  [ring in the bar](#progress-in-the-bar) until it is done.
 
 | Urgency | On screen | Expires |
 |---|---|---|
@@ -317,14 +318,18 @@ These stay cards:
   `x-dunst-stack-tag`),
 - one the center would not keep (`transient`, or a rule's `history = false`),
 - all of them while the bar is not running, is hidden or has no
-  `activities` module. If the bar goes while work is in progress, the
-  rings come up as cards within a second.
+  `activities` module, or has no room for all its rings. If the bar goes
+  while work is in progress, the rings come up as cards within a second.
 
 An app that stops without a result does not keep its ring: it goes into the
 [center](./center.md) 5 minutes after its last update, or 30 seconds after a
 first one that none followed. An `expire_timeout` the app sets counts
-instead, and with `0` the ring stays until the app closes it. Rings are not
-held back by do-not-disturb, as they interrupt nothing; the result is.
+instead, and with `0` the ring stays until the app closes it.
+
+Do-not-disturb does not hold rings back, as they interrupt nothing, but the
+result waits in the center. Progress of low urgency is the same, unless
+`low_urgency = "popup"`. Without a bar to show the ring, both wait in the
+center from the start.
 
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one

@@ -52,8 +52,8 @@ pub fn Bar.measure_work(mut b: Bar) needs { std.sys.Clock } {
         let .Some(slot) = o.slot(.Activities) else { continue }
         // One that is still to be drawn, or that draws the rings.
         if o.dirty || o.width == 0 || o.device_width == 0 { return }
-        let pad = o.device(b.config.look.padding)
-        if o.items[slot].span.hi - o.items[slot].span.lo >= pad + scootbar.activities.Row.of(o.em(), o.device_height).side { return }
+        // Some of them alone would hide that there are more.
+        if o.items[slot].span.hi - o.items[slot].span.lo >= o.items[slot].width { return }
     }
     b.cramped = std.sys.Clock.now() + CRAMPED_NS
     b.mind_work()

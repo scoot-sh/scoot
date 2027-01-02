@@ -102,7 +102,7 @@ fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), config: 
     let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12, mut h.disks.reach)?
     screen.sh.flush() ?? ()
     h.screen.push(move screen)
-    h.s.headless = false
+    h.s.see()
     c.obey()
     c.serve()
     Rig { h, c, config: config.clone(), look: look.clone(), turn: scootkit.turn.Turn.new(), bar, door: "${dir}/${ends.0}", ends }

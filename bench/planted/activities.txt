@@ -95,15 +95,15 @@ priv fn Activity.same(x: Activity, y: Activity) -> bool { x.id == y.id && x.hue 
 >>>>
 
 <<<< scootnotify/desk.blood  # something critical is only a ring
-pub fn Card.goes_on(c: Card) -> bool { c.lease != .Never && c.note.urgency != .Critical && (c.note.value ?? 100) < 100 }
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 100 }
 ====
-pub fn Card.goes_on(c: Card) -> bool { c.lease != .Never && (c.note.value ?? 100) < 100 }
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && (n.value ?? 100) < 100 }
 >>>>
 
 <<<< scootnotify/desk.blood  # all is a ring still at the end
-pub fn Card.goes_on(c: Card) -> bool { c.lease != .Never && c.note.urgency != .Critical && (c.note.value ?? 100) < 100 }
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 100 }
 ====
-pub fn Card.goes_on(c: Card) -> bool { c.lease != .Never && c.note.urgency != .Critical && (c.note.value ?? 100) < 101 }
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 101 }
 >>>>
 
 <<<< scootnotify/desk.blood  # a ring that nobody hears of stays for good
@@ -122,4 +122,50 @@ pub fn Card.goes_on(c: Card) -> bool { c.lease != .Never && c.note.urgency != .C
 pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.stands() }) is .Some(i) { d.close(i, .Dismissed) } }
 ====
 pub fn Desk.dismiss_stack(mut d: Desk) { while d.cards.find_index({ c => c.id > 0 }) is .Some(i) { d.close(i, .Dismissed) } }
+>>>>
+
+<<<< scootbar/rings.blood  # some rings are seen, and not that there are more
+        if o.items[slot].span.hi - o.items[slot].span.lo >= o.items[slot].width { return }
+====
+        if o.items[slot].span.hi - o.items[slot].span.lo >= 24 { return }
+>>>>
+
+<<<< scootnotify/desk.blood  # what comes of work comes up in spite of do-not-disturb
+            if ring && !goes && (waits || v.hide) {
+====
+            if ring && !goes && v.hide {
+>>>>
+
+<<<< scootnotify/desk.blood  # do-not-disturb holds rings back
+    let held = v.hide || waits && !silent
+====
+    let held = v.hide || waits
+>>>>
+
+<<<< scootnotify/desk.blood  # work that is held comes up when the bar goes
+        if silent { d.stow(i) } else { i += 1 }
+====
+        i += 1
+>>>>
+
+<<<< scootnotify/desk.blood  # one that was opened is a ring again, bar or not
+            d.cards[i].opened = false
+            d.out.push(.Moved(d.cards[i].id))
+            d.lift(i)
+====
+            d.cards[i].opened = false
+            d.out.push(.Moved(d.cards[i].id))
+            d.cards[i].stay = d.cards[i].ring_end(at)
+>>>>
+
+<<<< scootnotify/rings.blood  # a card that the bar shows as a ring is not told of again
+    if r.strand is .Live && r.next == r.line && !d.unsure(r.ids) { return .Nothing }
+====
+    if r.strand is .Live && r.next == r.line { return .Nothing }
+>>>>
+
+<<<< scootnotify/service.blood  # without a screen work waits for a bar
+pub fn Service.blind() -> Service { Service { desk: Desk { again: 0xffff_ffff_ffff_ffff } } }
+====
+pub fn Service.blind() -> Service { Service {} }
 >>>>

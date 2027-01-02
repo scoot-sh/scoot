@@ -76,6 +76,15 @@ pub struct Service {
     priv asked: u64 = WHOSE
 }
 
+/// As it is until there is a screen: nobody asks the bar for rings.
+pub fn Service.blind() -> Service { Service { desk: Desk { again: 0xffff_ffff_ffff_ffff } } }
+
+/// There is a screen for the cards, and so a use for the bar's rings.
+pub fn Service.see(mut s: Service) {
+    s.headless = false
+    s.desk.again = 0
+}
+
 /// Follows new settings.
 pub fn Service.follow(mut s: Service, c: Config, now: Now) needs { Zone } {
     s.output = c.output.clone()
