@@ -133,7 +133,9 @@ scootnotify msg dismiss 999
 - `msg history` marks unseen entries with `*` and still-open ones (held
   by do-not-disturb or a rule) with `open`; `--json` is the stable view.
 - `msg restore` shows a history entry as a card even under
-  do-not-disturb, and refuses an empty ring or an unknown key.
+  do-not-disturb (one that is not critical
+  [waits behind a fullscreen window](./configure.md#while-something-is-fullscreen)
+  if you set that), and refuses an empty ring or an unknown key.
 - `msg clear` closes the open entries it removes (reason 2).
 - `msg invoke --entry` reaches only an open entry; a closed one is
   refused, because the app was told it closed (see [the notification

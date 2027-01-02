@@ -144,8 +144,6 @@ priv struct Globals {
     shm: u32 = 0
     lock_manager: u32 = 0
     layer_shell: u32 = 0
-    /// It can put a surface on another layer.
-    can_lift: bool = false
     window_base: u32 = 0
     viewporter: u32 = 0
     fractions: u32 = 0
@@ -371,10 +369,7 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
         "wl_subcompositor\0" => if have.subcompositor == 0 { sh.have.subcompositor = bind(mut sh, e, .Quiet, 1) }
         "wl_shm\0" => if have.shm == 0 { sh.have.shm = bind(mut sh, e, .Quiet, 1) }
         "ext_session_lock_manager_v1\0" => if sh.wants.lock && have.lock_manager == 0 { sh.have.lock_manager = bind(mut sh, e, .Quiet, 1) }
-        "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 {
-            sh.have.layer_shell = bind(mut sh, e, .Quiet, 4)
-            sh.have.can_lift = offered >= 2
-        }
+        "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 { sh.have.layer_shell = bind(mut sh, e, .Quiet, 4) }
         "xdg_wm_base\0" => if sh.wants.toplevels && have.window_base == 0 { sh.have.window_base = bind(mut sh, e, .WindowBase, 1) }
         "wp_viewporter\0" => if sh.wants.layers && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
         "wp_fractional_scale_manager_v1\0" => if sh.wants.layers && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }

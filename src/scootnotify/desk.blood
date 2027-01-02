@@ -165,7 +165,8 @@ pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
             d.cards[i].ms = ms
             let stay = d.cards[i].stay
             // One that is no longer critical may have to wait now.
-            if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } else if stay != .Waiting { d.cards[i].stay = started(ms, stay is .Held(_) || d.paused, now.at) }
+            // And nobody saw what it says now.
+            if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting; d.cards[i].shown = .None } else if stay != .Waiting { d.cards[i].stay = started(ms, stay is .Held(_) || d.paused, now.at) }
             d.out.push(.Shown(a.replaces))
             return a.replaces
         }

@@ -30,8 +30,6 @@ struct Surface {
     part: u32
     /// Of the lock or layer; a part has its parent's scale.
     output: u32
-    /// The layer it is on.
-    level: u32 = 0
     viewport: u32 = 0
     fractional: u32 = 0
     /// A toplevel's second object, and the size it was last asked to have.
@@ -168,14 +166,10 @@ pub fn Shell.layer(mut sh: Shell, output: u32, wish: Layer) -> u32 {
     sh.wire.text(std.bytes.of_str(wish.name))
     sh.wire.end()
     sh.surfaces[n].part = part
-    sh.surfaces[n].level = wish.layer
     rescale(mut sh, n)
     sh.dress(id, wish)
     id
 }
-
-/// Whether `dress` can put a surface on another layer.
-pub fn Shell.can_lift(sh: Shell) -> bool { sh.have.can_lift }
 
 /// Asks for another size or place; `Sized` follows if it is granted one.
 pub fn Shell.dress(mut sh: Shell, id: u32, wish: Layer) {
@@ -197,12 +191,6 @@ pub fn Shell.dress(mut sh: Shell, id: u32, wish: Layer) {
     sh.wire.begin(part, 4)
     sh.wire.uint(wish.keyboard)
     sh.wire.end()
-    if wish.layer != sh.surfaces[n].level && sh.have.can_lift {
-        sh.surfaces[n].level = wish.layer
-        sh.wire.begin(part, 8)
-        sh.wire.uint(wish.layer)
-        sh.wire.end()
-    }
     sh.wire.call(id, 6)
 }
 

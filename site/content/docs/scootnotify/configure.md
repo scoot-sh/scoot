@@ -136,23 +136,24 @@ hold_while_fullscreen = true
 ```
 
 - `hold_while_fullscreen`: cards wait while the focused window is
-  fullscreen on their output. Type: boolean. Default: `false`. Example:
-  `hold_while_fullscreen = true`. Applies on `msg reload`.
+  fullscreen. With [`output`](#placement) set, only a window on that
+  output counts; without it, one on any. Type: boolean. Default: `false`.
+  Example: `hold_while_fullscreen = true`. Applies on `msg reload`.
 
 Critical cards still show. A card that was up when the window went
 fullscreen is taken down and waits too. When you leave fullscreen, or
 switch to another window or workspace, the cards come up and each has
 its full time again. Until then they count as unread, `msg list` lists
-them, and the stack's "Clear all" leaves them alone. To let an app
-through, give it a [rule](#rules) with `set_urgency = "critical"`.
+them, and the stack's "Clear all" leaves them alone. A card from
+`msg restore` waits too. To let an app through, give it a
+[rule](#rules) with `set_urgency = "critical"`.
+
+With two monitors, a film that stays fullscreen on one while you work on
+the other holds nothing back: the cards show where they always do, which
+may be over the film.
 
 Under another compositor this needs `zwlr_foreign_toplevel_manager_v1`.
-Without it new cards usually still wait, but one that was already up is
-not taken down, and a critical card brings the others up with it.
-
-A card that is already up is also not taken down when a window without
-the focus goes fullscreen on its output, which takes a fixed `output`
-and a second monitor. It may run out unseen there.
+Without it the setting does nothing, and the daemon's log says so.
 
 > **Symptom:** a card was gone when I left fullscreen.
 > Its app closed it, or more than `max_live` cards were waiting and the

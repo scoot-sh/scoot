@@ -347,8 +347,9 @@ priv fn blow(seed: u64, steps: u64, fills: bool, mut tale: Vec<str>) -> str need
     for step in 0..steps {
         tale.push("${std.sys.Clock.now() / MS}: ${r.happen(mut t)?}")
         if fills && t.pick(3) == 0 && r.c.outputs.len() > 0 {
-            r.c.fill(if r.c.is_filled() { .None } else { .Some(0) })
-            tale.push("${std.sys.Clock.now() / MS}: a fullscreen window ${if r.c.is_filled() { "comes" } else { "goes" }}")
+            let does = t.pick(4)
+            if does == 0 { r.c.fill(.None) } else if does == 1 { r.c.turn_to(!r.c.is_filled()) } else { r.c.fill(.Some(t.pick(r.c.outputs.len()))) }
+            tale.push("${std.sys.Clock.now() / MS}: the focused window is ${if r.c.is_filled() { "" } else { "not " }}fullscreen")
         }
         if rush && t.pick(2) == 0 {
             // Before the surface has settled from the last, for longer than it takes to.

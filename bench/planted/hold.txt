@@ -14,7 +14,7 @@ pub fn Desk.holds_back(d: Desk, _c: Card) -> bool { d.covered }
 >>>>
 
 <<<< scootnotify/desk.blood  # a card that is critical no more runs out behind the window
-            if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting } else if stay
+            if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting; d.cards[i].shown = .None } else if stay
 ====
             if stay
 >>>>
@@ -25,22 +25,10 @@ pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => !d.holds_b
 pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.len() > 0 { d.close(0, .Dismissed) } }
 >>>>
 
-<<<< scootnotify/screen.blood  # a window on another output holds the cards back
-    s.sh.is_filled(if s.sh.stands_on(s.surface) is .Some(on) { on } else { s.output() })
+<<<< scootnotify/screen.blood  # with an output set, a window on another holds the cards back
+s.sh.is_filled(s.wanted() ?? 0)
 ====
-    s.sh.is_filled(0)
->>>>
-
-<<<< scootnotify/screen.blood  # critical cards stay on the layer that is hidden
-    if s.scene.stack.cards.any({ c => c.critical }) { OVERLAY } else { TOP }
-====
-    TOP
->>>>
-
-<<<< scootnotify/screen.blood  # cards lie above the window where nothing tells of it
-    if s.scene.stack.cards.any({ c => c.critical }) { OVERLAY } else { TOP }
-====
-    OVERLAY
+s.sh.is_filled(0)
 >>>>
 
 <<<< scootnotify/screen.blood  # the windows are followed without the setting
@@ -66,4 +54,10 @@ w.open && w.fullscreen
             let _ = sh.windows.try_remove(i - 1)
 ====
             sh.wire.call(e.object, 7)
+>>>>
+
+<<<< scootnotify/desk.blood  # what was said anew behind the window counts as seen
+.Waiting; d.cards[i].shown = .None }
+====
+.Waiting }
 >>>>
