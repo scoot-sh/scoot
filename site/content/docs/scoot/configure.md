@@ -6,7 +6,7 @@ sidebar_label: "Configure"
 order: 2
 ---
 
-One TOML file holds everything (layout, appearance, animation,
+One TOML file holds everything (layout, appearance, animation, input devices,
 outputs, binds, global shortcuts, floating rules, autostart, wallpaper), and most of it
 re-applies live with `scoot msg reload`. No config file yet?
 `--print-default-config` writes a starting one (below).
@@ -16,8 +16,8 @@ re-applies live with `scoot msg reload`. No config file yet?
 `--config PATH` loads a TOML file explicitly. Without it, scoot looks
 for `$XDG_CONFIG_HOME/scoot/config.toml`, falling back to
 `~/.config/scoot/config.toml`, and runs on built-in defaults if
-neither exists. Seventeen optional tables: `[layout]`, `[appearance]`,
-`[animation]`, `[scroll]`, `[gestures]`, `[output]`, `[[outputs]]`, `[renderer]`, `[tty]`, `[xwayland]`, `[virtual_input]`,
+neither exists. Twenty optional tables: `[layout]`, `[appearance]`,
+`[animation]`, `[scroll]`, `[touchpad]`, `[mouse]`, `[keyboard]`, `[gestures]`, `[output]`, `[[outputs]]`, `[renderer]`, `[tty]`, `[xwayland]`, `[virtual_input]`,
 `[autostart]`, `[floating]`, `[switcher]` (see [Windows](./windows.md#configure-the-switcher)), `[wallpaper]`, `[binds]`, `[global_shortcuts]`, plus any number of
 `[[window_rule]]` entries. Every field in every table is itself
 optional and defaults independently, so a config that only sets `gap`
@@ -69,7 +69,7 @@ The file is not watched: a reload happens only on these two triggers.
 **Applied live:** layout (gap, column widths, default width), output
 scales and positions, `[[outputs]]` modes (a live resize per backend;
 `--nested` refuses them because the host owns the size), appearance (ring, background, corners, cursor), animation
-(enabled, duration, easing), `[scroll] step`, `[gestures]` (all but `client_gestures`), the whole
+(enabled, duration, easing), `[scroll] step`, `[touchpad]`, `[mouse]`, `[keyboard]` (all but `num_lock`), `[gestures]` (all but `client_gestures`), the whole
 `[binds]` table (scroll binds included), the `[global_shortcuts]` chords, new `[autostart]` spawn entries, `[floating]` and the
 `[[window_rule]]`s (for windows that map after the reload), `[switcher]`
 (from the next switcher), `[lock]` (a new `idle_timeout` starts the count
@@ -99,7 +99,7 @@ pending edits, autostart entries and binds wait for a plain reload.
 
 **Refused, pending a restart:** `[tty] gpu`, `[renderer]
 backend`, `[xwayland] enabled`, `[virtual_input] enabled`,
-`[virtual_input] binds` and `[gestures] client_gestures` take effect on
+`[virtual_input] binds`, `[keyboard] num_lock` and `[gestures] client_gestures` take effect on
 restart, and each refusal says so. A reload that cannot load the file
 answers an `error`, keeps the running config untouched, and logs; it never
 falls back to defaults or half-applies.
@@ -364,6 +364,87 @@ step = 40
 
 A smaller step fires more often per swipe.
 
+## Touchpad
+
+`[touchpad]` sets how every touchpad behaves. Out of the box a tap is a
+click and the content follows your fingers.
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `tap` | bool | `true` | live | A tap is a click: one finger left, two right, three middle. Pressing the pad down works either way. |
+| `natural_scroll` | bool | `true` | live | Two-finger scrolling moves the content with your fingers. `false` moves the view instead, as a wheel does. Swipes have [their own `natural`](#gestures). |
+| `speed` | number | `0.0` | live | Pointer speed, from `-1` (slowest) to `1` (fastest). Clamped; a non-number or non-finite value warns and uses `0.0`. |
+| `acceleration` | string | `"default"` | live | `"adaptive"` moves the pointer further when the finger is fast, `"flat"` always the same distance. `"default"` is what libinput picks for the device. |
+| `click_method` | string | `"default"` | live | For a pad that is one big button. `"button-areas"`: the bottom right corner is the right button. `"clickfinger"`: press with two fingers for the right button, three for the middle one. |
+| `disable_while_typing` | bool | `true` | live | The pad ignores your palm while you type. Turn it off for games played with keys and pad together. |
+| `left_handed` | bool | `false` | live | Swaps the left and right buttons. |
+
+```toml title="config.toml"
+[touchpad]
+natural_scroll = false
+speed = 0.3
+click_method = "clickfinger"
+```
+
+A device that lacks a feature ignores its key. Changes reach devices
+plugged in later too.
+
+## Mouse
+
+`[mouse]` is for everything else that points: mice, trackballs and the
+pointing stick of a laptop.
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `natural_scroll` | bool | `false` | live | Turning the wheel moves the content instead of the view. |
+| `speed` | number | `0.0` | live | As for the touchpad. |
+| `acceleration` | string | `"default"` | live | As for the touchpad. `"flat"` is what many games want. |
+| `left_handed` | bool | `false` | live | Swaps the left and right buttons. |
+
+```toml title="config.toml"
+[mouse]
+acceleration = "flat"
+```
+
+> **Symptom:** `[touchpad]` or `[mouse]` changes nothing.
+> They set real devices, so they work in a `--tty` session only. In a
+> `--nested` one the host's settings count. In a VM the touchpad usually
+> arrives as a mouse, and the host decides about taps and direction.
+
+## Keyboard
+
+`[keyboard]` picks the layouts and how fast a held key repeats.
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `layout` | string | `$XKB_DEFAULT_LAYOUT`, else `"us"` | live | An XKB layout name, or up to four with commas between: `"us,de"`. |
+| `variant` | string | `$XKB_DEFAULT_VARIANT`, else none | live | One variant for each layout, in the same order: `",nodeadkeys"` is plain `us` and `de` without dead keys. A `layout` in the file ignores the variable. |
+| `options` | string | `$XKB_DEFAULT_OPTIONS`, else none | live | XKB options with commas between, such as `"caps:escape,compose:ralt"`. `""` is none, whatever the variable says. |
+| `model` | string | `$XKB_DEFAULT_MODEL`, else `"pc105"` | live | The XKB keyboard model. Few keyboards need it. |
+| `repeat_rate` | integer | `25` | live | How many times a second a held key repeats. Clamped `0..=200`; `0` turns repeat off. |
+| `repeat_delay` | integer | `200` | live | Milliseconds until a held key starts to repeat. Clamped `50..=5000`. |
+| `num_lock` | bool | `false` | restart | Turn Num Lock on when the session starts. |
+
+```toml title="config.toml"
+[keyboard]
+layout = "us,de"
+variant = ",nodeadkeys"
+options = "caps:escape"
+repeat_rate = 40
+
+[binds]
+"super+ctrl+space" = "switch-keyboard-layout next"
+```
+
+`man xkeyboard-config` lists every layout, variant and option. How to
+switch between layouts is in
+[Keybindings](./keybindings.md#switch-keyboard-layouts).
+
+Layouts that XKB does not know are refused whole: a reload says so and
+keeps the keyboard you have, and a start logs a warning and uses the
+variables, so you can always type. New layouts arrive once no key is held
+down, and the layout you were using stays selected if it is still there.
+
 ## Gestures
 
 `[gestures]` sets what a multi-finger touchpad swipe does. A swipe with
@@ -457,6 +538,22 @@ scale = 1.0
 # [scroll]
 # Continuous scroll units per scroll-bind step (a wheel click is 15). Live on reload.
 # step = 60
+
+# [touchpad]
+# A --tty session's touchpads. Live on reload.
+# tap = true                    # a tap is a click
+# natural_scroll = true         # the content follows the fingers
+# speed = 0.0                   # -1 to 1
+
+# [mouse]
+# acceleration = "default"      # "adaptive" or "flat"
+
+# [keyboard]
+# XKB names. Unset follows $XKB_DEFAULT_LAYOUT and its kin. Live on reload.
+# layout = "us,de"
+# options = "caps:escape"
+# repeat_rate = 25              # times a second
+# repeat_delay = 200            # milliseconds
 
 # [lock]
 # The locker Super+Escape and `scoot msg lock` run. Live on reload.

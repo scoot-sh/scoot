@@ -225,6 +225,25 @@ back; an unknown field warns and is ignored.
 What `Super+f` (fullscreen) and `Super+m` (maximize) do to the layout is on
 [Protocols](./protocols.md#fullscreen).
 
+## Switch keyboard layouts
+
+With more than one layout in [`[keyboard] layout`](./configure.md#keyboard),
+bind a key to go between them. No key does by default.
+
+```toml title="config.toml"
+[keyboard]
+layout = "us,de"
+
+[binds]
+"super+ctrl+space" = "switch-keyboard-layout next"
+"super+ctrl+1" = "switch-keyboard-layout-index 0"
+```
+
+`switch-keyboard-layout next` and `prev` go around; `-index N` goes to one
+of them, counted from 0. These binds work on the lock screen too, so you can
+type a password that needs the other layout. XKB's own toggles work as
+well, for example `options = "grp:alt_shift_toggle"`.
+
 ## Scroll binds
 
 A bind can name a scroll direction instead of a key: `scroll-left`,
@@ -243,8 +262,10 @@ moves the strip, including in a VM guest (vfkit, UTM, QEMU), which gets
 two-finger scrolls but no multi-finger gestures. No scroll binds are set by
 default, and the desktop profile adds none. Scroll binds reload live.
 
-- **Direction is what the apps see**, with your natural-scroll setting
-  applied. If it feels backwards, fix the device setting or swap the binds.
+- **Direction is what the apps see**, with the device's
+  `natural_scroll` applied. If it feels backwards, set that under
+  [`[touchpad]`](./configure.md#touchpad) or [`[mouse]`](./configure.md#mouse),
+  or swap the binds.
 - **Steps.** A wheel fires once per click. A touchpad fires once per
   [`[scroll] step`](./configure.md#scroll) units of motion (`60` by
   default), carrying the remainder over. One event fires at most 8 steps,
@@ -286,8 +307,9 @@ and hold, to the window under the pointer.
   `vertical` says.
 - **One direction per swipe**, decided by the first bit of travel.
 - **`natural`** (default `true`): the content follows the fingers. `false`
-  reverses both directions. It is separate from the device's natural-scroll
-  setting, which governs two-finger scrolling only.
+  reverses both directions. It is separate from
+  [`[touchpad] natural_scroll`](./configure.md#touchpad), which governs
+  two-finger scrolling only.
 - **Whole swipes only.** A swipe is scoot's or the window's from first touch
   to last. One cut short settles back and changes nothing.
 - **Not while locked, not over a fullscreen window** (with

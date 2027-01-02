@@ -338,6 +338,21 @@ test "a session that is shut with nobody to open it gets a locker at once, and o
     } }
 }
 
+test "behind a lock a binding still goes to another layout, and a program's request does not" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[keyboard]\nlayout = \"us,de\"\n[binds]\n\"super+n\" = \"switch-keyboard-layout next\"\n")?
+        r.house.server.world.shut()
+        r.house.run()
+        r.house.server.press(scoot.keys.SUPER, true)
+        r.tap(49)
+        r.house.server.press(scoot.keys.SUPER, false)
+        assert r.house.server.keyboard.in_use().name == "German"
+        assert r.house.asks("{\"type\":\"action\",\"action\":\"switch_keyboard_layout\",\"step\":\"next\"}")?.contains("the session is locked")
+        assert r.house.server.keyboard.in_use().name == "German"
+        r.close()
+    } }
+}
+
 test "behind a lock a swipe moves nothing, whenever it began" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let far = scoot.gesture.Step.Move { dx: 0.0, dy: 0.0 - 200.0, scale: 1.0, turn: 0.0 }

@@ -90,6 +90,17 @@ priv fn named(name: str) -> u64 needs { Doors } {
         "libinput_device_get_udev_device" => Doors.node().raw()
         "libinput_device_ref" => Doors.hold().raw()
         "libinput_device_unref" => Doors.drop().raw()
+        "libinput_device_config_tap_get_finger_count" => Doors.tap_fingers().raw()
+        "libinput_device_config_scroll_get_natural_scroll_enabled" => Doors.is_natural().raw()
+        "libinput_device_config_accel_get_default_profile" => Doors.own_profile().raw()
+        "libinput_device_config_click_get_default_method" => Doors.own_click().raw()
+        "libinput_device_config_tap_set_enabled" => Doors.set_tap().raw()
+        "libinput_device_config_scroll_set_natural_scroll_enabled" => Doors.set_natural().raw()
+        "libinput_device_config_left_handed_set" => Doors.set_left().raw()
+        "libinput_device_config_accel_set_profile" => Doors.set_profile().raw()
+        "libinput_device_config_accel_set_speed" => Doors.set_speed().raw()
+        "libinput_device_config_dwt_set_enabled" => Doors.set_typing().raw()
+        "libinput_device_config_click_set_method" => Doors.set_click().raw()
         "libinput_device_led_update" => Doors.lights().raw()
         _ => 0
     }
@@ -318,6 +329,28 @@ pub extern service Doors {
     fn hold() -> std.ffi.CFn<fn(u64) -> u64>
     @c_symbol("scoot_pretend_touch_drop")
     fn drop() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_tap_fingers")
+    fn tap_fingers() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_is_natural")
+    fn is_natural() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_own_profile")
+    fn own_profile() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_own_click")
+    fn own_click() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_set_tap")
+    fn set_tap() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_set_natural")
+    fn set_natural() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_set_left")
+    fn set_left() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_set_profile")
+    fn set_profile() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_set_speed")
+    fn set_speed() -> std.ffi.CFn<fn(u64, f64) -> i32>
+    @c_symbol("scoot_pretend_touch_set_typing")
+    fn set_typing() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_set_click")
+    fn set_click() -> std.ffi.CFn<fn(u64, i32) -> i32>
     @c_symbol("scoot_pretend_touch_lights")
     fn lights() -> std.ffi.CFn<fn(u64, i32) -> i32>
 }

@@ -1,0 +1,69 @@
+/// The keyboard as the config has it, and going from one of its layouts to another.
+namespace scoot.server
+
+/// The lamps show what is locked.
+fn Server.show_locks(mut s: Server) needs { Machine } { if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) } }
+
+/// Layouts of which the library makes no keymap leave those before them.
+fn Server.take_keyboard(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { Machine, std.Unsafe } {
+    if o.keyboard != was.keyboard {
+        if s.keymap_for(o.keyboard) is .Some(k) {
+            s.drop_boards()
+            s.boards.push(k)
+        } else {
+            r.refused.push("keyboard (libxkbcommon has no keymap for ${o.keyboard.shown()}; ${if s.began { "the one before stays" } else { "XKB_DEFAULT_LAYOUT or else `us` is used" }})")
+            for i in 0..o.values.len() {
+                let row: view scoot.settings.Row = scoot.settings.ROWS[i]
+                if row.key is .KeyboardModel | .KeyboardLayout | .KeyboardVariant | .KeyboardOptions { o.values[i] = was.values[i].clone() }
+            }
+            o.keyboard = was.keyboard.clone()
+        }
+    }
+    let _ = r.section(was, mut o, "keyboard")
+    s.mind_boards()
+    s.world.set_repeat(o.repeat)
+    if s.began || !o.num_lock { return }
+    s.keyboard.lock_numbers()
+    s.world.set_mods(s.keyboard.mods())
+    s.show_locks()
+}
+
+/// As `Server.open` makes the first one.
+priv fn Server.keymap_for(mut s: Server, names: scoot.keys.Names) -> Option<scoot.keys.Keyboard> needs { Machine } {
+    let near = s.far.answer(scoot.keys.own_places())
+    try { .Some(if near { scoot.keys.Keyboard.of(names)? } else { scoot.keys.Keyboard.open_away(names)? }) } catch { scoot.keys.NoKeymap { .. } => .None }
+}
+
+/// Goes over to the keymap that waits, once no key is down: one that is goes up as what
+/// it went down as. The layout in use stays if the new one has it.
+fn Server.mind_boards(mut s: Server) needs { Machine, std.Unsafe } {
+    if s.boards.is_empty() || !s.hands.grips.is_empty() { return }
+    let .Some(k) = s.boards.try_remove(0) else { return }
+    let layout = k.named(s.keyboard.in_use().name) ?? 0
+    let _ = s.wear(move k, layout)
+}
+
+fn Server.drop_boards(mut s: Server) needs { scoot.keys.Xkb } {
+    for k in s.boards { k.drop() }
+    s.boards.clear()
+}
+
+/// The next layout, or the one before, and around.
+fn Server.step_layout(mut s: Server, step: ipc.LayoutStep) needs { Machine } {
+    let (at, n) = (s.keyboard.in_use().index, s.keyboard.choices())
+    s.turn_layout(match step { .Next => (at + 1) % n, .Prev => (at + n - 1) % n })
+}
+
+fn Server.pick_layout(mut s: Server, index: u64) needs { Machine } fails { Refused } {
+    let n = s.keyboard.choices()
+    if index >= n.to_u64() { fail no("no keyboard layout ${index}: ${if n == 1 { "there is only 0" } else { "they are 0 to ${n - 1}" }}") }
+    s.turn_layout(index.to_u32())
+}
+
+priv fn Server.turn_layout(mut s: Server, to: u32) needs { Machine } {
+    if to == s.keyboard.in_use().index { return }
+    s.keyboard.turn_to(to)
+    s.world.set_mods(s.keyboard.mods())
+    if s.desk.wanted(.Keyboard) { s.desk.publish(.Keyboard, .KeyboardChanged(s.keyboard.in_use())) }
+    s.show_locks()
+}

@@ -102,6 +102,8 @@ pub struct Server {
     pub tap: i32 = -1
     priv plugged: u64 = 0
     priv hands: Hands = Hands.new()
+    /// A new keymap that waits until no key is down, if there is one.
+    priv boards: Vec<scoot.keys.Keyboard> = []
     remote: Remote = Remote {}
     benches: Vec<Bench> = []
     priv swiped: Swiped = .Nobodys
@@ -178,7 +180,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     scoot.sys.survive_sigbus()?
     let away = !far.answer(scoot.keys.own_places())
     if away { scoot.log.warn("the user's own keyboard layouts are not looked for: ${scootkit.disks.SILENT}; they come when it does") }
-    let keyboard = try { if away { scoot.keys.Keyboard.open_away()? } else { scoot.keys.Keyboard.open()? } } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
+    let keyboard = try { if away { scoot.keys.Keyboard.open_away(scoot.keys.Names {})? } else { scoot.keys.Keyboard.open()? } } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
     let text = std.bytes.of_str(keyboard.text)
     text.push_byte(0)
     let world = scoot.world.World.new(width, height)
@@ -295,6 +297,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.mind_lock()
     if s.trial.child.pid != 0 { s.hear_trial() }
     if s.far.waits() { s.hear_disks() }
+    if !s.boards.is_empty() { s.mind_boards() }
     if s.keyboard.bare { s.mind_keymap() }
     s.mind_alone()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }

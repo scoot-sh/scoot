@@ -128,7 +128,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     s.world.offers_far = o.remote.enabled
     s.world.gesturing = o.client_gestures
     if o.xwayland { s.open_x() }
-    for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }
+    for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("keyboard") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     s.match_screens()
     let middle = s.world.lies(0)
@@ -156,11 +156,15 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
     s.world.set_rules(o.rules)
     s.take_binds(was, o, mut r)
+    s.take_keyboard(was, mut o, mut r)
     s.keyboard.refresh()
     if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, o.wishes()) }
     let _ = r.section(was, mut o, "toast")
     s.toasts = o.toasts
     if r.section(was, mut o, "scroll") { s.hands.rest() }
+    // Both are looked at, so that each is named.
+    let pads = r.section(was, mut o, "touchpad")
+    if r.section(was, mut o, "mouse") || pads || !s.began { if s.tty.take() is .Some(t) { t.point(o.pointing); s.tty = .Some(t) } }
     s.artist.forgive()
     let _ = r.section(was, mut o, "switcher")
     let _ = r.section(was, mut o, "lock")

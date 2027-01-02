@@ -17,6 +17,7 @@ focus-window|move-window                    up|down
 focus-workspace|move-window-to-workspace    up|down
 focus-recent N | switcher next|prev|next-same-app|prev-same-app|cancel | switcher commit [ID]
 focus-window-id ID | focus-workspace-index N [--output ID] | move-window-to-workspace-index N | focus-output ID | move-window-to-output ID | focus-output-index N | move-window-to-output-index N | focus-output-left | focus-output-right | move-window-to-output-left | move-window-to-output-right | cycle-column-width | set-column-width N | scroll-view-to-column N | toggle-fullscreen | set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off | close | spawn COMMAND... | show-keymap | lock | quit
+switch-keyboard-layout next|prev | switch-keyboard-layout-index N
 toggle-floating | set-floating ID on|off | toggle-floating-focus
 move-floating ID X Y | resize-floating ID WIDTH HEIGHT
 ```
@@ -145,6 +146,15 @@ pager. The terminal is `xdg-terminal-exec` when it is on `PATH`, else
 the `Super+Return` bind's when that bind is a `spawn`, else `foot`;
 without `less` it prints plainly and waits for Enter. It never repeats,
 even when a bind asks it to. On the wire: `{"action":"show_keymap"}`.
+
+**Keyboard layouts.** `switch-keyboard-layout next` and `prev` step through
+the layouts of [`[keyboard] layout`](../scoot/configure.md#keyboard) and
+wrap around; with one layout they do nothing and answer `ok`.
+`switch-keyboard-layout-index N` goes to layout `N`; one that is not there
+is refused with an `error`. `scoot msg keyboard` says which is active, and
+`type` types on that one. On the wire:
+`{"action":"switch_keyboard_layout","step":"next"}` and
+`{"action":"switch_keyboard_layout_index","index":1}`.
 
 **Lock.** `lock` runs the `[lock] command`, scootlock unless the config
 names another ([Lock](../scoot/configure.md#lock)), like the default

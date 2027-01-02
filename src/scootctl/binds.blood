@@ -77,7 +77,7 @@ priv fn group_of(action: str) -> str {
         "focus-column" | "focus-window" | "focus-workspace" | "focus-workspace-index" | "focus-window-id" | "focus-recent" | "switcher" | "focus-output" | "focus-output-index" | "focus-output-left" | "focus-output-right" | "scroll-view-to-column" | "toggle-floating-focus" => "Move around"
         "move-column" | "move-window" | "move-window-to-workspace" | "move-window-to-workspace-index" | "move-window-to-output" | "move-window-to-output-index" | "move-window-to-output-left" | "move-window-to-output-right" | "consume-or-expel" => "Move windows"
         "cycle-column-width" | "set-column-width" | "toggle-fullscreen" | "set-fullscreen" | "toggle-maximize" | "set-maximized" | "toggle-floating" | "set-floating" | "move-floating" | "resize-floating" => "Shape windows"
-        "close" | "spawn" | "quit" | "show-keymap" | "lock" => "Launch and leave"
+        "close" | "spawn" | "quit" | "show-keymap" | "lock" | "switch-keyboard-layout" | "switch-keyboard-layout-index" => "Launch and leave"
         _ => "Session"
     }
 }

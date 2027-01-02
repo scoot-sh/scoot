@@ -263,9 +263,9 @@ means the server predates it (scoot's default is 12).
 | `index` | The active group, 0-based: the layout `type` resolves each character in. |
 | `name` | The keymap's name for that group (`us` reads `"English (US)"`, `ru` `"Russian"`): what a bar shows. |
 
-Nothing over IPC switches the layout: it moves only through the keymap's
-own toggle keys (from the `XKB_DEFAULT_OPTIONS` the session started
-with, such as `grp:caps_toggle`).
+The layouts are those of [`[keyboard]`](../scoot/configure.md#keyboard).
+[`switch-keyboard-layout`](./actions.md) goes from one to another, as do the
+keymap's own toggle keys (`options = "grp:caps_toggle"`).
 
 **`locked`**: `true` while the session is locked, `false` otherwise.
 `scoot msg lock` (the `lock` action) locks it by running the

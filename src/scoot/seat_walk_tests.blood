@@ -12,6 +12,8 @@ struct Walk {
     s: Seat
     /// The lights that were asked for last.
     lit: i32 = 0
+    /// How what points was to behave last.
+    how: Pointing = Pointing {}
     /// Files of devices that we have ourselves.
     files: Vec<i32> = []
     next: u64 = 1
@@ -53,7 +55,7 @@ fn meant(e: u64) -> str needs { std.Unsafe } {
                 let stop = what == 405 && by == 0
                 if by == 0 && fine == 0 && !stop { continue }
                 any = true
-                all = "${all}, ${axis}: ${by} ${fine}${if stop { " stop" } else { "" }}"
+                all = "${all}, ${axis}: ${by} ${fine}${if scoot.touch.of(d, scoot.touch.TUNED + 1) == 1 && by != 0 { " natural" } else { "" }}${if stop { " stop" } else { "" }}"
             }
             if any { all } else { "" }
         }
@@ -101,7 +103,7 @@ fn spelled(i: scoot.input.Input) -> str {
             for axis in 0u64..2 {
                 let t = wheel.turns[axis]
                 if t.by is .None && t.fine == 0 && !t.stop { continue }
-                all = "${all}, ${axis}: ${t.by ?? 0} ${t.fine}${if t.stop { " stop" } else { "" }}"
+                all = "${all}, ${axis}: ${t.by ?? 0} ${t.fine}${if t.inverted && t.by is .Some(_) { " natural" } else { "" }}${if t.stop { " stop" } else { "" }}"
             }
             all
         }
@@ -203,6 +205,8 @@ fn Walk.looks(mut w: Walk) -> str needs { Table } {
         if ours && (d != 0) != (scoot.touch.plugged(i) != 0) { return w.odd("what is plugged in at ${i} is not open") }
         if d == 0 { continue }
         there += 1
+        let tunes = expected(w.how, d)
+        if scoot.touch.tunes(d) != tunes { return w.odd("what points at ${i} was told ${listed(scoot.touch.tunes(d))}, not ${listed(tunes)}") }
         if scoot.touch.of(d, scoot.touch.CAN) & 1 != 0 && scoot.touch.of(d, scoot.touch.LIGHTS) != w.lit.to_u32().to_u64() + 1 { return w.odd("keyboard ${i} has other lights than ${w.lit}") }
     }
     if scoot.touch.devices() != there { return w.odd("${scoot.touch.devices()} devices are held, and ${there} are there") }
@@ -210,8 +214,26 @@ fn Walk.looks(mut w: Walk) -> str needs { Table } {
     ""
 }
 
+priv fn bit(on: bool) -> u64 { if on { 1 } else { 0 } }
+
+priv fn listed(all: [u64]) -> str { scootctl.joined([ "${x}" for x in all ], " ") }
+
+/// What libinput is to be told of that device.
+priv fn expected(p: Pointing, d: u64) -> [u64; 7] needs { std.Unsafe } {
+    let un = scoot.touch.UNTOLD
+    if scoot.touch.of(d, scoot.touch.CAN) & 2 == 0 { return [un; 7] }
+    let pad = scoot.touch.of(d, scoot.touch.TAPS) != 0
+    let f = if pad { p.touchpad } else { p.mouse }
+    // libinput's numbers; 4 is what the pretended one has for its own.
+    let profile: u64 = match f.speedup { .Own => 4, .Flat => 1, .Adaptive => 2 }
+    let click: u64 = match p.click { .Own => 4, .Areas => 1, .Fingers => 2 }
+    [if pad { bit(p.tap) } else { un }, bit(f.natural), bit(f.left_handed), profile, (f.speed * 100.0 + 100.0).to_u64(), if pad { bit(p.guarded) } else { un }, if pad { click } else { un }]
+}
+
+priv fn feel(mut tape: std.Tape) -> Feel { Feel { natural: tape.pick(2) == 1, speed: tape.pick(5).to_f64() / 2.0 - 1.0, speedup: [Speedup.Own, .Adaptive, .Flat][tape.pick(3)], left_handed: tape.pick(2) == 1 } }
+
 fn Walk.step(mut w: Walk, mut tape: std.Tape) -> str needs { Table } {
-    let what = tape.pick(16)
+    let what = tape.pick(18)
     w.did = "${w.did} ${what}"
     match what {
         0 | 1 | 2 | 3 | 4 | 5 => { for _ in 0..1 + tape.pick(4) { touch(mut tape) } }
@@ -229,6 +251,10 @@ fn Walk.step(mut w: Walk, mut tape: std.Tape) -> str needs { Table } {
             let fd = w.s.take("/dev/dri/card${w.next}")
             if (fd >= 0) != ours { return w.odd("a device was ${if ours { "refused" } else { "had" }}") }
             if fd >= 0 { w.files.push(fd) }
+        }
+        15 | 16 => {
+            w.how = Pointing { touchpad: feel(mut tape), tap: tape.pick(2) == 1, guarded: tape.pick(2) == 1, click: [Click.Own, .Areas, .Fingers][tape.pick(3)], mouse: feel(mut tape) }
+            w.s.point(w.how)
         }
         _ => if w.files.try_remove(tape.pick(3)) is .Some(fd) { w.s.give(fd) }
     }
@@ -289,7 +315,7 @@ priv fn refused(without: str, how: u64) -> str needs { Libs, Mine, Close, scoot.
 
 test "without a seat all is given back, and it is said why" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, Libs, Mine, Close, scoot.touch.Doors } {
-        for (without, how, why) in [("libseat.so.1", 0u64, "libseat.so.1 is not installed"), ("libinput.so.10", 0, "libinput.so.10 is not installed"), ("libudev.so.1", 0, "libudev.so.1 is not installed"), ("libinput_device_led_update", 0, "a library lacks libinput_device_led_update"), ("libseat_open_device", 0, "a library lacks libseat_open_device"), ("", 1, "no seat: is seatd or logind running, and is this a terminal of its own?"), ("", 2, "the seat was never given to us: another session has this terminal"), ("", 3, "libinput will not have this seat"), ("", 4, "libinput will not have this seat"), ("", 0, "")] {
+        for (without, how, why) in [("libseat.so.1", 0u64, "libseat.so.1 is not installed"), ("libinput.so.10", 0, "libinput.so.10 is not installed"), ("libudev.so.1", 0, "libudev.so.1 is not installed"), ("libinput_device_led_update", 0, "a library lacks libinput_device_led_update"), ("libseat_open_device", 0, "a library lacks libseat_open_device"), ("libinput_device_config_dwt_set_enabled", 0, "a library lacks libinput_device_config_dwt_set_enabled"), ("", 1, "no seat: is seatd or logind running, and is this a terminal of its own?"), ("", 2, "the seat was never given to us: another session has this terminal"), ("", 3, "libinput will not have this seat"), ("", 4, "libinput will not have this seat"), ("", 0, "")] {
             let said = refused(without, how)?
             if said != why { std.r#test.fail_msg("${without} ${how}: ${said}") }
         }

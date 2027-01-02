@@ -1,0 +1,65 @@
+/// Keymaps by the names a config gives.
+namespace scoot.keys
+
+priv fn named(layout: str, variant: str, options: str) -> Names { Names { layout: .Some(layout.clone()), variant: .Some(variant.clone()), options: .Some(options.clone()) } }
+
+/// The names of its layouts, or "none".
+priv fn layouts(n: Names) -> str needs { Xkb, std.sys.Env } {
+    let k = Keyboard.of(n) catch { NoKeymap { .. } => return "none" }
+    let out = scootctl.joined([ s.name.clone() for s in k.sheets ], ", ")
+    k.drop()
+    out
+}
+
+test "a config names layouts, and what is no layout makes no keymap" {
+    provide { std.sys.Host, Xkb } {
+        assert layouts(named("de", "", "")) == "German" && layouts(named("us,ru,de", ",,nodeadkeys", "")) == "English (US), Russian, German (no dead keys)"
+        for wrong in ["nosuch", "us,nosuch", "u\0s", "../us", "us(nosuch)"] { assert "${wrong} ${layouts(named(wrong, "", ""))}" == "${wrong} none" }
+        // What is not there among the options is passed over, as the library has it.
+        assert layouts(named("us", "", "no:such,caps:escape")) == "English (US)" && layouts(named("", "", "")) == "English (US)"
+    }
+}
+
+test "more layouts than a keymap for clients has are not counted" {
+    provide { std.sys.Host, Xkb } {
+        let k = Keyboard.of(named("us,de,fr,ru,gr,es", "", ""))?
+        let context = Xkb.context(0)
+        let text = std.bytes.of_str(k.text)
+        let map = Xkb.keymap_of(context, text, std.ffi.CSize.from_u64(text.len()), 1, 0)
+        assert map != 0 && Xkb.layouts(map) == k.choices() && k.choices().to_u64() == MOST_LAYOUTS
+        Xkb.drop_keymap(map)
+        Xkb.drop_context(context)
+        k.drop()
+    }
+}
+
+priv fn caps(n: Names) -> u32 needs { Xkb, std.sys.Env } {
+    let k = Keyboard.of(n) catch { NoKeymap { .. } => return 0 }
+    let out = k.alone(58)
+    k.drop()
+    out
+}
+
+test "what the config leaves out comes from the environment, but no variant of another layout" {
+    provide { std.sys.Host, Xkb } {
+        let _ = (Xkb.set_env(b"XKB_DEFAULT_LAYOUT\0", b"de\0", 1), Xkb.set_env(b"XKB_DEFAULT_VARIANT\0", b"nodeadkeys\0", 1), Xkb.set_env(b"XKB_DEFAULT_OPTIONS\0", b"caps:escape\0", 1))
+        defer { for n in ["LAYOUT", "VARIANT", "OPTIONS"] { let _ = Xkb.unset_env(std.bytes.of_str("XKB_DEFAULT_${n}\0")) } }
+        assert layouts(Names {}) == "German (no dead keys)" && layouts(Names { options: .Some("") }) == "German (no dead keys)" && layouts(Names { layout: .Some("us") }) == "English (US)"
+        assert caps(Names {}) == 0xff1b && caps(Names { layout: .Some("us") }) == 0xff1b && caps(Names { options: .Some("") }) == 0xffe5
+    }
+}
+
+test "going to another layout keeps what is held and locked" {
+    provide { std.sys.Host, Xkb } {
+        let k = Keyboard.of(named("us,ru,de", "", ""))?
+        k.lock_numbers()
+        k.lock_numbers()
+        assert k.lights() == 1 && k.mods() == [0, 0, 16, 0]
+        let _ = k.press(SUPER, true)
+        k.turn_to(2)
+        assert k.in_use().index == 2 && k.held() == M_SUPER && k.mods() == [64, 0, 16, 2] && k.alone(21) == 0x7a
+        assert k.press(SUPER, false) == [0, 0, 16, 2] && k.press(30, true) == [0, 0, 16, 2]
+        k.turn_to(0)
+        assert k.press(30, false) == [0, 0, 16, 0] && k.alone(21) == 0x79
+    }
+}

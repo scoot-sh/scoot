@@ -86,3 +86,102 @@ test "a change of layout is told once, and to who asked for it" {
         r.close()
     } }
 }
+
+/// Reads `config` anew.
+priv fn Room.takes(mut r: Room, config: str) -> str needs { Machine, std.Unsafe } fails { std.sys.IoError } {
+    r.house.server.path = .Some("${r.house.dir}/config.toml")
+    r.config(config)?
+    r.reload()
+}
+
+priv fn Room.layout(mut r: Room) -> str needs { Machine, std.Unsafe } {
+    let x = r.house.server.keyboard.in_use()
+    "${x.index} ${x.name}"
+}
+
+test "the config's layouts come at a reload, once no key is down, and what is none changes nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.press(X, true)
+        let _ = r.heard()
+        let first = r.house.server.world.keymap
+        assert r.takes("[keyboard]\nlayout = \"ru,us\"\n")? == "keyboard.layout|"
+        r.house.run()
+        assert r.layout() == "0 English (US)" && r.house.server.world.keymap == first
+        r.house.server.press(X, false)
+        r.house.run()
+        // It is another one's second, and still in use.
+        assert r.layout() == "1 English (US)" && r.house.server.world.keymap != first && r.house.server.world.seat.mods == [0, 0, 0, 1]
+        let now = r.house.server.world.keymap
+        for wrong in ["layout = \"nosuch\"", "layout = \"us\"\nvariant = \"nosuch\""] {
+            let says = r.takes("[keyboard]\n${wrong}\n")?
+            assert says.starts_with("|keyboard (libxkbcommon has no keymap for layout `") && says.ends_with("; the one before stays)")
+            assert r.house.server.world.keymap == now && r.layout() == "1 English (US)"
+        }
+        // One that is not among the new ones gives way to the first.
+        assert r.takes("[keyboard]\nlayout = \"de,fr\"\n")? == "keyboard.layout|" && r.layout() == "0 German"
+        assert r.takes("")? == "keyboard.layout|" && r.layout() == "0 English (US)" && r.house.server.boards.is_empty()
+        r.close()
+    } }
+}
+
+test "a session begins with the config's keyboard, or a usual one where that is none" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        for (says, is, mods) in [("layout = \"de\"\nnum_lock = true", "0 German", 16u32), ("layout = \"nosuch\"", "0 English (US)", 0)] {
+            let r = room("[keyboard]\n${says}\n")?
+            assert r.layout() == is && r.house.server.world.seat.mods == [0, 0, mods, 0]
+            r.close()
+        }
+    } }
+}
+
+test "a request and a binding go from layout to layout, and clients hear of it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[keyboard]\nlayout = \"us,ru,de\"\n[binds]\n\"super+n\" = \"switch-keyboard-layout next\"\n\"super+1\" = \"switch-keyboard-layout-index 0\"\n")?
+        let steps = [("\"switch_keyboard_layout\",\"step\":\"prev\"", "2 German"), ("\"switch_keyboard_layout\",\"step\":\"next\"", "0 English (US)"), ("\"switch_keyboard_layout_index\",\"index\":1", "1 Russian"), ("\"switch_keyboard_layout_index\",\"index\":1", "1 Russian")]
+        for (ask, is) in steps {
+            assert r.house.asks("{\"type\":\"action\",\"action\":${ask}}")?.starts_with("{\"type\":\"ok\"") && r.layout() == is
+            assert r.house.server.world.seat.mods[3] == r.house.server.keyboard.in_use().index
+        }
+        assert r.house.asks("{\"type\":\"action\",\"action\":\"switch_keyboard_layout_index\",\"index\":3}")?.contains("no keyboard layout 3: they are 0 to 2") && r.layout() == "1 Russian"
+        // From Russian too, where that key gives no n.
+        r.house.server.press(scoot.keys.SUPER, true)
+        for is in ["2 German", "0 English (US)", "1 Russian"] {
+            // At once, and not only when that key comes up.
+            for down in [true, false] {
+                r.house.server.press(49, down)
+                assert r.layout() == is && r.house.server.world.seat.mods == [64, 0, 0, r.house.server.keyboard.in_use().index]
+            }
+        }
+        r.tap(2)
+        r.house.server.press(scoot.keys.SUPER, false)
+        assert r.layout() == "0 English (US)" && r.house.server.world.seat.mods == [0; 4]
+        r.close()
+    } }
+}
+
+/// When the binding of a key that is held comes again.
+priv fn Room.holds(mut r: Room) -> Option<u64> needs { Machine, std.Unsafe } {
+    r.house.server.press(scoot.keys.SUPER, true)
+    r.house.server.press(30, true)
+    let due = r.house.server.hands.due()
+    r.house.server.press(30, false)
+    r.house.server.press(scoot.keys.SUPER, false)
+    due
+}
+
+test "how a held key goes on is the config's, for clients and for bindings" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let bind = "[binds]\n\"super+a\" = { action = \"focus-column left\", repeat = true }\n"
+        let r = room(bind)?
+        let _ = r.heard()
+        assert r.takes("${bind}[keyboard]\nrepeat_rate = 50\nrepeat_delay = 5000\n")? == "keyboard.repeat_rate keyboard.repeat_delay|"
+        r.house.run()
+        assert r.house.server.world.repeat == (scoot.world.Repeat { rate: 50, delay: 5000 }) && r.counts(7, [5, 99])[0] == 1
+        let now = std.sys.Clock.now()
+        assert r.holds() is .Some(due) && due >= now + 5_000_000_000
+        let _ = r.takes("${bind}[keyboard]\nrepeat_rate = 0\n")?
+        assert r.holds() is .None
+        r.close()
+    } }
+}

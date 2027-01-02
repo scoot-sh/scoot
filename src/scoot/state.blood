@@ -310,6 +310,7 @@ pub struct World {
     pub closing: Vec<i32> = []
     pub keymap: i32 = -1
     pub keymap_size: u32 = 0
+    pub repeat: Repeat = Repeat {}
     /// Those before it.
     pub old_keymaps: Vec<i32> = []
     pub serial: u32 = 0

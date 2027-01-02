@@ -32,7 +32,7 @@ const HARD: [Case; 11] = [
     Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":{\"a\":1}}]}", answer: "!invalid type: map, expected unit" },
     Case { given: "Q{\"type\":\"pointer_move\",\"x\":\"\\u0010\\u001f\\u0001\\u007f\",\"y\":1}", answer: "!invalid type: string \"\\u{10}\\u{1f}\\u{1}\\u{7f}\", expected f64" },
     Case { given: "Q{\"type\":\"action\",\"action\":0,\"direction\":\"left\"}", answer: "={\"type\":\"action\",\"action\":\"focus_column\",\"direction\":\"left\"}" },
-    Case { given: "Q{\"type\":\"action\",\"action\":36}", answer: "!invalid value: integer `36`, expected variant index 0 <= i < 36" },
+    Case { given: "Q{\"type\":\"action\",\"action\":38}", answer: "!invalid value: integer `38`, expected variant index 0 <= i < 38" },
     Case { given: "Q{\"type\":\"version\",\"type\"  :\"version\"}", answer: "!duplicate field `type` at line 1 column 26" },
     Case { given: "Q{\"type\":\"version\",\"n\":1,\"type\"\t : \"version\"}", answer: "!duplicate field `type` at line 1 column 32" }
 ]

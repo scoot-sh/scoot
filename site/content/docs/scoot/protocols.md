@@ -990,8 +990,8 @@ it. These buffers count against the 512-buffer limit but use no fds.
 
 Scrolls reach clients as their source sent them: a touchpad as finger
 scrolling with continuous values and a stop at the end of the gesture, a
-wheel with its detents, and the natural-scroll setting as the scroll's
-direction. Clients that treat wheel and touchpad differently (Chrome does)
+wheel with its detents, and [natural scrolling](./configure.md#touchpad) as the
+scroll's direction. Clients that treat wheel and touchpad differently (Chrome does)
 see what a bare compositor would send. Injected `pointer scroll` is a wheel;
 see [requests](../msg/requests.md#requests).
 

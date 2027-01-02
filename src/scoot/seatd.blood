@@ -22,6 +22,8 @@ pub extern service Libs {
     @indirect
     fn number_of(fp: u64, of: u64, n: i32) -> i32
     @indirect
+    fn tell_real(fp: u64, of: u64, x: f64) -> i32
+    @indirect
     fn seat(fp: u64, listener: u64, data: u64) -> u64
     @indirect
     fn device(fp: u64, seat: u64, path: std.ffi.CStr, fd: u64) -> i32
@@ -114,6 +116,7 @@ priv struct Calls {
 pub struct Seat {
     calls: Calls
     more: More
+    knobs: Knobs = Knobs {}
     page: scoot.drm.Page
     seat: u64
     input: u64
@@ -122,6 +125,9 @@ pub struct Seat {
     pub awake: bool = false
     priv agreed: u64 = 0
     keyboards: Vec<u64> = []
+    /// What points, and how that is to behave.
+    pointers: Vec<u64> = []
+    pointing: Pointing = Pointing {}
     /// The lights that are on.
     lit: i32 = 0
 }
@@ -151,6 +157,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
         has_axis: find(i, c"libinput_event_pointer_has_axis")?, scroll: find(i, c"libinput_event_pointer_get_scroll_value")?, fine: find(i, c"libinput_event_pointer_get_scroll_value_v120")?
     }
     let more = More.of(i, u)?
+    let knobs = Knobs.of(i)?
     let (open_seat, seat_name) = (find(l, c"libseat_open_seat")?, find(l, c"libseat_seat_name")?)
     let (new_udev, new_input, assign) = (find(u, c"udev_new")?, find(i, c"libinput_udev_create_context")?, find(i, c"libinput_udev_assign_seat")?)
     let page = scoot.drm.Page.new(4096)?
@@ -164,7 +171,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
     if seat == 0 { fail NoSeat { why: "no seat: is seatd or logind running, and is this a terminal of its own?" } }
     store(page.at + SEAT, seat)
     let shared = page.at
-    let s = Seat { calls: c, more, page: move page, seat, input: 0 }
+    let s = Seat { calls: c, more, knobs, page: move page, seat, input: 0 }
     let until = std.perf.now_ns() + 5_000_000_000
     while !s.awake && std.perf.now_ns() < until {
         if Libs.number_of(s.calls.dispatch, seat, 100) < 0 { break }
@@ -257,9 +264,11 @@ priv fn Seat.translate(mut s: Seat, e: u64, desk: scoot.world.Rect) -> Option<sc
             let w = scoot.wheel.Wheel {}
             // Wheel, finger, continuous: in this order there and here.
             w.from((what - 404).to_u32())
+            let natural = Libs.number(s.knobs.is_natural, Libs.object(s.more.device, e)) == 1
             for axis in 0u32..2 {
                 if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) == 0 { continue }
                 w.moved(axis, scoot.world.fixed(Libs.real_of(s.calls.scroll, p, axis)))
+                w.directed(axis, natural)
                 if what == 404 { w.stepped(axis, Libs.real_of(s.calls.fine, p, axis).to_i32()) }
             }
             if w.take() is .Some(wheel) { .Some(.Wheel { wheel }) } else { .None }
@@ -269,6 +278,7 @@ priv fn Seat.translate(mut s: Seat, e: u64, desk: scoot.world.Rect) -> Option<sc
 
 pub fn Seat.close(mut s: Seat) needs { Libs, scoot.sys.Sys } {
     for k in s.keyboards { let _ = Libs.object(s.more.drop, k) }
+    for p in s.pointers { let _ = Libs.object(s.more.drop, p) }
     if s.input != 0 { let _ = Libs.object(s.calls.unref, s.input) }
     let _ = Libs.number(s.calls.close_seat, s.seat)
     s.page.drop()

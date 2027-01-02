@@ -18,13 +18,16 @@ pub enum Key {
     RingGlow, AgentColor, WindowShadow, Background, CornerRadius, CornerProfile, CursorSize, CursorColor, CursorTheme,
     CursorHide, PreferNoCsd, Scale, Backend, Card, Xwayland, XwaylandFractional, Animation, AnimationLength,
     AnimationEasing, ReduceTransparency, ReduceMotion, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
-    ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep, SwitcherScope,
+    ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep,
+    TouchpadTap, TouchpadNatural, TouchpadSpeed, TouchpadAcceleration, TouchpadClick, TouchpadTyping, TouchpadLeft,
+    MouseNatural, MouseSpeed, MouseAcceleration, MouseLeft,
+    KeyboardLayout, KeyboardVariant, KeyboardOptions, KeyboardModel, RepeatRate, RepeatDelay, NumLock, SwitcherScope,
     SwitcherCommand, LockCommand, IdleTimeout, BeforeSleep, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
     SwipeSensitivity, ClientGestures, VirtualInput, VirtualInputBinds, Autostart, FloatingAuto,
     FloatingModifier
 }
 
-pub const ROWS: [Row; 56] = [
+pub const ROWS: [Row; 74] = [
     Row {
         key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
         help: """
@@ -261,6 +264,87 @@ pub const ROWS: [Row; 56] = [
         """
     },
     Row {
+        key: .TouchpadTap, name: "touchpad.tap", kind: .Flag, usual: "true", mild: true,
+        help: """
+        Touchpads, in a `--tty` session (nested, they are the host's). `tap`: one
+        finger tapped is a click, two the right button, three the middle one.
+        `natural_scroll`: the content follows the fingers. `speed` is the
+        pointer's, from -1 to 1. `acceleration` is "adaptive" (a fast finger goes
+        further), "flat", or "default", the device's own. `click_method`, for a
+        pad that is one button: "button-areas" (its bottom corners), "clickfinger"
+        (as many fingers as for a tap) or "default". What a device cannot do is
+        left out. Re-applies live on reload, and to what is plugged in later.
+        """
+    },
+    Row {
+        key: .TouchpadNatural, name: "touchpad.natural_scroll", kind: .Flag, usual: "true", mild: true
+    },
+    Row {
+        key: .TouchpadSpeed, name: "touchpad.speed", kind: .Real { from: -1.0, to: 1.0, finite: true }, usual: "0.0", tail: "clamped -1..=1", mild: true
+    },
+    Row {
+        key: .TouchpadAcceleration, name: "touchpad.acceleration", kind: .Word { of: "default adaptive flat" }, usual: "\"default\"", mild: true
+    },
+    Row {
+        key: .TouchpadClick, name: "touchpad.click_method", kind: .Word { of: "default button-areas clickfinger" }, usual: "\"default\"", mild: true
+    },
+    Row {
+        key: .TouchpadTyping, name: "touchpad.disable_while_typing", kind: .Flag, usual: "true", mild: true
+    },
+    Row {
+        key: .TouchpadLeft, name: "touchpad.left_handed", kind: .Flag, usual: "false", tail: "swaps the left and right buttons", mild: true
+    },
+    Row {
+        key: .MouseNatural, name: "mouse.natural_scroll", kind: .Flag, usual: "false", mild: true,
+        help: """
+        Everything else that points: mice, trackballs, pointing sticks. The keys
+        are those of [touchpad].
+        """
+    },
+    Row {
+        key: .MouseSpeed, name: "mouse.speed", kind: .Real { from: -1.0, to: 1.0, finite: true }, usual: "0.0", tail: "clamped -1..=1", mild: true
+    },
+    Row {
+        key: .MouseAcceleration, name: "mouse.acceleration", kind: .Word { of: "default adaptive flat" }, usual: "\"default\"", mild: true
+    },
+    Row {
+        key: .MouseLeft, name: "mouse.left_handed", kind: .Flag, usual: "false", mild: true
+    },
+    Row {
+        key: .KeyboardLayout, name: "keyboard.layout", kind: .Text, usual: "\"us\"", open: true,
+        help: """
+        The keyboard by its XKB names: `layout` is one or up to four with commas
+        between ("us,de"), `variant` one for each (",nodeadkeys"), `options` such
+        as "grp:alt_shift_toggle,caps:escape". Unset follows the
+        $$XKB_DEFAULT_LAYOUT, _VARIANT, _OPTIONS and _MODEL the session started with;
+        a `layout` here leaves their variant out, and `options = ""` is none.
+        `switch-keyboard-layout next` in [binds] goes to the next layout.
+        """
+    },
+    Row {
+        key: .KeyboardVariant, name: "keyboard.variant", kind: .Text, usual: "\"\"", open: true
+    },
+    Row {
+        key: .KeyboardOptions, name: "keyboard.options", kind: .Text, usual: "\"\"", open: true
+    },
+    Row {
+        key: .KeyboardModel, name: "keyboard.model", kind: .Text, usual: "\"pc105\"", open: true
+    },
+    Row {
+        key: .RepeatRate, name: "keyboard.repeat_rate", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 0, to: 200, off: .UsualBelowZero }, usual: "25", tail: "times a second; 0 is no repeat", mild: true,
+        help: """
+        A held key repeats `repeat_rate` times a second after `repeat_delay`
+        milliseconds; binds that repeat do too.
+        """
+    },
+    Row {
+        key: .RepeatDelay, name: "keyboard.repeat_delay", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 50, to: 5000, off: .UsualBelowZero }, usual: "200", tail: "clamped 50..=5000", mild: true
+    },
+    Row {
+        key: .NumLock, name: "keyboard.num_lock", kind: .Flag, usual: "false", tail: "on when the session starts", mild: true,
+        when: .Start { because: "Num Lock is set once, when the session starts" }
+    },
+    Row {
         key: .SwitcherScope, name: "switcher.scope", kind: .Word { of: "all workspace output" }, usual: "\"all\"", keeps: true,
         help: """
         The Alt+Tab / Super+Tab window switcher. `scope` is "all" (every workspace
@@ -376,7 +460,7 @@ pub const ROWS: [Row; 56] = [
 ]
 
 /// The tables of the file, in its order.
-pub const SECTIONS: [Section; 21] = [
+pub const SECTIONS: [Section; 24] = [
     Section { name: "layout" },
     Section { name: "appearance" },
     Section { name: "output" },
@@ -397,6 +481,9 @@ pub const SECTIONS: [Section; 21] = [
     Section { name: "accessibility" },
     Section { name: "toast", whole: true },
     Section { name: "scroll" },
+    Section { name: "touchpad" },
+    Section { name: "mouse" },
+    Section { name: "keyboard" },
     Section { name: "switcher" },
     Section { name: "lock" },
     Section { name: "gestures" },
@@ -439,7 +526,7 @@ pub const SECTIONS: [Section; 21] = [
 ]
 
 /// The order in which `scoot help config` names them.
-const HELP: str = "layout appearance animation accessibility toast scroll gestures output outputs renderer tty xwayland virtual_input binds global_shortcuts autostart floating window_rule switcher lock wallpaper"
+const HELP: str = "layout appearance animation accessibility toast scroll touchpad mouse keyboard gestures output outputs renderer tty xwayland virtual_input binds global_shortcuts autostart floating window_rule switcher lock wallpaper"
 
 const HEAD: str = """
     A starting scoot config, generated from the compositor's own built-in
@@ -456,9 +543,9 @@ const HEAD: str = """
     Gap, column widths, the output scale, the ring/background/cursor
     appearance fields, binds, [floating] and [[window_rule]], new
     [autostart] spawn entries, [wallpaper], [xwayland] fractional,
-    [scroll], [gestures], [animation] and [lock]
+    [scroll], [touchpad], [mouse], [keyboard], [gestures], [animation] and [lock]
     re-apply live with `scoot msg reload`; [tty] gpu, [renderer]
     backend, [xwayland] enabled, [virtual_input] enabled,
-    [virtual_input] binds and [gestures] client_gestures take effect on
+    [virtual_input] binds, [keyboard] num_lock and [gestures] client_gestures take effect on
     restart and a reload refuses them with a message.
     """

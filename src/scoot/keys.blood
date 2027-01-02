@@ -8,6 +8,7 @@ pub extern service Xkb {
     fn unset_env(@ptr name: [u8]) -> i32 = "unsetenv"
     fn context(flags: i32) -> u64 = "xkb_context_new"
     fn keymap(context: u64, names: u64, flags: i32) -> u64 = "xkb_keymap_new_from_names"
+    fn keymap_named(context: u64, @ptr names: [u64], flags: i32) -> u64 = "xkb_keymap_new_from_names"
     fn keymap_text(map: u64, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
     fn folders(context: u64) -> u32 = "xkb_context_num_include_paths"
     fn folder(context: u64, i: u32) -> Option<std.ffi.CStr> = "xkb_context_include_path_get"
@@ -86,22 +87,22 @@ pub fn own_places() -> Vec<str> needs { std.sys.Env } {
     out
 }
 
-/// As `open`, without a look at the user's own places: for when their disk does not
+/// As `of`, without a look at the user's own places: for when their disk does not
 /// answer. The library goes by the environment and cannot be told otherwise, so it
 /// has none for that moment; nothing else runs yet that would miss it.
-pub fn Keyboard.open_away() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
+pub fn Keyboard.open_away(names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     // A layout of the user's own cannot be had then: the plain one is better than no desktop.
-    try { return without(["HOME", "XDG_CONFIG_HOME"])? } catch { NoKeymap { .. } => {} }
-    without(["HOME", "XDG_CONFIG_HOME", "XKB_DEFAULT_RULES", "XKB_DEFAULT_MODEL", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "XKB_DEFAULT_OPTIONS"])?
+    try { return without(["HOME", "XDG_CONFIG_HOME"], names)? } catch { NoKeymap { .. } => {} }
+    without(["HOME", "XDG_CONFIG_HOME", "XKB_DEFAULT_RULES", "XKB_DEFAULT_MODEL", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "XKB_DEFAULT_OPTIONS"], Names {})?
 }
 
-priv fn without(hidden: [str]) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
+priv fn without(hidden: [str], names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     let kept: Vec<Option<str>> = []
     for name in hidden {
         kept.push(std.sys.Env.var(name))
         let _ = Xkb.unset_env(std.bytes.of_str("${name}\0"))
     }
-    let made: Option<Keyboard> = try { .Some(Keyboard.open()?) } catch { NoKeymap { .. } => .None }
+    let made: Option<Keyboard> = try { .Some(Keyboard.of(names)?) } catch { NoKeymap { .. } => .None }
     for i in 0..hidden.len() { if kept[i] is .Some(value) { let _ = Xkb.set_env(std.bytes.of_str("${hidden[i]}\0"), std.bytes.of_str("${value}\0"), 1) } }
     let .Some(k) = move made else { fail NoKeymap {} }
     k.away = true
@@ -110,10 +111,13 @@ priv fn without(hidden: [str]) -> Keyboard needs { Xkb, std.sys.Env } fails { No
 }
 
 /// The keymap of `XKB_DEFAULT_LAYOUT` and its kin, or plain US.
-pub fn Keyboard.open() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
+pub fn Keyboard.open() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } { Keyboard.of(Names {})? }
+
+/// The keymap of these names.
+pub fn Keyboard.of(names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     let context = Xkb.context(0)
     if context == 0 { fail NoKeymap {} }
-    let map = Xkb.keymap(context, 0, 0)
+    let map = names.map(context)
     let all: Vec<str> = []
     for i in 0..Xkb.folders(context) { if Xkb.folder(context, i) is .Some(path) { all.push(path.to_str() ?? "") } }
     Xkb.drop_context(context)
@@ -129,9 +133,10 @@ fn systems(all: Vec<str>, own: Vec<str>) -> Vec<str> {
     out
 }
 
-/// Goes on from `old`, of which no key is down: the same locks are on.
-pub fn Keyboard.succeed(mut k: Keyboard, old: Keyboard) needs { Xkb } {
-    if old.layout.to_u64() < k.sheets.len() { k.layout = old.layout }
+/// Goes on from `old`, of which no key is down: the same locks are on, and `layout`
+/// is in use if there are so many.
+pub fn Keyboard.succeed(mut k: Keyboard, old: Keyboard, layout: u32) needs { Xkb } {
+    if layout.to_u64() < k.sheets.len() { k.layout = layout }
     let _ = Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4), 0, 0, k.layout)
     old.drop()
 }

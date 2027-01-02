@@ -184,6 +184,8 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
             .None
         }
         .Err(.Lock) => { s.lock()?; .None }
+        .Err(.SwitchKeyboardLayout { step }) => { s.step_layout(step); .None }
+        .Err(.SwitchKeyboardLayoutIndex { index }) => { s.pick_layout(index)?; .None }
     }
     s.world.settle()
     match effect {
