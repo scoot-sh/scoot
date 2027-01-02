@@ -88,6 +88,15 @@ test "what waits for the X server is not typed behind the lock" {
     }
 }
 
+test "no press comes between those of the user in the same program" {
+    let b = pair_up(120)
+    b.w.seat.buttons.push(0x110)
+    b.w.x.pressed = b.seen[0].x
+    assert b.press(0, 20.0, 10.0).contains("the pointer is held") && b.press(1, 20.0, 10.0) == "" && b.tap(0) == ""
+    b.w.seat.buttons.clear()
+    assert b.press(0, 20.0, 10.0) == ""
+}
+
 test "a new X window for such input leaves the focus alone, one for the user's does not" {
     for way in 0..4 {
         let b = pair_up(120)
@@ -120,7 +129,7 @@ test "a program that such input started in an X terminal is known by its parents
     b.is_process(0, 10)
     let i = b.more(0, false, 10)
     assert b.tap(i) == ""
-    for (pid, aside) in [(30i32, true), (40, false), (10, false), (0, false)] {
+    for (pid, aside) in [(30i32, true), (50, true), (40, false), (10, false), (0, false)] {
         let c = b.w.join(pid)
         provide { Family } { b.w.note_parent(c) }
         assert b.w.clients[c].child_of_aside == aside

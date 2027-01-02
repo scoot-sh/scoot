@@ -77,13 +77,17 @@ fn World.stays_aside(w: World, c: u32) -> bool {
     w.clients[c].child_of_aside || w.clients[c].aside && w.idle.now < w.clients[c].aside_until
 }
 
+priv fn comes_of(pid: i32, shell: i32, from: i32) -> bool needs { Kin } { from > 1 && from != pid && (descends(pid, from) || shell != from && shell != pid && descends(shell, from)) }
+
 /// Notes whether a client that just came was started from a program that gets such input: a
 /// command typed in a terminal, for one.
 pub fn World.note_parent(mut w: World, c: u32) needs { Kin } {
     let pid = w.clients[c].pid
     if pid <= 1 { return }
-    for k in w.clients { if k.live && k.aside && k.pid > 1 && k.pid != pid && descends(pid, k.pid) { w.clients[c].child_of_aside = true; return } }
-    for x in w.x.wm.lent_windows() { let from = w.x_pid(x); if from > 1 && from != pid && descends(pid, from) { w.clients[c].child_of_aside = true; return } }
+    // One that was let go of (`(foot &)`) is still in the session of the shell it was typed in.
+    let shell = Kin.session(pid)
+    for k in w.clients { if k.live && k.aside && comes_of(pid, shell, k.pid) { w.clients[c].child_of_aside = true; return } }
+    for x in w.x.wm.lent_windows() { let from = w.x_pid(x); if comes_of(pid, shell, from) { w.clients[c].child_of_aside = true; return } }
 }
 
 // The keyboard.

@@ -67,8 +67,9 @@ The log says which way is in use, and at the end how many frames went each way:
   waits 30 s for a silent partner; past that the X client is cut off, not the server.
 - Xwayland starts with the first X program. After three early deaths it stays off.
 - **Input for one X11 window** cannot go over Wayland: Xwayland gives keys to its focused window only. It goes through a second
-  keyboard and pointer inside the X server (`scoot-xwm/hand`), made when first needed. XTEST on the user's own pair was tried
-  and failed: keys got lost, and its menus took what the user typed.
+  keyboard and pointer inside the X server (`scoot-xwm/hand`), a pair for each of up to six programs, made when first needed.
+  XTEST on the user's own pair was tried and failed: keys got lost, and its menus took what the user typed. No pair is ever
+  removed, as GTK 3 dies when a device goes that it has just grabbed.
 
 ## Otherwise than Rust, on purpose
 

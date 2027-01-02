@@ -21,7 +21,7 @@ const ROOT_WINDOW: u32 = 0x100
 const X_FIRST: u32 = 0x400000
 
 /// Process 30 is 20's child, that is 10's, and 10 is ours.
-layer Family: Kin { fn parent(pid: i32) -> i32 { match pid { 30 => 20, 20 => 10, 10 => 5, _ => 1 } } }
+layer Family: Kin { fn parent(pid: i32) -> i32 { match pid { 30 => 20, 20 => 10, 10 => 5, _ => 1 } } fn session(pid: i32) -> i32 { match pid { 50 => 20, _ => pid } } }
 
 fn two_servers(scale: i64) -> Both {
     let w = World.new(400, 300)

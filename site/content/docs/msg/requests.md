@@ -158,8 +158,10 @@ It answers `ok`, and differs from `key`, `type` and `pointer` in this:
 - A program cannot use it to bring itself to the front. A window that the
   program opens within 10 seconds of the input opens without the focus, and so
   does every window of a program started from it, such as a command typed into
-  a terminal. That ends when you click or type in the program yourself. If
-  nothing has the focus, the new window takes it.
+  a terminal. That ends when you click or type in the program yourself. Where
+  nothing has the focus, the new window takes it. Two cases still take the
+  focus: a command that leaves its session (`setsid -f`), and a program that
+  was running already and is only asked for a new window.
 
 It is refused, with an `error` that says why and no input sent, when:
 
@@ -171,6 +173,7 @@ It is refused, with an `error` that says why and no input sent, when:
 | The program takes no keyboard, or no pointer. | Use the other one. |
 | The program has not read the input it was sent before. | Wait until it is no longer busy. |
 | Nothing of the window is at `X` `Y`, or it has shown nothing yet. | Look at its `rect` again. |
+| The key has no number in X11 (X11 windows only; some media keys). | Focus it, then use `key`. |
 | The text is [too long for one request](./troubleshooting.md#what-the-socket-refuses). | Split it. |
 
 A window that is out of sight gets no new frames to draw, and some programs
@@ -184,9 +187,11 @@ X11 windows (`--xwayland`) take the same input, with a few differences:
   direction. Smaller amounts round up to one step.
 - A menu or tooltip that it opens in a window out of sight is not drawn, and is
   there when you show the window.
-- To an X11 program the input comes from a second keyboard and pointer, which
-  `xinput` lists as "scoot agent". A program that listens to one device only
-  does not hear it.
+- To an X11 program the input comes from a keyboard and pointer of its own,
+  which `xinput` lists as "scoot agent 1" to "scoot agent 6". A program that
+  listens to one device only does not hear it.
+- While menus that such input opened are up in six X11 programs, a seventh gets
+  nothing, though the answer is `ok`.
 
 ## What the replies carry
 

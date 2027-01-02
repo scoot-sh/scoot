@@ -7,7 +7,7 @@ fn Server.lend_x(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine
             .Key(combo) => {
                 let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
                 let keys: Vec<(u8, bool)> = []
-                strike_x(mut keys, chord)
+                strike_x(mut keys, chord)?
                 s.world.lend_x_keys(id, move keys, s.keyboard.mods()[3])?
             }
             .Type(text) => {
@@ -16,8 +16,8 @@ fn Server.lend_x(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine
                 let keys: Vec<(u8, bool)> = []
                 for c in text.chars() {
                     let typed = s.keys_of(c)?
-                    strike_x(mut keys, typed.first)
-                    if typed.second is .Some(more) { strike_x(mut keys, more) }
+                    strike_x(mut keys, typed.first)?
+                    if typed.second is .Some(more) { strike_x(mut keys, more)? }
                 }
                 s.world.lend_x_keys(id, move keys, s.keyboard.mods()[3])?
             }
@@ -28,14 +28,15 @@ fn Server.lend_x(mut s: Server, id: u64, input: ipc.WindowInput) needs { Machine
 }
 
 /// X counts keys from 8 on, and has no more than 255 of them.
-priv fn strike_x(mut keys: Vec<(u8, bool)>, c: scoot.keys.Chord) {
-    for i in 0..c.n { keys.push((code_x(c.held[i]), true)) }
-    keys.push((code_x(c.key), true))
-    keys.push((code_x(c.key), false))
-    for i in 0..c.n { keys.push((code_x(c.held[c.n - 1 - i]), false)) }
+priv fn strike_x(mut keys: Vec<(u8, bool)>, c: scoot.keys.Chord) fails { Refused } {
+    for i in 0..c.n { keys.push((code_x(c.held[i])?, true)) }
+    let key = code_x(c.key)?
+    keys.push((key, true))
+    keys.push((key, false))
+    for i in 0..c.n { keys.push((code_x(c.held[c.n - 1 - i])?, false)) }
 }
 
-// Bounded: cut before.
-priv fn code_x(key: u32) -> u8 { (std.num.min(key, 247) + 8).to_u8() }
+// Bounded: compared first.
+priv fn code_x(key: u32) -> u8 fails { Refused } { if key > 247 { fail Refused { why: "refused: X11 programs cannot be told of that key" } } else { (key + 8).to_u8() } }
 
 priv fn x_button(b: ipc.PointerButton) -> u8 { match b { .Left => 1, .Middle => 2, .Right => 3, .Back => 8, .Forward => 9 } }

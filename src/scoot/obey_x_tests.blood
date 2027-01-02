@@ -6,9 +6,10 @@ test "X gets a chord's keys by its own numbers, held around the one they are for
     c.hold(42)
     c.hold(29)
     let keys: Vec<(u8, bool)> = []
-    strike_x(mut keys, c)
+    strike_x(mut keys, c)?
     assert keys == [(50, true), (37, true), (38, true), (38, false), (37, false), (50, false)]
-    assert code_x(247) == 255 && code_x(600) == 255
+    assert code_x(247)? == 255
+    for key in [248u32, 600] { let why = try { "${code_x(key)?}" } catch { Refused { why } => why }; assert why.contains("that key") }
     assert [x_button(.Left), x_button(.Middle), x_button(.Right), x_button(.Back), x_button(.Forward)] == [1, 2, 3, 8, 9]
 }
 

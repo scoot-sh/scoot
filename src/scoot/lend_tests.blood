@@ -314,6 +314,14 @@ test "who was given a key may copy for it while that is new, and until it has lo
     assert d.w.may_copy(0, serial)
     for k in [id, d.w.windows[1].id] { let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: k })); assert d.go() == "" }
     assert !d.w.may_copy(0, serial)
+    // Nor behind the lock.
+    let _ = d.w.act(.FocusWindowId(scoot_core.WindowId { n: d.w.windows[1].id }))
+    assert d.go() == ""
+    d.w.tap(d.w.windows[0].id, 46)?
+    let serial = d.w.clients[0].lent[7]
+    assert d.w.may_copy(0, serial)
+    d.w.shut()
+    assert !d.w.may_copy(0, serial)
 }
 
 test "a menu asked for late still leaves the keyboard where it is" {
@@ -474,7 +482,7 @@ test "a program that such input started stays back until the user is in it" {
     d.w.tap(d.w.windows[0].id, 30)?
     assert d.go() == ""
     d.w.idle.now += 5 * scoot.tokens.STROKE_LIFE
-    for (pid, stays) in [(30i32, true), (40, false), (10, false)] {
+    for (pid, stays) in [(30i32, true), (50, true), (40, false), (10, false)] {
         let g = greet(mut d.w, 60 + pid)
         d.w.clients[g.c].pid = pid
         provide { Family } { d.w.note_parent(g.c) }

@@ -394,12 +394,14 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 >>>>
 
 <<<< scoot/lock.blood  # a clicked panel does not get the keyboard back after the lock
-    w.x.wm.forget_errands()
     w.seat.buttons.clear()
+    w.seat.press_client = NONE
+    w.seat.cursor = ARROW
 ====
-    w.x.wm.forget_errands()
     w.seat.clicked = 0
     w.seat.buttons.clear()
+    w.seat.press_client = NONE
+    w.seat.cursor = ARROW
 >>>>
 
 <<<< scoot/seat.blood  # a pressed column that slides away for the press loses it when anything else moves

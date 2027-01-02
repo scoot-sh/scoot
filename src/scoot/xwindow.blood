@@ -59,7 +59,7 @@ pub struct Guests {
 pub fn Guests.awaits_end(x: Guests) -> bool { !x.refusals.is_empty() }
 
 /// How processes descend from each other.
-pub service Kin { fn parent(pid: i32) -> i32; }
+pub service Kin { fn parent(pid: i32) -> i32; fn session(pid: i32) -> i32; }
 
 /// How long a refused window may still get the focus it asked for.
 const GRACE: u64 = 1_000_000_000

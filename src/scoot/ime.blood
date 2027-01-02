@@ -224,6 +224,8 @@ pub fn World.input_method_request(mut w: World, c: u32, id: u32, r: scoot.zwp_in
         .CommitString { text } => if own && w.has_reader() {
             let to = w.to(w.ime.writer, w.ime.writing)
             scoot.zwp_text_input_v3.send_commit_string(mut w.clients[w.ime.writer].out, to, text.of(body))
+            // Somebody composes there.
+            if w.seat.keyboard.client == w.ime.writer { w.taken_back(w.seat.keyboard) }
         }
         .SetPreeditString { text, cursor_begin, cursor_end } => if own && w.has_reader() {
             let to = w.to(w.ime.writer, w.ime.writing)

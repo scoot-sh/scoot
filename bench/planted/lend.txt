@@ -144,15 +144,15 @@ w.clients[c].aside
 >>>>
 
 <<<< scoot/lend.blood  # a program started from a terminal that got such input takes the keyboard
-descends(pid, k.pid) { w.clients[c].child_of_aside = true; return } }
+comes_of(pid, shell, k.pid) { w.clients[c].child_of_aside = true; return } }
 ====
-descends(pid, k.pid) { return } }
+comes_of(pid, shell, k.pid) { return } }
 >>>>
 
 <<<< scoot/lend.blood  # one started from an X11 terminal does
-descends(pid, from) { w.clients[c].child_of_aside = true; return } }
+comes_of(pid, shell, from) { w.clients[c].child_of_aside = true; return } }
 ====
-descends(pid, from) { return } }
+comes_of(pid, shell, from) { return } }
 >>>>
 
 <<<< scoot/lend.blood  # the user's own use of a program does not count
@@ -179,16 +179,15 @@ w.leave_inputs(c, false) }
 
 # The second keyboard and pointer in the X server.
 
-<<<< scoot-xwm/hand.blood  # the window manager stays aimed at the agent's pair: the user's focus no longer moves
-    for p in e.presses { press(mut w, id, p) }
-    aim(mut w, THEIRS)
+<<<< scoot-xwm/hand.blood  # the menu of an old toolkit takes the user's keyboard
+if !w.hand.pairs[k].leads { w.hand.pairs[k].leads = true; point_client(mut w, id, d.pointer) }
 ====
-    for p in e.presses { press(mut w, id, p) }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a toolkit takes the user's own window for one that lost the focus
-    if !e.keys.is_empty() && id == w.focused { w.out.focus(0); w.out.focus(id) }
+&& back > 1 { w.out.focus(0); w.out.focus(back) }
 ====
+&& back > 1 {}
 >>>>
 
 <<<< scoot-xwm/hand.blood  # keys are of the first layout, whichever is in use
@@ -198,8 +197,9 @@ w.leave_inputs(c, false) }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a menu left open in one program gets what is for the next
-if w.hand.last != 0 && !w.same_client(w.hand.last, window) { return try_hand(mut w) }
+if w.hand.held >> k & 1 == 0 && w.hand.pairs[k]
 ====
+if w.hand.pairs[k]
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a press goes to whatever lies over the window
@@ -217,15 +217,15 @@ if w.hand.last != 0 && !w.same_client(w.hand.last, window) { return try_hand(mut
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a keymap that changes does not reach the agent's keyboard
-priv fn map_changed(mut w: Wm) { if w.hand.stage is .Here | .Tried || w.hand.asked { ask_map(mut w) } }
+priv fn map_changed(mut w: Wm) { if !w.hand.pairs.is_empty() { ask_map(mut w) } }
 ====
 priv fn map_changed(mut w: Wm) { let _ = w.now }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # XTEST's own keyboard keeps its American keys
-    for to in [w.hand.devices.played, w.hand.devices.keyboard] {
+for to in [p.devices.played, p.devices.keyboard] {
 ====
-    for to in [w.hand.devices.keyboard] {
+for to in [p.devices.keyboard] {
 >>>>
 
 <<<< scoot-xwm/hand.blood  # errands pile up without end
@@ -235,18 +235,95 @@ false { return false }
 >>>>
 
 <<<< scoot-xwm/hand.blood  # a window that has gone is waited for
-if index(w, window) is .None { let _ = w.hand.errands.try_remove(0); continue }
+{ drop_errand(mut w); continue }
 ====
-if index(w, window) is .None { return }
+{ return }
 >>>>
 
 <<<< scoot-xwm/pick.blood  # an X11 program that got such input cannot copy
-priv fn may_pick(w: Wm, window: u32) -> bool { w.picks.open || w.was_lent(window) }
+w.picks.open || lent_picks(w, window)
 ====
-priv fn may_pick(w: Wm, window: u32) -> bool { w.picks.open }
+w.picks.open
 >>>>
 
 <<<< scoot/lock.blood  # what waits for the X server is typed behind the lock
     w.x.wm.forget_errands()
+====
+>>>>
+
+<<<< scoot/lend.blood  # one that its shell let go of takes the keyboard
+ || shell != from && shell != pid && descends(shell, from))
+====
+)
+>>>>
+
+<<<< scoot-xwm/hand.blood  # the program goes by the agent's pointer for ever
+    w.hand.pairs[k].leads = false
+    point_client(mut w, w.hand.pairs[k].whose, THEIRS)
+====
+    w.hand.pairs[k].leads = false
+>>>>
+
+<<<< scoot-xwm/hand.blood  # the focus comes back to the window, not to where the program had it in there
+if w.hand.put == w.focused { w.hand.focus } else { id }
+====
+id
+>>>>
+
+<<<< scoot-xwm/hand.blood  # the focus comes back to where it was before the user went elsewhere
+if w.hand.put == w.focused { w.hand.focus } else { id }
+====
+w.hand.focus
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a pair is given on without a look at who holds it
+{ try_pair(mut w, k) } else if gone
+====
+{ w.hand.pairs[k].whose = window } else if gone
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a pair that is gone is played on for ever
+.Alive => if b.is_empty() { w.hand.pairs[k].devices = Devices {} }
+====
+.Alive => {}
+>>>>
+
+<<<< scoot-xwm/hand.blood  # a pair that is taken away each time is made for ever
+|| w.hand.errands[0].tries >= MOST_TRIES {
+====
+{
+>>>>
+
+<<<< scoot-xwm/hand.blood  # an X11 program copies behind the lock
+    for i in 0..w.hand.lent.len() { w.hand.lent[i].picks_until = 0 }
+====
+>>>>
+
+<<<< scoot-xwm/hand.blood  # who gets the numbers of an X11 program that is gone may copy as it could
+    end_loan(mut w, id)
+    for k
+====
+    for k
+>>>>
+
+<<<< scoot/xlend.blood  # a press comes between those of the user in an X11 program
+if w.seat.drag is .Some(_) || held ||
+====
+if w.seat.drag is .Some(_) ||
+>>>>
+
+<<<< scoot/obey_x.blood  # a key that X11 has no number for is played as another
+if key > 247 { fail
+====
+if key > 9999 { fail
+>>>>
+
+<<<< scoot/ime.blood  # who composes with an input method is not at work in the program
+            if w.seat.keyboard.client == w.ime.writer { w.taken_back(w.seat.keyboard) }
+====
+>>>>
+
+<<<< scoot/lock.blood  # a program may copy behind the lock for such input
+    for c in 0..w.clients.len() { w.clients[c].copies_until = 0 }
 ====
 >>>>

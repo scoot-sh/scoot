@@ -14,7 +14,7 @@ priv fn two() -> Toy {
     open(mut t, OTHER, 100)
     t.w.focus(OTHER)
     t.run()
-    assert t.w.hand.is_able() && t.pairs == 0 && t.broken == ""
+    assert t.w.hand.is_able() && t.pairs.is_empty() && t.broken == ""
     t
 }
 
@@ -24,7 +24,7 @@ priv fn tap(key: u8) -> Vec<(u8, bool)> { [(key, true), (key, false)] }
 priv fn rest(mut t: Toy) -> str {
     t.run()
     if !t.broken.is_empty() { return t.broken.clone() }
-    if t.aimed || t.second != 0 || t.focus != t.w.focused() || !t.w.hand.errands.is_empty() { return "left over" }
+    if t.pairs.any({ p => p.focus != 0 || p.at != Box4 {} }) || t.focus != t.w.focused() || !t.w.hand.errands.is_empty() || !(t.w.hand.step is .Rest) { return "left over" }
     if t.errors != 0 { return "${t.errors} errors" }
     ""
 }
@@ -33,8 +33,8 @@ test "keys reach a window that is not in focus, on a pair of their own that is m
     let t = two()
     assert t.w.lend_keys(APP, tap(38), 1) && t.w.lend_keys(APP, tap(39), 2)
     assert rest(mut t) == "" && t.played == [(APP, 2, 38), (APP, 3, 38), (APP, 2, 39), (APP, 3, 39)]
-    assert t.focus == OTHER && t.pairs == 1 && t.group == 2 && t.given.len() == 32
-    assert t.w.lend_keys(APP, tap(40), 0) && rest(mut t) == "" && t.pairs == 1 && t.played.len() == 6
+    assert t.focus == OTHER && t.made == 1 && t.pairs[0].group == 2 && t.pairs[0].given.len() == 32
+    assert t.w.lend_keys(APP, tap(40), 0) && rest(mut t) == "" && t.made == 1 && t.played.len() == 6
 }
 
 test "the user's keyboard comes again to the window that both were in" {
@@ -57,7 +57,7 @@ test "a press lands in its window under others, and all lie as before" {
     let was = order(t)
     assert t.top_at(150, 50) == OTHER
     assert t.w.lend_presses(APP, [Press { x: 140, y: 30, button: 1 }, Press { x: 140, y: 30, button: 5, times: 3 }])
-    assert rest(mut t) == "" && t.played.len() == 8 && t.played.all({ p => p.0 == APP }) && t.at == Box4 {}
+    assert rest(mut t) == "" && t.played.len() == 8 && t.played.all({ p => p.0 == APP })
     assert order(t) == was && t.top_at(150, 50) == OTHER
     // A menu of the other's lies over all, one of its own is pressed itself.
     for (menu, hit) in [(OTHER + 1, APP), (APP + 1, APP + 1)] {
@@ -71,25 +71,109 @@ test "a press lands in its window under others, and all lie as before" {
     }
 }
 
-test "a menu left open in one program does not take what is for another" {
+test "the user's focus comes back to where the program had moved it" {
     let t = two()
-    assert t.w.lend_presses(APP, [Press { x: 5, y: 5, button: 1 }]) && rest(mut t) == ""
-    t.holder = APP
-    // Its own program goes on with it.
-    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs == 1
-    assert t.w.lend_keys(OTHER, tap(39), 0) && rest(mut t) == "" && t.pairs == 2
-    assert t.played[t.played.len() - 1] == (OTHER, 3, 39) && t.given.len() == 32
-    // With none open the pair stays.
-    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs == 2
+    // A window inside its own, which X alone knows of.
+    t.create(OTHER + 5, Box4 { w: 9, h: 9 })
+    t.focus = OTHER + 5
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.run()
+    assert t.broken == "" && t.focus == OTHER + 5 && t.focuses == 3
+    // Nor is it taken from a window that the user went to meanwhile.
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.w.focus(APP)
+    t.run()
+    assert t.broken == "" && t.focus == APP
+    assert t.w.lend_keys(OTHER, tap(38), 0)
+    t.w.focus(OTHER)
+    t.run()
+    assert t.broken == "" && t.focus == OTHER
 }
 
-test "the pair follows the user's keymap" {
+/// A window of another client each.
+priv fn many(mut t: Toy, n: u32) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for k in 0..n {
+        let id = 0x1000001 + (k << 21)
+        open(mut t, id, 5)
+        all.push(id)
+    }
+    all
+}
+
+test "each program has a pair of its own, and a menu left open holds up no other" {
+    let t = two()
+    let all = many(mut t, 8)
+    for k in 0..MOST_PAIRS {
+        assert t.w.lend_keys(all[k], tap(38), 0) && rest(mut t) == "" && t.pairs.len() == k + 1
+        t.pairs[k].holder = all[k]
+    }
+    // Its own program goes on with it.
+    assert t.w.lend_keys(all[2], tap(39), 0) && rest(mut t) == "" && t.played[t.played.len() - 1] == (all[2], 3, 39)
+    // With all of them held another gets nothing, and then the one that is free.
+    let before = t.played.len()
+    assert t.w.lend_keys(all[6], tap(40), 0) && rest(mut t) == "" && t.played.len() == before
+    t.pairs[3].holder = 0
+    assert t.w.lend_keys(all[6], tap(40), 0) && rest(mut t) == "" && t.played[t.played.len() - 1] == (all[6], 3, 40)
+    assert t.made == 6 && !t.leads.any({ l => l.0 == all[3] & ~0x1fffff })
+    // The one that rested longest, where several are free.
+    for p in mut t.pairs { p.holder = 0 }
+    assert t.w.lend_keys(all[0], tap(38), 0) && t.w.lend_keys(all[7], tap(41), 0) && rest(mut t) == ""
+    assert t.leads.contains((all[7] & ~0x1fffff, t.pairs[1].id)) && t.made == 6
+    // One whose program went is the first to be had.
+    t.destroy(all[5])
+    t.run()
+    assert t.w.lend_keys(all[1], tap(38), 0)
+    t.run()
+    assert t.broken == "" && t.leads.contains((all[1] & ~0x1fffff, t.pairs[5].id))
+}
+
+test "what an old toolkit grabs is the agent's pointer until the user is in the program" {
+    let t = two()
+    assert t.w.lend_presses(APP, [Press { x: 5, y: 5, button: 1 }]) && rest(mut t) == "" && t.leads == [(APP & ~0x1fffff, t.pairs[0].id)]
+    t.w.own_again(OTHER)
+    assert rest(mut t) == "" && t.leads.len() == 1
+    t.w.own_again(APP + 3)
+    assert rest(mut t) == "" && t.leads.is_empty()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.leads.len() == 1
+    t.w.focus(APP)
+    assert rest(mut t) == "" && t.leads.is_empty()
+}
+
+test "a pair that somebody takes away is made again, and the user's own hears nothing" {
+    let t = two()
+    for at in 0..9 {
+        assert t.w.lend_keys(APP, tap(38), 0)
+        for _ in 0..at { if !t.asked.is_empty() { t.serve_one() } }
+        if !t.pairs.is_empty() { t.take_pair(0) }
+        t.run()
+        assert t.broken == "" && t.focus == OTHER
+        t.played.clear()
+        assert t.w.lend_keys(APP, tap(39), 0)
+        t.run()
+        assert t.broken == "" && t.played == [(APP, 2, 39), (APP, 3, 39)] && t.focus == OTHER && t.pairs.len() == 1
+    }
+    // And not for ever, when that is done each time.
+    assert t.w.lend_keys(APP, tap(38), 0)
+    for _ in 0..2000 {
+        if t.pairs.len() > 0 && t.w.hand.step is .Asking { t.take_pair(0) }
+        t.flush()
+        if !t.asked.is_empty() { t.serve_one() }
+        if !t.said.is_empty() { t.deliver() }
+    }
+    assert t.broken == "" && t.w.hand.errands.is_empty()
+}
+
+test "the pairs follow the user's keymap" {
     let t = two()
     t.change_map()
-    assert rest(mut t) == "" && t.given.is_empty()
-    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.given[12] == t.sort
+    assert rest(mut t) == "" && t.pairs.is_empty()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs[0].given[12] == t.sort
+    t.change_map()
+    assert rest(mut t) == "" && t.pairs[0].given[12] == t.sort
+    assert t.w.lend_keys(OTHER, tap(38), 0)
     for _ in 0..3 { t.change_map() }
-    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.given[12] == t.sort
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && t.pairs.len() == 2 && t.pairs.all({ p => p.given[12] == t.sort })
 }
 
 test "what cannot be played is refused or dropped, and nothing waits for ever" {
@@ -97,22 +181,23 @@ test "what cannot be played is refused or dropped, and nothing waits for ever" {
     t.full = true
     assert t.w.lend_keys(APP, tap(38), 0)
     t.run()
-    assert t.broken == "" && t.played.is_empty() && t.w.hand.errands.is_empty() && !t.aimed
+    assert t.broken == "" && t.played.is_empty() && t.w.hand.errands.is_empty()
     t.full = false
     assert t.w.lend_keys(APP, tap(38), 0)
     t.run()
     assert t.played.len() == 2
     // A window that goes before its turn, and the lock.
-    t.w.hand.stage = .Coming
     assert t.w.lend_keys(APP, tap(38), 0) && t.w.lend_keys(OTHER, tap(38), 0)
     t.w.forget_errands()
-    assert t.w.hand.errands.is_empty()
+    assert rest(mut t) != "left over" && t.played.len() == 2
     for _ in 0..MOST_ERRANDS { assert t.w.lend_keys(APP, tap(38), 0) }
     assert !t.w.lend_keys(APP, tap(38), 0)
-    t.w.forget_errands()
+    t.destroy(APP)
+    t.run()
+    assert t.broken == "" && t.w.hand.errands.is_empty()
     let many: Vec<(u8, bool)> = []
-    for _ in 0..30_000 { many.push((38, true)) }
-    assert !t.w.lend_keys(APP, move many, 0) && !t.w.lend_presses(APP, [Press { x: 1, y: 1, button: 4, times: 20_000 }])
+    for _ in 0..90_000 { many.push((38, true)) }
+    assert !t.w.lend_keys(OTHER, move many, 0) && !t.w.lend_presses(OTHER, [Press { x: 1, y: 1, button: 4, times: 60_000 }])
 }
 
 test "a server without the extensions has no second pair" {
@@ -126,12 +211,12 @@ test "a server without the extensions has no second pair" {
 test "an answer about devices that is cut short names none" {
     let b: Vec<u8> = Vec.filled<u8>(32, 0)
     b.put_u16_le(8, 2)
-    device(mut b, 10, 1, "${HAND} pointer")
-    device(mut b, 11, 2, "${HAND} keyboard")
-    assert find_devices(b) == Devices { pointer: 10, keyboard: 11, played: 0 }
-    for n in 32..b.len() { let d = find_devices(b[0..n]); assert d.pointer == 0 || d.pointer == 10 }
+    device(mut b, 10, 1, "${HAND} 1 pointer")
+    device(mut b, 11, 2, "${HAND} 1 keyboard")
+    assert find_devices(b, pair_name(0)) == Devices { pointer: 10, keyboard: 11 } && find_devices(b, pair_name(1)) == Devices {}
+    for n in 32..b.len() { let d = find_devices(b[0..n], pair_name(0)); assert d.pointer == 0 || d.pointer == 10 }
     b.put_u16_le(8, 65_535)
-    assert find_devices(b).keyboard == 11
+    assert find_devices(b, pair_name(0)).keyboard == 11
 }
 
 test "an X client may copy and paste for input of its own, until that is long ago" {
@@ -152,4 +237,18 @@ test "an X client may copy and paste for input of its own, until that is long ag
     assert t.w.was_lent(APP)
     t.w.own_again(APP + 3)
     assert !t.w.was_lent(APP) && t.w.lent_windows().is_empty()
+}
+
+test "behind the lock, and once its program is gone, nobody copies for such input" {
+    let t = two()
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == ""
+    t.w.forget_errands()
+    assert t.w.was_lent(APP)
+    t.own(t.atom("CLIPBOARD"), APP)
+    t.run()
+    assert !t.mail.any({ m => m.to == APP && m.bytes[0] & 0x7f == 30 })
+    assert t.w.lend_keys(APP, tap(38), 0) && rest(mut t) == "" && lent_picks(t.w, APP)
+    t.destroy(APP)
+    t.run()
+    assert !t.w.was_lent(APP) && !lent_picks(t.w, APP) && t.w.lent_windows().is_empty()
 }

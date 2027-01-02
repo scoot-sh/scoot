@@ -158,7 +158,7 @@ priv fn begin_picks(mut w: Wm) {
 
 /// Whether the client of a window may copy and paste now: an X client has the keyboard, or
 /// this one just got input of its own.
-priv fn may_pick(w: Wm, window: u32) -> bool { w.picks.open || w.was_lent(window) }
+priv fn may_pick(w: Wm, window: u32) -> bool { w.picks.open || lent_picks(w, window) }
 
 priv fn pick_of(w: Wm, atom: u32) -> Option<u64> {
     for k in 0..3 { if atom != 0 && w.picks.picks[k].atom == atom { return .Some(k) } }
