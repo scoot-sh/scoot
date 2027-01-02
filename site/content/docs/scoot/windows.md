@@ -53,7 +53,7 @@ While the switcher is open:
 
 | Key | Does |
 |---|---|
-| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous window. Hold to step at the keyboard's repeat rate. |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous window. Hold to step at the keyboard's [repeat rate](./configure.md#keyboard). |
 | <kbd>&#96;</kbd> / <kbd>Shift</kbd>+<kbd>&#96;</kbd> | With <kbd>Alt</kbd> or <kbd>Super</kbd> held, the same as <kbd>Tab</kbd>: the list stays as it was opened. |
 | arrow keys | Right and down step forward, left and up step back. |
 | <kbd>Return</kbd> | Switch now. |

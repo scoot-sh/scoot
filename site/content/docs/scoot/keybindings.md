@@ -238,14 +238,33 @@ A bind can also be a table with the action under `action` and two opt-ins:
 | Field | Type | Default | Effect |
 |---|---|---|---|
 | `action` | string | required | The action string. |
-| `repeat` | bool | `false` | Re-fire while the key is held: after 200 ms, then 25 times a second. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
-| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
+| `repeat` | bool | `false` | Re-fire while the key is held, as soon and as often as [`[keyboard]`](./configure.md#keyboard) says: after 200 ms, then 25 times a second by default, and never with `repeat_rate = 0`. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
+| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). [Layout switches](#switch-keyboard-layouts) always do, and any other action ignores it. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
 
 A table missing its `action`, or with a non-boolean flag, warns and falls
 back; an unknown field warns and is ignored.
 
 What `Super+f` (fullscreen) and `Super+m` (maximize) do to the layout is on
 [Protocols](./protocols.md#fullscreen).
+
+## Switch keyboard layouts
+
+With more than one layout in [`[keyboard] layout`](./configure.md#keyboard),
+bind a key to go between them. No key does by default.
+
+```toml title="config.toml"
+[keyboard]
+layout = "us,de"
+
+[binds]
+"super+ctrl+space" = "switch-keyboard-layout next"
+"super+ctrl+1" = "switch-keyboard-layout-index 0"
+```
+
+`switch-keyboard-layout next` and `prev` go around; `-index N` goes to one
+of them, counted from 0. These binds work on the lock screen too, so you can
+type a password that needs the other layout. XKB's own toggles work as
+well, for example `options = "grp:alt_shift_toggle"`.
 
 ## Scroll binds
 
@@ -265,8 +284,10 @@ moves the strip, including in a VM guest (vfkit, UTM, QEMU), which gets
 two-finger scrolls but no multi-finger gestures. No scroll binds are set by
 default, and the desktop profile adds none. Scroll binds reload live.
 
-- **Direction is what the apps see**, with your natural-scroll setting
-  applied. If it feels backwards, fix the device setting or swap the binds.
+- **Direction is what the apps see**, with the device's
+  `natural_scroll` applied. If it feels backwards, set that under
+  [`[touchpad]`](./configure.md#touchpad) or [`[mouse]`](./configure.md#mouse),
+  or swap the binds.
 - **Steps.** A wheel fires once per click. A touchpad fires once per
   [`[scroll] step`](./configure.md#scroll) units of motion (`60` by
   default), carrying the remainder over. One event fires at most 8 steps,
@@ -278,7 +299,8 @@ default, and the desktop profile adds none. Scroll binds reload live.
   the vertical directions and sideways scrolling still reaches the window.
   A touchpad scroll is taken or left whole, even if you let go of the
   modifier partway.
-- **Not while locked**, except a `spawn` bind with `allow_when_locked`.
+- **Not while locked**, except a `spawn` bind with `allow_when_locked` and
+  the [layout switches](#switch-keyboard-layouts).
 - **Virtual pointers** (wayvnc and other remote-control tools) run scroll
   binds only with `[virtual_input] binds = true`.
 - **`repeat` is ignored** on a scroll bind, with a warning.
@@ -308,8 +330,9 @@ and hold, to the window under the pointer.
   `vertical` says.
 - **One direction per swipe**, decided by the first bit of travel.
 - **`natural`** (default `true`): the content follows the fingers. `false`
-  reverses both directions. It is separate from the device's natural-scroll
-  setting, which governs two-finger scrolling only.
+  reverses both directions. It is separate from
+  [`[touchpad] natural_scroll`](./configure.md#touchpad), which governs
+  two-finger scrolling only.
 - **Whole swipes only.** A swipe is scoot's or the window's from first touch
   to last. One cut short settles back and changes nothing.
 - **Not while locked, not over a fullscreen window** (with

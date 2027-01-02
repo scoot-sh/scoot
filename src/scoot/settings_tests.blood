@@ -7,6 +7,7 @@ priv fn other(r: Row) -> str {
         .Whole => "${(std.num.parse_i64(r.usual) ?? 0) + 1}"
         .Real { to, .. } => if r.usual == "${to}" { "0.5" } else { "${to}" }
         .Flag => if r.usual == "true" { "false" } else { "true" }
+        .Text if r.key is .KeyboardLayout => "\"de\""
         .Text => "\"other\""
         .Color => "\"#010203\""
         .Word { of } => {
@@ -34,6 +35,13 @@ test "every key has one row, in a table of the file, and a default that is one" 
         if r.tail.contains("clamped") { assert r.tail[r.tail.find("clamped") ?? 0..] == std.text.replace("clamped ${from}..=${to}", ".0", "") }
     }
     assert notes.is_empty()
+}
+
+test "a keyboard that cannot be had as it is written says so" {
+    for (says, note) in [("layout = \"us,de,fr,ru\"", ""), ("layout = \"us,de,fr,ru,es\"", "more than 4 layouts"), ("variant = \"intl\"", "without keyboard.layout"), ("layout = \"us\"\nvariant = \"intl\"", "")] {
+        let o = scoot.options.parse(std.bytes.of_str("[keyboard]\n${says}\n"))?
+        assert if note == "" { o.notes.is_empty() } else { o.notes.len() == 1 && o.notes[0].contains(note) }
+    }
 }
 
 test "help names every table once" {

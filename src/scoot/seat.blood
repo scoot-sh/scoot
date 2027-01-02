@@ -120,9 +120,30 @@ pub fn World.get_keyboard(mut w: World, c: u32, id: u32, version: u32) {
     w.claim(c, id, .WlKeyboard, version, NONE)
     let (to, fd, size) = (w.to(c, id), w.keymap, w.keymap_size)
     scoot.wl_keyboard.send_keymap(mut w.clients[c].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
-    scoot.wl_keyboard.send_repeat_info(mut w.clients[c].out, to, 25, 200)
+    scoot.wl_keyboard.send_repeat_info(mut w.clients[c].out, to, w.repeat.rate, w.repeat.delay)
     w.clients[c].keyboards.push(id)
     if w.seat.keyboard.client == c { enter_keyboard(mut w, c, id) }
+}
+
+/// How a held key goes on: so many times a second (0: not at all), after so many
+/// milliseconds.
+@derive(Copy, Eq, Show)
+pub struct Repeat { pub rate: i32 = 25, pub delay: i32 = 200 }
+
+/// The clients do it, so all with a keyboard are told.
+pub fn World.set_repeat(mut w: World, r: Repeat) {
+    if r == w.repeat { return }
+    w.repeat = r
+    for c in 0..w.clients.len().to_u32() {
+        if !w.clients[c].live { continue }
+        for i in 0..w.clients[c].keyboards.len() {
+            let to = w.to(c, w.clients[c].keyboards[i])
+            scoot.wl_keyboard.send_repeat_info(mut w.clients[c].out, to, r.rate, r.delay)
+        }
+    }
+    if w.ime.grab == 0 { return }
+    let to = w.to(w.ime.client, w.ime.grab)
+    scoot.zwp_input_method_keyboard_grab_v2.send_repeat_info(mut w.clients[w.ime.client].out, to, r.rate, r.delay)
 }
 
 /// Everyone who heard of a keymap hears of the new one, and of the modifiers after it.

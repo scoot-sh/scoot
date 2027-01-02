@@ -129,6 +129,9 @@ pub fn Tty.readable(mut t: Tty, ready: [bool; 4]) { t.ready = ready }
 /// Which locks the keyboards show.
 pub fn Tty.light(mut t: Tty, lit: i32) needs { scoot.seatd.Libs } { t.seat.light(lit) }
 
+/// How touchpads and mice behave.
+pub fn Tty.point(mut t: Tty, how: scoot.seatd.Pointing) needs { scoot.seatd.Libs } { t.seat.point(how) }
+
 /// What happened next, of all that is in.
 /// Bounded: no more heads than controllers, and those are 32.
 pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Stdio } {

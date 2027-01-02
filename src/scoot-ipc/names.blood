@@ -23,6 +23,10 @@ pub fn SwitcherStep.onward(s: SwitcherStep) -> Option<bool> {
     }
 }
 
+/// To the next of the keyboard's layouts or the one before, and around.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum LayoutStep { Next, Prev }
+
 @derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum PointerButton { Left, Right, Middle, Back, Forward }
 

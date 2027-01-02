@@ -54,6 +54,8 @@ pub fn action(a: ipc.Action) -> Result<scoot_core.Action, ipc.ShellAction> {
         .FocusRecent { n } => { return .Err(.FocusRecent { n }) }
         .Switcher { step, window: id } => { return .Err(.Switcher { step, window: id }) }
         .Lock => { return .Err(.Lock) }
+        .SwitchKeyboardLayout { step } => { return .Err(.SwitchKeyboardLayout { step }) }
+        .SwitchKeyboardLayoutIndex { index } => { return .Err(.SwitchKeyboardLayoutIndex { index }) }
     }
     .Ok(move done)
 }

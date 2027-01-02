@@ -148,9 +148,9 @@ reload.
 
 **`keyboard_changed`**: the seat keyboard's effective layout (xkb group)
 changed: the same `name` and `index` the `keyboard` query answers with.
-It fires once per switch, never per keypress. Nothing over IPC switches
-the layout; it moves only through the keymap's own toggle keys (from the
-`XKB_DEFAULT_OPTIONS` the session started with).
+It fires once per switch, never per keypress, whether an
+[action](./actions.md), a bind, one of the keymap's own toggle keys or a
+config reload switched it.
 
 **`workspaces`**: one output's workspace occupancy changed, as a full
 snapshot, so a subscriber that missed one is never wrong. A bar's

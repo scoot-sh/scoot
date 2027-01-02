@@ -1,0 +1,79 @@
+/// How touchpads and mice behave. libinput does it; here it is told what the config
+/// says, for each device that is there and each that comes.
+namespace scoot.seatd
+
+/// What a hand's way becomes on the screen.
+@derive(Copy, Eq, Show)
+pub enum Speedup {
+    /// As libinput has it for the device.
+    Own
+    Adaptive
+    Flat
+}
+
+/// How a touchpad's buttons are told apart where it has one plate.
+@derive(Copy, Eq, Show)
+pub enum Click { Own, Areas, Fingers }
+
+/// What both have.
+@derive(Copy, Eq, Show)
+pub struct Feel {
+    pub natural: bool = false
+    /// From -1 to 1.
+    pub speed: f64 = 0.0
+    pub speedup: Speedup = .Own
+    pub left_handed: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub struct Pointing {
+    pub touchpad: Feel = Feel { natural: true }
+    pub tap: bool = true
+    /// It is dead while somebody types.
+    pub guarded: bool = true
+    pub click: Click = .Own
+    /// All else that points: mice, trackballs, pointing sticks.
+    pub mouse: Feel = Feel {}
+}
+
+/// libinput's functions for it, by address.
+struct Knobs { fingers: u64 = 0, tap: u64 = 0, natural: u64 = 0, is_natural: u64 = 0, speed: u64 = 0, profile: u64 = 0, own_profile: u64 = 0, left: u64 = 0, typing: u64 = 0, click: u64 = 0, own_click: u64 = 0 }
+
+// libinput's number.
+const POINTER: i32 = 1
+
+fn Knobs.of(i: u64) -> Knobs needs { scoot_gl.Loader, std.Unsafe } fails { NoSeat } {
+    Knobs {
+        fingers: find(i, c"libinput_device_config_tap_get_finger_count")?, tap: find(i, c"libinput_device_config_tap_set_enabled")?
+        natural: find(i, c"libinput_device_config_scroll_set_natural_scroll_enabled")?, is_natural: find(i, c"libinput_device_config_scroll_get_natural_scroll_enabled")?
+        speed: find(i, c"libinput_device_config_accel_set_speed")?, profile: find(i, c"libinput_device_config_accel_set_profile")?, own_profile: find(i, c"libinput_device_config_accel_get_default_profile")?
+        left: find(i, c"libinput_device_config_left_handed_set")?, typing: find(i, c"libinput_device_config_dwt_set_enabled")?
+        click: find(i, c"libinput_device_config_click_set_method")?, own_click: find(i, c"libinput_device_config_click_get_default_method")?
+    }
+}
+
+/// From now on they behave like that.
+pub fn Seat.point(mut s: Seat, how: Pointing) needs { Libs } {
+    if s.pointing == how { return }
+    s.pointing = how
+    for d in s.pointers { s.tune(d) }
+}
+
+/// Tells one device. What it cannot do it refuses, and nothing comes of that.
+fn Seat.tune(s: Seat, d: u64) needs { Libs } {
+    let k = s.knobs
+    let p = s.pointing
+    // Only what can be tapped on is a touchpad.
+    let pad = Libs.number(k.fingers, d) > 0
+    let feel = if pad { p.touchpad } else { p.mouse }
+    let _ = Libs.number_of(k.natural, d, number(feel.natural))
+    let _ = Libs.number_of(k.left, d, number(feel.left_handed))
+    let _ = Libs.number_of(k.profile, d, match feel.speedup { .Own => Libs.number(k.own_profile, d), .Flat => 1, .Adaptive => 2 })
+    let _ = Libs.tell_real(k.speed, d, feel.speed)
+    if !pad { return }
+    let _ = Libs.number_of(k.tap, d, number(p.tap))
+    let _ = Libs.number_of(k.typing, d, number(p.guarded))
+    let _ = Libs.number_of(k.click, d, match p.click { .Own => Libs.number(k.own_click, d), .Areas => 1, .Fingers => 2 })
+}
+
+priv fn number(on: bool) -> i32 { if on { 1 } else { 0 } }

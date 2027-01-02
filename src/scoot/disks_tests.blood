@@ -54,7 +54,7 @@ test "a session begins without the settings on a silent disk" {
 test "a keyboard without the user's own places is the same, and the environment stays" {
     provide { std.sys.Host, scoot.keys.Xkb } {
         let before = (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME"))
-        let (near, away) = (scoot.keys.Keyboard.open()?, scoot.keys.Keyboard.open_away()?)
+        let (near, away) = (scoot.keys.Keyboard.open()?, scoot.keys.Keyboard.open_away(scoot.keys.Names {})?)
         assert near.text == away.text && !near.away && away.away && (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME")) == before && before.0 is .Some(_)
     }
 }

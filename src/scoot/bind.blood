@@ -163,7 +163,8 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
         return whole
     }
     let a = action(text)?
-    if a.as_shell() is .Some(_) {
+    let layouts = a is .SwitchKeyboardLayout | .SwitchKeyboardLayoutIndex
+    if a.as_shell() is .Some(_) && !layouts {
         if on is .Scroll { fail Refused { why: "`${text.trim()}` cannot be bound to a scroll: it needs a key" } }
         if repeat || when_locked { notes.push("[binds] ${keys}: `switcher`, `focus-recent` and `lock` take neither `repeat` nor `allow_when_locked`; ignored") }
         whole.action = .Some(a)
@@ -171,7 +172,9 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
     }
     if repeat && !repeats(a) { notes.push("[binds] ${keys}: `quit`, `close` and `show-keymap` never repeat; `repeat` is ignored"); repeat = false }
     if repeat && on is .Scroll { notes.push("[binds] ${keys}: a scroll bind already fires once per step; `repeat` is ignored"); repeat = false }
-    if when_locked && !(a is .Spawn) { notes.push("[binds] ${keys}: only `spawn` may fire while locked; `allow_when_locked` is ignored"); when_locked = false }
+    // A password may need another layout.
+    if layouts { when_locked = true }
+    if when_locked && !(a is .Spawn) && !layouts { notes.push("[binds] ${keys}: only `spawn` may fire while locked; `allow_when_locked` is ignored"); when_locked = false }
     whole.action = .Some(a)
     whole.repeat = repeat
     whole.when_locked = when_locked
@@ -302,6 +305,8 @@ pub fn written(a: ipc.Action) -> str {
         .CloseFocused => "close"
         .Spawn { command } => "spawn ${scootctl.joined(command, " ")}"
         .ShowKeymap => "show-keymap"
+        .SwitchKeyboardLayout { step } => "switch-keyboard-layout ${step.name()}"
+        .SwitchKeyboardLayoutIndex { index } => "switch-keyboard-layout-index ${index}"
         .Lock => "lock"
         .Quit => "quit"
     }

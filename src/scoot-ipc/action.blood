@@ -41,13 +41,17 @@ pub enum Action {
     ShowKeymap
     Lock
     Quit
+    SwitchKeyboardLayout { step: LayoutStep }
+    SwitchKeyboardLayoutIndex { @ipc.Json(says: "usize") index: u64 }
 }
 
-/// The three actions scoot answers itself, which its layout never sees.
+/// The actions scoot answers itself, which its layout never sees.
 @derive(Copy, Eq)
 pub enum ShellAction {
     FocusRecent { n: u64 }
     Switcher { step: SwitcherStep, window: Option<u64> }
+    SwitchKeyboardLayout { step: LayoutStep }
+    SwitchKeyboardLayoutIndex { index: u64 }
     Lock
 }
 
@@ -55,6 +59,8 @@ pub fn Action.as_shell(a: Action) -> Option<ShellAction> {
     match a {
         .FocusRecent { n } => .Some(.FocusRecent { n })
         .Switcher { step, window } => .Some(.Switcher { step, window })
+        .SwitchKeyboardLayout { step } => .Some(.SwitchKeyboardLayout { step })
+        .SwitchKeyboardLayoutIndex { index } => .Some(.SwitchKeyboardLayoutIndex { index })
         .Lock => .Some(.Lock)
         _ => .None
     }
@@ -64,6 +70,8 @@ pub fn ShellAction.action(s: ShellAction) -> Action {
     match s {
         .FocusRecent { n } => .FocusRecent { n }
         .Switcher { step, window } => .Switcher { step, window }
+        .SwitchKeyboardLayout { step } => .SwitchKeyboardLayout { step }
+        .SwitchKeyboardLayoutIndex { index } => .SwitchKeyboardLayoutIndex { index }
         .Lock => .Lock
     }
 }

@@ -23,20 +23,29 @@ fn Server.hear_disks(mut s: Server) needs { Machine, std.Unsafe } {
 /// Makes the keymap again that had to do without the user's own layouts, once their disk
 /// answers and no key is down: one that is goes up as what it went down as.
 fn Server.mind_keymap(mut s: Server) needs { Machine, std.Unsafe } {
-    if s.far.waits() || !s.hands.grips.is_empty() || !s.far.answer(scoot.keys.own_places()) { return }
+    if !s.boards.is_empty() || s.far.waits() || !s.hands.grips.is_empty() || !s.far.answer(scoot.keys.own_places()) { return }
     s.keyboard.bare = false
     s.keyboard.away = false
     s.keyboard.refresh()
-    let fresh = scoot.keys.Keyboard.open() catch { scoot.keys.NoKeymap { .. } => return scoot.log.warn("the user's own keyboard layouts make no keymap; the one before stays") }
-    if fresh.text == s.keyboard.text { fresh.drop(); return }
+    let fresh = scoot.keys.Keyboard.of(s.options.keyboard) catch { scoot.keys.NoKeymap { .. } => return scoot.log.warn("the user's own keyboard layouts make no keymap; the one before stays") }
+    let layout = s.keyboard.in_use().index
+    if s.wear(move fresh, layout) { scoot.log.info("the user's own keyboard layouts are here") }
+}
+
+/// Goes over to another keymap, with this layout of it in use; true if it is another.
+/// No key is down.
+fn Server.wear(mut s: Server, move fresh: scoot.keys.Keyboard, layout: u32) -> bool needs { Machine, std.Unsafe } {
+    s.keyboard.bare = fresh.bare
+    s.keyboard.away = fresh.away
+    if fresh.text == s.keyboard.text { fresh.drop(); return false }
     let text = std.bytes.of_str(fresh.text)
     text.push_byte(0)
-    let fd = scoot.sys.sealed(text) catch { std.os.Errno { .. } => { fresh.drop(); return scoot.log.warn("no room for the user's own keymap; the one before stays") } }
+    let fd = scoot.sys.sealed(text) catch { std.os.Errno { .. } => { fresh.drop(); scoot.log.warn("no room for the new keymap; the one before stays"); return false } }
     let was = s.keyboard.in_use()
     let old = std.mem.replace(mut s.keyboard, move fresh)
-    s.keyboard.succeed(old)
-    scoot.log.info("the user's own keyboard layouts are here")
+    s.keyboard.succeed(old, layout)
     s.world.change_keymap(fd, text.len().to_u32(), s.keyboard.mods())
     if (s.keyboard.in_use().name != was.name || s.keyboard.in_use().index != was.index) && s.desk.wanted(.Keyboard) { s.desk.publish(.Keyboard, .KeyboardChanged(s.keyboard.in_use())) }
-    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
+    s.show_locks()
+    true
 }
