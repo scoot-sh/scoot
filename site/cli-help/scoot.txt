@@ -677,7 +677,7 @@ ACTIONS:
     lock (none)
         lock the session (the [lock] command); a no-op while locked
     quit (none)
-        quit the compositor
+        quit the compositor at once (the keybinding asks first)
 @@ page: scoot msg
 EXIT CODES:
     0  success: the reply is on stdout (help and --version count)

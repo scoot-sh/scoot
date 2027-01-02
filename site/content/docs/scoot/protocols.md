@@ -533,7 +533,7 @@ window, where the `top` layer is hidden ([Fullscreen](#fullscreen)):
   waits for a fresh click to get it again.
 
 **Keybindings always win.** They are matched before anything reaches a
-client, so `Super+Shift+E` (quit) and, on `--tty`, `Ctrl+Alt+F1`..`F12`
+client, so `Super+Shift+E` (quit, then `Enter`) and, on `--tty`, `Ctrl+Alt+F1`..`F12`
 still work while a layer surface holds every keystroke. That is the escape
 hatch if one wedges.
 

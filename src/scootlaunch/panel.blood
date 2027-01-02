@@ -47,6 +47,8 @@ struct App {
     /// Where the next launcher says to close; nobody does for a list of lines.
     door: scootkit.door.Door
     disks: scootkit.disks.Disks
+    /// This program, to hold what is copied once the panel is gone.
+    copier: str = "/proc/self/exe"
 }
 
 pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
@@ -136,6 +138,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     if still.settle(STILL_MS) { look.motion.kind = .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
     let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()) }
+    if kind is .None { app.panel.ui.answers() }
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
     app.drive(mut sh, id)?
@@ -321,6 +324,7 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
         }
         .Take => {
             let .Some((e, action)) = a.panel.ui.chosen() else { return }
+            if a.panel.ui.is_answer(e) { a.hold(a.panel.ui.entries[e].name.clone(), mut turn); return }
             match a.kind {
                 .Some(.Dmenu) => { a.end = .Line(e); return }
                 .Some(.Windows) => { a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id)); return }
@@ -335,6 +339,20 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
     if sh.ask_token(id, sh.last(), name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
 }
 
+/// Copies an answer; the panel stays to say so when that fails.
+fn App.hold(mut a: App, text: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    // By its own name, where the file is still there, for whoever looks who holds the clipboard.
+    let named = if a.copier == "/proc/self/exe" { std.sys.Fs.read_link(a.copier) ?? "" } else { "" }
+    let why = scootlaunch.copy.start(if named == "" || named.ends_with(" (deleted)") { a.copier.clone() } else { named }, text)
+    if why == "" { a.end = .Gone(0) } else { a.complain(why, mut turn) }
+}
+
+priv fn App.complain(mut a: App, why: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.os.Libc } {
+    scootlaunch.start.warn(why)
+    a.panel.error = why.clone()
+    turn.wake(.Error, std.sys.Clock.now() + ERROR_NS)
+}
+
 /// Starts what was chosen, once; the panel stays to say so when that fails.
 priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     turn.still(.Asking)
@@ -346,10 +364,6 @@ priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) 
             let r = j.start(token)?
             let _ = scootlaunch.start.remember(a.state, r.key, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
             a.end = .Gone(0)
-        } catch { scootlaunch.start.Failed { why } => {
-            scootlaunch.start.warn(why)
-            a.panel.error = why
-            turn.wake(.Error, std.sys.Clock.now() + ERROR_NS)
-        } }
+        } catch { scootlaunch.start.Failed { why } => a.complain(why, mut turn) }
     }
 }

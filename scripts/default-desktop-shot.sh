@@ -77,6 +77,8 @@
 #              beside the focused one: LOOK-agent.png (its ring, pointer and
 #              chip in the bar), and the bar's `query agent` as
 #              LOOK-agent.json
+#   QUIT       `1` also presses the quit keys: LOOK-quit.png (the card that
+#              asks back, over the windows), and takes the answer no
 #   ACTIVITY   `1` also has three apps tell how far their work is, the
 #              pointer on the first: LOOK-activity.png (their rings in the
 #              bar and a tooltip), and the bar's `query activities` as
@@ -439,6 +441,14 @@ if [ "${POWER:-}" = 1 ]; then
   scoot msg screenshot --out "$OUT/$LOOK-power-armed.png"
   scootbar msg query power >"$OUT/$LOOK-power.json" 2>&1 || true
   ls -l "$OUT/$LOOK-power.png" "$OUT/$LOOK-power-armed.png"
+fi
+if [ "${QUIT:-}" = 1 ]; then
+  scootnotify msg center close >/dev/null 2>&1 || true
+  sleep 0.5
+  scoot msg key super+shift+e >/dev/null
+  sleep 0.5
+  scoot msg screenshot --out "$OUT/$LOOK-quit.png" >/dev/null
+  scoot msg key Escape >/dev/null
 fi
 if [ "${AGENT:-}" = 1 ]; then
   # A pointer moved into a window that is not in focus, so that the ring

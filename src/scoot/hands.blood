@@ -46,6 +46,11 @@ fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit.sys.
 fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
     // Who is far away may vanish with a key down, and a binding must not go on.
     let lasts = !(by is .Device(_))
+    if !s.world.asks_quit { s.agent_asked = by is .Socket }
+    if s.world.asks_quit && s.answered(by, symbol, mods) {
+        s.hands.kept.push(key)
+        return true
+    }
     if s.cycle.is_open() && s.steer(symbol, mods, now) is .Some(step) {
         s.hands.kept.push(key)
         // A held Tab goes on, whatever its binding says.
@@ -163,6 +168,7 @@ priv fn Server.step_bind(mut s: Server, i: u64, axis: u64, by: f64, clicks: i64,
 /// instead.
 pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsafe } {
     let now = std.sys.Clock.now()
+    if !s.world.asks_quit { s.agent_asked = true }
     let by = [dx, dy]
     for axis in 0..2 {
         let clicks = scoot.world.round(by[axis] * scoot.world.PER_PIXEL)
@@ -174,17 +180,21 @@ pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsaf
 /// The same for one frame of a real wheel.
 pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
     let now = std.sys.Clock.now()
+    // Nothing under the question moves.
+    let asked = s.world.asks_quit
+    if !asked { s.agent_asked = false }
     let left = wheel
     let fingers = wheel.source == .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER)
     if s.may_bind(by) { for axis in 0..2 {
         let t = wheel.turns[1 - axis]
         let (by, clicks) = ((t.by ?? 0).to_f64() / 256.0, t.fine.to_i64())
-        let bind = s.scroll_bind(axis, by, clicks)
-        let ours = if fingers { s.hands.claims.take(axis, by != 0.0 || clicks != 0, t.stop, bind is .Some(_), now) } else { bind is .Some(_) }
+        let bind: Option<u64> = if asked { .None } else { s.scroll_bind(axis, by, clicks) }
+        let bound = asked || bind is .Some(_)
+        let ours = if fingers { s.hands.claims.take(axis, by != 0.0 || clicks != 0, t.stop, bound, now) } else { bind is .Some(_) }
         if ours {
             if bind is .Some(i) { s.step_bind(i, axis, by, clicks, now) }
             left.turns[1 - axis] = scoot.wheel.Turn {}
-        }
+        } else if asked { left.turns[1 - axis] = scoot.wheel.Turn { stop: t.stop } }
         if t.stop { s.hands.steps.rest(axis) }
     } }
     s.world.stir()
@@ -196,6 +206,7 @@ pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Whee
 pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
     // Nobody chose a window by going away.
     s.shut_cycle(.None)
+    s.world.ask_to_quit(false)
     while s.hands.grips.key_of(.Hand) is .Some(k) { s.lift(.Hand, k, false) }
     if s.tty is .Some(_) { s.unhand_devices() }
 }

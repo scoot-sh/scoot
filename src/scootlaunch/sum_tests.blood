@@ -1,0 +1,66 @@
+namespace scootlaunch.sum
+
+priv fn said(text: str) -> str {
+    let out = "left from before"
+    if answer(std.bytes.of_str(text), mut out) { out } else { "-" }
+}
+
+test "sums are answered as people write them" {
+    let cases: [(str, str); 73] = [
+        ("12*3.5", "42"), ("1+2*3", "7"), ("(1+2)*3", "9"), ("2^10", "1024"), ("2**10", "1024"), ("-2^2", "-4"), ("2^-1", "0.5"), ("2^3^2", "512")
+        ("10/4", "2.5"), ("10/3", "3.3333333333"), ("1/3000", "0.0003333333333"), ("10 mod 3", "1"), ("10 % 3", "1"), ("-7 mod 3", "2")
+        ("0.1+0.2", "0.3"), ("1.005*100", "100.5"), ("0.3-0.2-0.1", "0"), ("1,234 * 2", "2468"), ("1,2345 * 2", "-"), ("1,234,567+1", "1234568"), ("3 x 4", "12"), ("1920x1080", "2073600"), ("3 times 4", "12")
+        ("6 × 7", "42"), ("84 ÷ 2", "42"), ("5 − 3", "2"), ("20% of 150", "30"), ("20% off 150", "120"), ("200 + 15%", "230"), ("200 - 15%", "170"), ("50%", "0.5"), ("200 * 15%", "30")
+        ("sqrt(16)", "4"), ("sqrt 16", "4"), ("√16", "4"), ("sqrt(16)^2", "16"), ("sin(pi)", "0"), ("cos(0)", "1"), ("2pi", "6.2831853072"), ("2π", "6.2831853072"), ("2(3+4)", "14"), ("(2)(3)", "6"), ("ln(e)", "1"), ("log 1000", "3"), ("log10(100)", "2"), ("log2(8)", "3"), ("log2 8", "3"), ("2log10(1000)", "6"), ("log10(100)^2", "4"), ("0.3 mod 0.1", "0"), ("10.5 mod 3", "1.5"), ("7 mod -3", "-2"), ("10^16 mod 3", "1"), ("round(2.5)", "3")
+        ("2e3*2", "4000"), ("0xff", "255"), ("0xFF + 1", "256"), ("=5", "5"), ("12*3=", "36")
+        // Not finished.
+        ("12*3+", "36"), ("2*(3+4", "14"), ("12*3*", "36"), ("2*3^", "6")
+        ("2^50", "1125899906842624"), ("2^53 - 1", "9007199254740991"), ("2^64", "1.844674407371e19"), ("10^20", "1e20"), ("1/0", "-"), ("0/0", "-"), ("sqrt(-1)", "-"), ("9^9^9", "-"), ("1e-9*2", "2e-9"), ("-5+2", "-3")
+    ]
+    for (text, want) in cases { assert "${text} = ${said(text)}" == "${text} = ${want}" }
+}
+
+test "units are changed for others of their kind" {
+    let cases: [(str, str); 29] = [
+        ("5 km in miles", "3.106856 mi"), ("5km to mi", "3.106856 mi"), ("72 f to c", "22.222222 °C"), ("100 c in f", "212 °F"), ("-40 °C in °F", "-40 °F"), ("0 k in c", "-273.15 °C"), ("10 lb in kg", "4.535924 kg")
+        ("3 cups in ml", "709.764709 mL"), ("8 fl oz in cups", "1 cups"), ("90 min in h", "1.5 h"), ("1.5 GB in MB", "1500 MB"), ("1 gib in mib", "1024 MiB"), ("100 km/h in mph", "62.137119 mph"), ("10 in in cm", "25.4 cm"), ("10 cm in in", "3.937008 in"), ("(2+3)*2 ft in in", "120 in")
+        ("50 m2 in sqft", "538.195521 ft²"), ("1,500 m as km", "1.5 km"), ("255 in hex", "0xff"), ("10 in binary", "0b1010"), ("0 in hex", "0x0"), ("0x10 in bin", "0b10000")
+        ("1 byte in TiB", "9.094947017729e-13 TiB"), ("32 f in c", "0 °C"), ("100 Mb in MB", "12.5 MB"), ("100 mb in kB", "100000 kB"), ("1 Gb in Mbit", "1000 Mbit")
+        ("5 km in kg", "-"), ("5 km in", "-")
+    ]
+    for (text, want) in cases { assert "${text} = ${said(text)}" == "${text} = ${want}" }
+}
+
+test "a name is no sum" {
+    for text in ["", " ", "firefox", "7-zip", "2048", "0 A.D.", "e", "pi", "-5", "(5)", "1 2", "3.5", "3,5*2", "12*", "*3", "x", "log", "log2", "log10", "log3(9)", "log100", "log2.5", "sin2", "sqrt4", "pi2", "e2*3", "4k video", "gtk4-demo", "a+b", "c in f", "km in miles", "text to speech", "2 in 1", "1.2.3", "10-key", "5)", "()", "sqrt(", "300x", "0x", "-1 in hex", "1.5 in hex", "1+1 apps", "\u{0}1+1", "1\u{0}+1", "ß+1"] { assert "${text}: ${said(text)}" == "${text}: -" }
+}
+
+/// Whatever is typed it is read to an end, and the answer is a number or none.
+test "any text is read without a fault" {
+    let pieces = ["1", "2.5", "0", "1,000", "+", "-", "*", "/", "^", "%", "(", ")", " ", " in ", " of ", " off ", "km", "mi", "c", "f", "e", "pi", "sqrt", "ln", "0x", "ff", "e9", "=", "×", "√", "hex", ",", ".", "\u{e9}", "9999999999", "m2"]
+    assert prove.flaw(verify.check(seed: 5, trials: 20_000) { mut t =>
+        let text = ""
+        for _ in 0..t.pick(12) { text.push(pieces[t.pick(pieces.len())]) }
+        let out = said(text)
+        out == "-" || out.len() > 0 && out.len() < 64 && !out.contains("n") && !out.contains("N") || out.ends_with("in")
+    }) == ""
+    // As long and as deep as it gets.
+    assert said("(".repeat(300)) == "-" && said("(".repeat(200)) == "-" && said("-".repeat(200)) == "-" && said("1+".repeat(128)) == "128" && said("1+".repeat(129)) == "-"
+    assert said("${"(".repeat(20)}1+1") == "2" && said("9".repeat(70)) == "-" && said("1e999*2") == "-" && said("${"9".repeat(64)}*0") == "0"
+}
+
+@budget(max_heap_allocs: 0)
+fn again(text: [u8], mut out: str) -> bool { answer(text, mut out) }
+
+test "an answer takes no memory" {
+    let out = "room for all that an answer may take"
+    for text in ["12*3.5", "firefox", "5 km in miles", "20% off 150", "2^64", "1 b in gb", "1e-9*2", "log2(8)", "255 in hex"] { let _ = again(std.bytes.of_str(text), mut out) }
+    assert out == "0xff"
+}
+
+test "the answers are those that the site shows" {
+    for (text, want) in [
+        ("12 * 7.5 + 4", "94"), ("200 + 15%", "230"), ("20% of 80", "16"), ("80 - 25%", "60"), ("25% off 80", "60"), ("2^10", "1024"), ("sqrt 2", "1.4142135624"), ("sin(pi/2)", "1")
+        ("10 km in miles", "6.213712 mi"), ("72 f to c", "22.222222 °C"), ("1.5 GiB in MB", "1610.612736 MB"), ("255 in hex", "0xff"), ("0xff", "255"), ("1,250 * 3", "3750"), ("7", "-")
+    ] { assert "${text} = ${said(text)}" == "${text} = ${want}" }
+}

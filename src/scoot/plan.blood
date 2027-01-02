@@ -35,7 +35,7 @@ pub fn Plan.new() -> Plan { Plan {} }
 pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
     let art = std.mem.replace(mut w.art, scoot.art.Art.new())
     w.compose(o, mut p.pieces, mut art)
-    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.agent_shows() { art.clear() }
+    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() && !w.asks_quit && !w.agent_shows() { art.clear() }
     w.art = art
     let (width, height) = (w.outputs[o].width, w.outputs[o].height)
     p.keep_affordable(w, width * height)

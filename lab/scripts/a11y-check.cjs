@@ -57,7 +57,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 
 const TABS = ["Look", "Seeds", "Generate", "Scene", "Bar", "Contrast", "Apps", "Gaps", "File", "Reference"]
 // The surface toggles by name, after "Surface " (wallpaper, windows and bar are on already).
-const SURFACES = ["popup", "launcher", "window switcher", "notifications", "notification center", "look picker", "osd", "lock", "greeter", "agent", "auth kit"]
+const SURFACES = ["popup", "launcher", "window switcher", "notifications", "notification center", "look picker", "osd", "quit question", "lock", "greeter", "agent", "auth kit"]
 // The surfaces with options in the header (src/options/), by toggle name and the group's data-surface-options.
 const SURFACE_OPTIONS = [
   ["greeter", "greeter"],

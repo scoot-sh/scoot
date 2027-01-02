@@ -1,0 +1,201 @@
+/// Before a key ends the session scoot asks, on a card that it draws itself: no bar or
+/// launcher needs to run. Enter quits; any other key, and a click, keeps the session.
+/// Who asks by the control socket has made sure already, and is not asked.
+namespace scoot.question
+
+pub const TITLE: str = "Quit scoot?"
+pub const WARNING: str = "Every open program closes, and unsaved work is lost."
+/// What a key is called, and what it does.
+pub const KEYS: [(str, str); 2] = [("Enter", "quit"), ("Esc", "cancel")]
+
+/// The card, in logical pixels.
+pub const WIDE: i64 = 440
+pub const HIGH: i64 = 138
+const PAD: f64 = 26.0
+/// It keeps this far from the edges of its output, and shrinks where that has no room.
+pub const MARGIN: i64 = 12
+
+/// How large the card is on an output of so many logical pixels.
+pub fn fitted(w: i64, h: i64) -> (i64, i64) {
+    let (most_w, most_h) = (std.num.max(w - 2 * MARGIN, 1), std.num.max(h - 2 * MARGIN, 1))
+    if WIDE <= most_w && HIGH <= most_h { return (WIDE, HIGH) }
+    // The side that lacks more room says how small.
+    if most_w * HIGH <= most_h * WIDE { (most_w, std.num.max(most_w * HIGH / WIDE, 1)) } else { (std.num.max(most_h * WIDE / HIGH, 1), most_h) }
+}
+
+/// Words: where their line is, how large a unit of a letter is, and how wide its strokes.
+@derive(Copy)
+struct Type { line: f64, unit: f64, pen: f64 }
+
+const LARGE: Type = Type { line: 43.0, unit: 1.16, pen: 2.0 }
+const SMALL: Type = Type { line: 70.0, unit: 0.76, pen: 1.4 }
+const LABEL: Type = Type { line: 109.0, unit: 0.76, pen: 1.4 }
+/// A key: how high it is, the room beside its name, and how round it is.
+const KEY_TOP: f64 = 92.0
+const KEY_HIGH: f64 = 26.0
+const KEY_PAD: f64 = 8.0
+const KEY_ROUND: f64 = 7.0
+
+/// The colors, all made from the one the card has.
+@derive(Copy, Eq, Show)
+pub struct Inks { pub paper: u32, pub strong: u32, pub soft: u32, pub key: u32, pub edge: u32 }
+
+/// Light on dark and dark on light.
+/// Bounded: three squares of a byte, times 10,000 in all.
+pub fn Inks.on(color: u32) -> Inks {
+    let paper = color | 0xff00_0000
+    let (r, g, b) = (paper >> 16 & 255, paper >> 8 & 255, paper & 255)
+    // As light as the eye has it, about: on each side of this the other ink is read worse.
+    let light = r * r * 2126 + g * g * 7152 + b * b * 722
+    let far: u32 = if light < 117 * 117 * 10_000 { 0xffff_ffff } else { 0xff00_0000 }
+    Inks { paper, strong: mixed(paper, far, 235), soft: mixed(paper, far, 200), key: mixed(paper, far, 18), edge: mixed(paper, far, 60) }
+}
+
+/// So many 255ths of the way from `a` to `b`, both with their alpha multiplied in.
+/// Bounded: a byte times a byte, twice.
+pub fn mixed(a: u32, b: u32, part: u32) -> u32 {
+    let out: u32 = 0
+    for i in 0u32..4 { out |= ((a >> i * 8 & 255) * (255 - part) + (b >> i * 8 & 255) * part + 127) / 255 << i * 8 }
+    out
+}
+
+/// What is on the card, in `w` by `h` pixels, a byte for each: how much of it is the key's
+/// own color, its edge, a soft ink or a strong one.
+pub struct Print { pub w: i64, pub h: i64, pub keys: Vec<u8>, pub edges: Vec<u8>, pub soft: Vec<u8>, pub strong: Vec<u8> }
+
+pub fn Print.of(w: i64, h: i64) -> Print {
+    let n = (w * h).to_u64()
+    let p = Print { w, h, keys: Vec.zeroed_u8(n), edges: Vec.zeroed_u8(n), soft: Vec.zeroed_u8(n), strong: Vec.zeroed_u8(n) }
+    let hand = scoot.strokes.Hand.new()
+    let k = w.to_f64() / WIDE.to_f64()
+    write(mut p.strong, w, h, k, hand, TITLE, PAD, LARGE)
+    write(mut p.soft, w, h, k, hand, WARNING, PAD, SMALL)
+    let x = PAD
+    for (name, does) in KEYS {
+        let wide = hand.width(name) * LABEL.unit + 2.0 * KEY_PAD
+        p.key(k, x, wide)
+        write(mut p.strong, w, h, k, hand, name, x + KEY_PAD, LABEL)
+        x += wide + 7.0
+        write(mut p.soft, w, h, k, hand, does, x, LABEL)
+        x += hand.width(does) * LABEL.unit + 20.0
+    }
+    p
+}
+
+/// Writes `text` from `x` on; `k` is how many pixels a logical one has.
+priv fn write(mut out: Vec<u8>, w: i64, h: i64, k: f64, hand: scoot.strokes.Hand, text: str, x: f64, t: Type) {
+    let unit: f64 = t.unit * k
+    let (top, bottom): (f64, f64) = (scoot.strokes.TOP, scoot.strokes.BOTTOM)
+    // Of a tiny card the strokes are still seen.
+    let half = std.f64.max(t.pen * k, 1.0) / 2.0
+    let (left, line) = (x * k, t.line * k)
+    let y0 = std.num.max(std.f64.to_i64(line - top * unit - half) - 1, 0)
+    let y1 = std.num.min(std.f64.to_i64(line - bottom * unit + half) + 2, h)
+    for c in std.bytes.of_str(text) {
+        let wide = hand.wide(c) * unit
+        let (x0, x1) = (std.num.max(std.f64.to_i64(left) - 1, 0), std.num.min(std.f64.to_i64(left + wide) + 2, w))
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let far = hand.away(c, (px.to_f64() + 0.5 - left) / unit, (line - py.to_f64() - 0.5) / unit) * unit
+                lay(mut out, (py * w + px).to_u64(), half - far)
+            }
+        }
+        left += wide
+    }
+}
+
+/// A key of `wide` from `x` on: filled, with a line around it.
+priv fn Print.key(mut p: Print, k: f64, x: f64, wide: f64) {
+    let (cx, cy) = ((x + wide / 2.0) * k, (KEY_TOP + KEY_HIGH / 2.0) * k)
+    let (a, b, r) = (wide / 2.0 * k, KEY_HIGH / 2.0 * k, KEY_ROUND * k)
+    let line = std.f64.max(k, 1.0)
+    for py in std.num.max(std.f64.to_i64(cy - b) - 1, 0)..std.num.min(std.f64.to_i64(cy + b) + 2, p.h) {
+        for px in std.num.max(std.f64.to_i64(cx - a) - 1, 0)..std.num.min(std.f64.to_i64(cx + a) + 2, p.w) {
+            let (u, v) = (std.f64.abs(px.to_f64() + 0.5 - cx) - a + r, std.f64.abs(py.to_f64() + 0.5 - cy) - b + r)
+            let out = std.f64.hypot(std.f64.max(u, 0.0), std.f64.max(v, 0.0)) + std.f64.min(std.f64.max(u, v), 0.0) - r
+            let at = (py * p.w + px).to_u64()
+            lay(mut p.keys, at, 0.0 - out)
+            lay(mut p.edges, at, line / 2.0 - std.f64.abs(out + line / 2.0))
+        }
+    }
+}
+
+/// A pixel whose middle is `inside` of a shape by so many pixels.
+@inline
+priv fn lay(mut out: Vec<u8>, at: u64, inside: f64) {
+    let n = std.f64.round(std.f64.clamp(inside + 0.5, 0.0, 1.0) * 255.0).to_u8()
+    if n > out[at] { out[at] = n }
+}
+
+/// One pixel of the card, of what it is made.
+pub fn Print.color(p: Print, i: Inks, x: i64, y: i64) -> u32 {
+    let at = (y * p.w + x).to_u64()
+    let c = i.paper
+    for (part, ink) in [(p.keys[at], i.key), (p.edges[at], i.edge), (p.soft[at], i.soft), (p.strong[at], i.strong)] { if part > 0 { c = mixed(c, ink, part.to_u32()) } }
+    c
+}
+
+namespace scoot.world
+
+/// Asks whether to quit, or no longer does.
+pub fn World.ask_to_quit(mut w: World, asks: bool) {
+    if w.asks_quit == asks { return }
+    w.asks_quit = asks
+    w.changed = true
+    // It is large, and seldom needed.
+    if !asks { w.art.forget_card() }
+}
+
+/// Whether the question can be seen on a screen at all.
+pub fn World.can_ask(w: World) -> bool { !w.guard.is_shut() && w.outputs.any({ o => o.powered }) }
+
+/// The question, in the middle of output `o`, in the frame that a window in focus has.
+fn add_question(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    if !w.asks_quit || w.guard.is_shut() { return }
+    let all = w.logical(o)
+    let (wide, high) = scoot.question.fitted(all.w, all.h)
+    let around = Rect.sized(w.outputs[o].x + (all.w - wide) / 2, w.outputs[o].y + (all.h - high) / 2, wide, high)
+    let r = Root { spot: Spot {}, shell: 0, output: w.outputs[o].id, kind: .Shade, x: 0, y: 0, around, active: true }
+    add_shade(w, o, r, mut out, mut art)
+    add_glow(w, o, r, mut out, mut art)
+    let s = w.shape(o, around)
+    if s.clip.is_empty() { return }
+    let (own, ring) = w.frame_of(true)
+    let thick = round(w.pixels(o, ring.to_f64()))
+    let whole = Rect { x0: s.clip.x0 - thick, y0: s.clip.y0 - thick, x1: s.clip.x1 + thick, y1: s.clip.y1 + thick }
+    let at = art.image(.Card { radius: s.radius, thick, profile: w.look.profile, paper: w.look.background, w: whole.width(), h: whole.height() }, 0, painted(own))
+    add_art(w, o, key_for(0, 60), at, whole, mut out, art)
+}
+
+namespace scoot.server
+
+/// A key is to end the session.
+fn Server.ask_to_quit(mut s: Server) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Stdio } {
+    if s.awaits_lock() { return }
+    if !s.world.can_ask() { scoot.log.warn("a key asked to quit, and no screen is on to ask back: `scoot msg action quit` quits at once"); return }
+    s.world.ask_to_quit(true)
+}
+
+/// A key while the question is there; true when it was for that. Enter alone says yes. The
+/// keys that asked ask no louder, and any other says no: who goes on typing had not meant
+/// to ask. One that is bound does its own thing as well. What a person asked no agent
+/// answers that types a line into some window. A virtual keyboard that may run bindings
+/// is a person's, who may come back with another one.
+fn Server.answered(mut s: Server, by: scoot.grip.Source, symbol: u32, mods: u32) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    // A password may come next, before the turn is over.
+    s.mind_question()
+    if !s.world.asks_quit { return false }
+    if by is .Socket && !s.agent_asked { return false }
+    let press = scoot.switcher.press(symbol, false)
+    if press is .Modifier { return false }
+    let bound = s.binds.find(mods, .Key { symbol })
+    if bound is .Some(i) && s.binds.at(i).action is .Quit { return true }
+    s.world.ask_to_quit(false)
+    if bound is .Some(_) { return false }
+    if press is .Commit && mods == 0 { s.quit = true }
+    true
+}
+
+/// Nobody can say yes to what is not seen: with the last screen off, or the session
+/// locked or about to be, it is as if it had not been asked.
+fn Server.mind_question(mut s: Server) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { if s.world.asks_quit && (!s.world.can_ask() || s.awaits_lock()) { s.world.ask_to_quit(false) } }

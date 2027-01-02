@@ -1,6 +1,6 @@
 ---
 title: scootlaunch CLI reference
-description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --looks, --looks-msg, --all, --lenient, --json, --check, and the agent JSON schema."
+description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --looks, --looks-msg, --copy, --all, --lenient, --json, --check, and the agent JSON schema."
 url: /scootlaunch/cli/
 sidebar_label: "CLI reference"
 order: 4
@@ -32,6 +32,7 @@ scootlaunch --windows                      # the panel over open windows; Enter 
 scootlaunch --switcher                     # scoot's Alt+Tab switcher UI (scoot starts it)
 scootlaunch --looks                        # the look and wallpaper picker
 scootlaunch --looks-msg REQUEST            # one request to the open picker, JSON reply
+scootlaunch --copy TEXT                    # put TEXT on the clipboard and stay to answer pastes
 scootlaunch --help                         # print help
 scootlaunch --version                      # print the version
 ```
@@ -40,8 +41,8 @@ scootlaunch --version                      # print the version
 also shapes the panel's index and `--run-id`). `--action` needs
 `--run-id`. `--font` is a panel option; `--config` belongs to the
 panel and `--check`. `--list`, `--query`, `--run-id`, `--check`,
-`--dmenu`, `--run`, `--windows`, `--switcher`, `--looks` and
-`--looks-msg` cannot combine. `--looks` takes `--font` and `--config`;
+`--dmenu`, `--run`, `--windows`, `--switcher`, `--looks`,
+`--looks-msg` and `--copy` cannot combine. `--looks` takes `--font` and `--config`;
 `--looks-msg` takes neither. `--check` refuses a bad config
 file with exit 1, except a bad value in `[effects]`: that prints on
 stderr and exits 0, as the panel ignores it. TEXT is the next
@@ -49,6 +50,14 @@ argument after `--query`, whatever it holds. Anything else is a loud
 error: exit 2, naming the flag and the supported list, never silently
 ignored. The panel launches the picked entry (exit 0) or nothing on
 dismiss (exit 1): a launch prints nothing.
+
+## Copy
+
+`scootlaunch --copy TEXT` puts TEXT, at most 4 KiB, on the clipboard. It
+prints `copied` once the text is there, then stays to answer pastes and
+exits 0 when something else is copied or the compositor goes. It exits 1
+and says why when it cannot copy. The panel runs it for an
+[answer](./panel.md#sums-and-units).
 
 ## Dmenu mode
 

@@ -63,7 +63,8 @@ priv fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Ri
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
-    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), disks: scootkit.disks.Disks.new(500), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare), scootkit.reach.patient(500)) }
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), disks: scootkit.disks.Disks.new(500), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare), scootkit.reach.patient(500)), copier: "/nowhere" }
+    if !bare { app.panel.ui.answers() }
     app.panel.nothing = if bare { "" } else { "No applications" }
     if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
     Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }
@@ -144,15 +145,15 @@ priv fn Rig.leave(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.
     if r.c.wrong == "" && r.c.faces.len() > 0 { "it left a surface" } else { r.c.wrong.clone() }
 }
 
-priv const KEYS: [u32; 16] = [16, 44, 16, 44, 57, 14, 14, 108, 108, 103, 104, 109, 102, 107, 105, 15]
+priv const KEYS: [u32; 20] = [16, 44, 16, 44, 57, 14, 14, 108, 108, 103, 104, 109, 102, 107, 105, 15, 3, 4, 12, 12]
 
 priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str {
     match t.pick(16) {
         0 | 1 | 2 | 3 | 4 | 5 => {
             r.c.focus_on(r.id)
             r.c.hold([0u32, 0, 0, 0, scootui.pretend.SHIFT, scootui.pretend.CTRL][t.pick(6)])
-            for _ in 0..1 + t.pick(3) { r.c.key(KEYS[t.pick(16)]) }
-            if t.pick(8) == 0 { r.c.press(KEYS[t.pick(16)], true); return "keys, the last held" }
+            for _ in 0..1 + t.pick(3) { r.c.key(KEYS[t.pick(20)]) }
+            if t.pick(8) == 0 { r.c.press(KEYS[t.pick(20)], true); return "keys, the last held" }
             r.c.hold(scootui.pretend.NONE)
             "keys"
         }
@@ -380,6 +381,26 @@ test "the pointer over the panel keeps it when the keyboard goes, a little of th
                     assert r.rest()? && (r.app.end == .Not) == stays
                     r.close()
                 }
+            }
+        }?
+    }
+}
+
+test "an answer that cannot be copied is said, and the panel stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "", rows: 5, count: 3 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                r.c.focus_on(r.id)
+                for k in [3u32, 12, 4] { r.c.key(k) }
+                assert r.rest()?
+                let .Some((e, _)) = r.app.panel.ui.chosen() else { std.r#test.fail_msg("nothing is listed for ${std.text.from_utf8_lossy(r.app.panel.ui.line.view())}"); return }
+                assert "${std.text.from_utf8_lossy(r.app.panel.ui.line.view())}: ${r.app.panel.ui.entries[e].name}" == "2-3: -1"
+                r.app.act(.Take, mut r.sh, r.id, mut r.turn)
+                assert r.app.end == .Not && r.app.job is .None && r.app.panel.error.starts_with("cannot copy: ")
+                r.close()
             }
         }?
     }

@@ -10,12 +10,13 @@
 // own color (app-color.ts, the twin of scoot-look app_color.rs) with the
 // app's wash across the selected row (look.rs Look::row_wash), both behind
 // `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
-// look's motion.
+// look's motion. A typed sum is answered in a first row of its own.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
 import { rgba } from "../tokens/color"
 import { launcherSelection } from "./drawn"
+import { sum } from "./sum"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 import { innerRadius } from "../tokens/lab-ext"
@@ -73,10 +74,11 @@ const L = computed(() => {
 })
 
 const query = computed({ get: () => state.launcherQuery, set: (v: string) => (state.launcherQuery = v) })
+const answer = computed(() => sum(state.launcherQuery))
 const matches = computed(() => {
   const q = state.launcherQuery.toLowerCase()
   if (!q) return APPS.length
-  return APPS.filter((a) => {
+  return (answer.value ? 1 : 0) + APPS.filter((a) => {
     let i = 0
     for (const ch of a.toLowerCase()) if (ch === q[i]) i++
     return i === q.length
@@ -229,6 +231,11 @@ function tabMoves(e: KeyboardEvent) {
         />
       </div>
       <CommandList class="list">
+        <CommandItem v-if="answer" :key="query" value="answer" :keywords="[query]" class="row">
+          <span class="tile">=</span>
+          <CommandItemText class="name">{{ answer }}</CommandItemText>
+          <span class="kind">Enter copies</span>
+        </CommandItem>
         <CommandItem v-for="app in APPS" :key="app" :value="app" class="row" :class="{ own: !!tileStyle(app) }" :style="rowStyle(app)">
           <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
@@ -334,8 +341,8 @@ function tabMoves(e: KeyboardEvent) {
   font-weight: 700;
 }
 .row[data-highlighted]:not(.own) .tile {
-  background: var(--l-bg);
-  color: var(--l-accent);
+  background: var(--sel-text);
+  color: var(--sel);
 }
 .name {
   flex: 1;
@@ -344,20 +351,18 @@ function tabMoves(e: KeyboardEvent) {
 .kind {
   color: var(--l-dim);
   font-size: 0.85em;
+  /* On the line of the name, as natively. */
+  position: relative;
+  top: 0.05em;
+}
+.row[data-highlighted] .kind {
+  color: inherit;
 }
 .name :deep(mark) {
   background: transparent;
   color: var(--match);
 }
-.row[data-highlighted] .name {
-  flex: 1;
-  min-width: 0;
-}
-.kind {
-  color: var(--l-dim);
-  font-size: 0.85em;
-}
-.name :deep(mark) {
+.row[data-highlighted] .name :deep(mark) {
   color: var(--match-sel);
   background: var(--match-sel-bg);
 }

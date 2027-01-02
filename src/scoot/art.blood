@@ -16,6 +16,9 @@ pub enum Sketch {
     Glow { radius: i64, scale: i64, strength: f32, reach: i64, side: scoot.shade.Side }
     /// The lines last given to `words`, which `turn` tells from others.
     Words { turn: u64, dot: i64, w: i64, h: i64 }
+    /// The question whether to quit, on `paper` in a frame of the color itself, `thick`
+    /// pixels wide; `w` by `h` with that.
+    Card { radius: i64, thick: i64, profile: scoot.corner.Profile, paper: u32, w: i64, h: i64 }
     /// A pointer of `size` in the color itself, with nothing multiplied in.
     Arrow { size: i64 }
 }
@@ -149,6 +152,8 @@ pub fn Art.words(mut a: Art, sheet: scoot.plight.Sheet, turn: u64, color: u32) -
 /// They are large, and seldom needed.
 pub fn Art.forget_words(mut a: Art) { a.images.retain { i => !(i.of is .Words) } }
 
+pub fn Art.forget_card(mut a: Art) { a.images.retain { i => !(i.of is .Card) } }
+
 /// No window has a frame that needs any.
 pub fn Art.clear(mut a: Art) {
     if a.images.len() > 0 { a.images = [] }
@@ -159,7 +164,7 @@ priv fn size_of(s: Sketch, flip: u32) -> (i64, i64) {
     match s {
         .Frame { w, h, .. } => (w, h)
         .Fringe { radius, .. } => (radius, radius)
-        .Words { w, h, .. } => (w, h)
+        .Words { w, h, .. } | .Card { w, h, .. } => (w, h)
         .Arrow { size } => (size, size)
         .Shade { radius, scale, style, side, .. } => scoot.shade.Cast.new(style, scale, radius).size(side, flip)
         .Glow { radius, reach, side, .. } => match side { .Corner => (radius + reach, radius + reach), .Across => (1, reach), .Along => (reach, 1) }
@@ -182,6 +187,17 @@ priv fn Art.paint(mut a: Art, at: u64, s: Sketch, flip: u32, color: u32, w: i64,
             let line = std.bytes.of_str(a.lines[(y / (dot * scoot.letters.HIGH)).to_u64()])
             let (row, wide) = (y / dot % scoot.letters.HIGH, dot * scoot.letters.WIDE)
             for x in 0..std.num.min(w, line.len().to_i64() * wide) { if scoot.letters.is_lit(line[(x / wide).to_u64()], x / dot % scoot.letters.WIDE, row) { a.put(at, w, h, x, y, false, false, color) } }
+        }
+        .Card { radius, thick, profile, paper, .. } => {
+            let (inner, outer) = (a.mask(radius, 0, profile), a.mask(radius, thick, profile))
+            let (print, inks) = (scoot.question.Print.of(w - 2 * thick, h - 2 * thick), scoot.question.Inks.on(paper))
+            for y in 0..h { for x in 0..w {
+                let (cx, cy) = (std.num.min(x, w - 1 - x), std.num.min(y, h - 1 - y))
+                let body = if cx < thick || cy < thick { 0 } else { a.masks[inner].covered(cx - thick, cy - thick) }
+                let ring = share_of(color, a.masks[outer].covered(cx, cy))
+                let c = if body == 0 { ring } else { scoot.question.mixed(ring, print.color(inks, x - thick, y - thick), body) }
+                a.put(at, w, h, x, y, false, false, c)
+            } }
         }
         .Arrow { size } => {
             let p = scootcursor.draw(scootcursor.ARROW.to_u64(), size, color)

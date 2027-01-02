@@ -1,0 +1,459 @@
+/// Answers a typed sum: `12*3.5`, `20% off 150`, `sqrt(2)^3`, `5 km in miles`.
+/// What is no sum has no answer, so a program's name with digits in it is left
+/// alone. What is not finished yet is answered as far as it goes: `2*(3+4` and
+/// `12*3+` are 14 and 36.
+namespace scootlaunch.sum
+
+/// The longest text that is read, and how deep it may nest.
+priv const LONGEST: u64 = 256
+priv const DEEPEST: u64 = 48
+/// What a number may take, its exponent too.
+priv const DIGITS: u64 = 64
+
+/// It is no sum.
+priv struct No {}
+
+/// Where the reader is. `did` is whether there was anything to work out.
+@derive(Copy)
+priv struct Reader { at: u64 = 0, deep: u64 = 0, did: bool = false }
+
+/// A value, and whether it is a bare share such as `15%`.
+@derive(Copy)
+priv struct Value { n: f64, share: bool = false }
+
+/// Writes the answer to `text` into `out`; false when there is none.
+pub fn answer(text: [u8], mut out: str) -> bool {
+    out.clear()
+    let b = trim(text)
+    if b.len() == 0 || b.len() > LONGEST { return false }
+    if converted(b, mut out) { return true }
+    out.clear()
+    let r = Reader {}
+    if b[0] == '=' { r.at = 1; r.did = true }
+    let to = b.len()
+    if to > 1 && b[to - 1] == '=' { to -= 1 }
+    let n = r.whole(b[..to]) catch { No {} => return false }
+    if !r.did { return false }
+    number(mut out, n, 10)
+    true
+}
+
+priv fn trim(b: [u8]) -> [u8] from { b } {
+    let (from, to) = (0u64, b.len())
+    while from < to && (b[from] == ' ' || b[from] == '\t') { from += 1 }
+    while to > from && (b[to - 1] == ' ' || b[to - 1] == '\t') { to -= 1 }
+    b[from..to]
+}
+
+/// All of `b`, or nothing.
+priv fn Reader.whole(mut r: Reader, b: [u8]) -> f64 fails { No } {
+    let n = r.sum(b)?
+    if r.see(b) != 0 || !std.f64.is_finite(n) { fail No {} }
+    n
+}
+
+/// The next sign, spaces passed over and not taken: 0 at the end.
+priv fn Reader.see(mut r: Reader, b: [u8]) -> u32 {
+    while r.at < b.len() && (b[r.at] == ' ' || b[r.at] == '\t') { r.at += 1 }
+    if r.at == b.len() { return 0 }
+    let at = r.at
+    match scootkit.text.next_char(b, mut at) {
+        0 => 1
+        0xd7 | 0xb7 | 0x22c5 => '*'
+        0xf7 => '/'
+        0x2212 => '-'
+        c => c
+    }
+}
+
+priv fn Reader.step(mut r: Reader, b: [u8]) { let _ = scootkit.text.next_char(b, mut r.at) }
+
+/// The letters that come next.
+priv fn Reader.word(mut r: Reader, b: [u8]) -> [u8] from { b } {
+    let _ = r.see(b)
+    let to = r.at
+    while to < b.len() && std.text.is_ascii_alpha(b[to]) { to += 1 }
+    b[r.at..to]
+}
+
+priv fn is(word: [u8], name: [u8]) -> bool {
+    if word.len() != name.len() { return false }
+    for i in 0..word.len() { if lower(word[i]) != name[i] { return false } }
+    true
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+priv fn digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+priv fn Reader.sum(mut r: Reader, b: [u8]) -> f64 fails { No } {
+    let x = r.term(b)?.n
+    loop {
+        let sign = r.see(b)
+        if sign != '+' && sign != '-' { return x }
+        r.step(b)
+        if r.see(b) == 0 { return x }
+        let y = r.term(b)?
+        r.did = true
+        // `200 + 15%` is 15% of the 200 more.
+        let by = if y.share { x * y.n } else { y.n }
+        let z = if sign == '+' { x + by } else { x - by }
+        // 0.3 - 0.2 - 0.1 is nothing, not what rounding left of it.
+        x = if z.abs() < 4e-16 * std.f64.max(x.abs(), by.abs()) { 0.0 } else { z }
+    }
+}
+
+priv fn Reader.term(mut r: Reader, b: [u8]) -> Value fails { No } {
+    let x = r.power(b)?
+    loop {
+        let c = r.see(b)
+        let word = r.word(b)
+        let how: u32 = if c == '*' || c == '/' || c == '%' { c } else if is(word, b"x") || is(word, b"times") { '*' } else if is(word, b"mod") { '%' } else { 0 }
+        if how != 0 {
+            if word.len() > 0 { r.at += word.len() } else { r.step(b) }
+            if r.see(b) == 0 { return x }
+        } else if c == '(' || c == 0x3c0 || c == 0x221a || names_number(word) { how = '*' } else { return x }
+        let y = r.power(b)?.n
+        r.did = true
+        x = Value { n: if how == '*' { x.n * y } else if how == '/' { x.n / y } else { rest(x.n, y) } }
+    }
+}
+
+/// What is left of `x`, with the sign of `y`. 0.3 holds 0.1 three times, whatever rounding says.
+priv fn rest(x: f64, y: f64) -> f64 {
+    let times = x / y
+    let near = std.f64.round(times)
+    if (std.f64.fract(x) != 0.0 || std.f64.fract(y) != 0.0) && (times - near).abs() < 1e-15 * times.abs() { return 0.0 }
+    let left = x % y
+    if left != 0.0 && (left < 0.0) != (y < 0.0) { left + y } else { left }
+}
+
+priv fn Reader.power(mut r: Reader, b: [u8]) -> Value fails { No } {
+    if r.deep == DEEPEST { fail No {} }
+    r.deep += 1
+    let sign = r.see(b)
+    let v = if sign == '-' || sign == '+' {
+        r.step(b)
+        let under = r.power(b)?
+        Value { n: if sign == '-' { 0.0 - under.n } else { under.n }, share: under.share }
+    } else { r.raised(b)? }
+    r.deep -= 1
+    v
+}
+
+priv fn Reader.raised(mut r: Reader, b: [u8]) -> Value fails { No } {
+    let x = r.single(b)?
+    let c = r.see(b)
+    let twice = c == '*' && r.at + 1 < b.len() && b[r.at + 1] == '*'
+    if c == '^' || twice {
+        r.at += if twice { 2 } else { 1 }
+        if r.see(b) == 0 { return Value { n: x } }
+        let y = r.power(b)?.n
+        r.did = true
+        return Value { n: std.f64.pow(x, y) }
+    }
+    if c != '%' { return Value { n: x } }
+    // `10 % 3` is what is left of 10; any other is a share.
+    let back = r.at
+    r.step(b)
+    let after = r.see(b)
+    if digit(after) || after == '.' || after == '(' { r.at = back; return Value { n: x } }
+    r.did = true
+    let word = r.word(b)
+    let (of, off) = (is(word, b"of"), is(word, b"off"))
+    if !of && !off { return Value { n: x / 100.0, share: true } }
+    r.at += word.len()
+    let y = r.power(b)?.n
+    Value { n: if of { x * y / 100.0 } else { y - x * y / 100.0 } }
+}
+
+priv fn names_number(word: [u8]) -> bool { is(word, b"pi") || is(word, b"e") || named(word) is .Some(_) }
+
+@derive(Copy, Eq)
+priv enum Of { Sqrt, Cbrt, Abs, Round, Floor, Ceil, Sin, Cos, Tan, Asin, Acos, Atan, Ln, Log, Log2, Exp }
+
+priv fn named(word: [u8]) -> Option<Of> {
+    let all: [([u8], Of); 15] = [(b"sqrt", .Sqrt), (b"cbrt", .Cbrt), (b"abs", .Abs), (b"round", .Round), (b"floor", .Floor), (b"ceil", .Ceil), (b"sin", .Sin), (b"cos", .Cos), (b"tan", .Tan), (b"asin", .Asin), (b"acos", .Acos), (b"atan", .Atan), (b"ln", .Ln), (b"log", .Log), (b"exp", .Exp)]
+    for (name, f) in all { if is(word, name) { return .Some(f) } }
+    .None
+}
+
+priv fn Of.at(f: Of, x: f64) -> f64 {
+    let y = match f {
+        .Sqrt => std.f64.sqrt(x), .Cbrt => std.f64.cbrt(x), .Abs => x.abs()
+        .Round => std.f64.round(x), .Floor => std.f64.floor(x), .Ceil => std.f64.ceil(x)
+        .Sin => std.f64.sin(x), .Cos => std.f64.cos(x), .Tan => std.f64.tan(x)
+        .Asin => std.f64.asin(x), .Acos => std.f64.acos(x), .Atan => std.f64.atan(x)
+        .Ln => std.f64.ln(x), .Log => std.f64.log10(x), .Log2 => std.f64.log2(x), .Exp => std.f64.exp(x)
+    }
+    // The sine of a half turn is nothing, though its number is not quite one.
+    if (f == .Sin || f == .Cos || f == .Tan) && y.abs() < 1e-15 { 0.0 } else { y }
+}
+
+/// A number, what has a name, or a sum in brackets.
+priv fn Reader.single(mut r: Reader, b: [u8]) -> f64 fails { No } {
+    let c = r.see(b)
+    if digit(c) || c == '.' { return r.digits(b)? }
+    if c == '(' {
+        if r.deep == DEEPEST { fail No {} }
+        r.deep += 1
+        r.step(b)
+        let x = r.sum(b)?
+        let end = r.see(b)
+        if end == ')' { r.step(b) } else if end != 0 { fail No {} }
+        r.deep -= 1
+        return x
+    }
+    if c == 0x3c0 { r.step(b); return std.f64.PI }
+    let f: Of = .Sqrt
+    if c == 0x221a { r.step(b) } else {
+        let word = r.word(b)
+        let to = r.at + word.len()
+        // `log2` and `log10` are names; any other with a digit on it is none.
+        let base = digits_at(b, to)
+        if base.len() > 0 {
+            if !is(word, b"log") || !(is(base, b"2") || is(base, b"10")) { fail No {} }
+            r.at = to + base.len()
+            let x = if r.see(b) == '(' { r.single(b)? } else { r.power(b)?.n }
+            r.did = true
+            return (if base.len() == 1 { Of.Log2 } else { Of.Log }).at(x)
+        }
+        if is(word, b"pi") || is(word, b"e") { r.at += word.len(); return if word.len() == 2 { std.f64.PI } else { std.f64.E } }
+        let .Some(g) = named(word) else { fail No {} }
+        f = g
+        r.at += word.len()
+    }
+    // In brackets it is of these alone: `sqrt(16)^2` is 16.
+    let x = if r.see(b) == '(' { r.single(b)? } else { r.power(b)?.n }
+    r.did = true
+    f.at(x)
+}
+
+/// The digits and points that are at `from`.
+priv fn digits_at(b: [u8], from: u64) -> [u8] from { b } {
+    let to = from
+    while to < b.len() && (digit(b[to].to_u32()) || b[to] == '.') { to += 1 }
+    b[from..to]
+}
+
+priv fn Reader.digits(mut r: Reader, b: [u8]) -> f64 fails { No } {
+    if r.at + 2 < b.len() && b[r.at] == '0' && lower(b[r.at + 1]) == 'x' && std.text.is_ascii_hexdigit(b[r.at + 2]) { return r.hex(b)? }
+    let kept: [u8; 64] = [0; 64]
+    let (n, run, point) = (0u64, 0u64, false)
+    while r.at < b.len() {
+        let c = b[r.at]
+        if digit(c.to_u32()) { run += 1 } else if c == '.' && !point { point = true } else if c == ',' && !point && run > 0 && run <= 3 && groups(b, r.at) { run = 0; r.at += 1; continue } else { break }
+        if n == DIGITS { fail No {} }
+        kept[n] = c
+        n += 1
+        r.at += 1
+    }
+    // `2e3`, but not the `e` of `2e`.
+    if r.at + 1 < b.len() && lower(b[r.at]) == 'e' {
+        let signed = b[r.at + 1] == '-' || b[r.at + 1] == '+'
+        let from = r.at + (if signed { 2 } else { 1 })
+        if from < b.len() && digit(b[from].to_u32()) {
+            let to = from
+            while to < b.len() && digit(b[to].to_u32()) { to += 1 }
+            if n + to - r.at > DIGITS { fail No {} }
+            for i in r.at..to { kept[n] = b[i]; n += 1 }
+            r.at = to
+        }
+    }
+    std.num.parse_f64_bytes(kept[..n]) catch { std.Malformed { .. } => fail No {} }
+}
+
+/// Whether the comma at `at` has three digits after it and no more.
+priv fn groups(b: [u8], at: u64) -> bool {
+    let to = at + 1
+    while to < b.len() && digit(b[to].to_u32()) { to += 1 }
+    to == at + 4
+}
+
+priv fn Reader.hex(mut r: Reader, b: [u8]) -> f64 fails { No } {
+    r.at += 2
+    let x: f64 = 0.0
+    while r.at < b.len() && std.text.is_ascii_hexdigit(b[r.at]) {
+        let c = lower(b[r.at])
+        x = x * 16.0 + (if c >= 'a' { c - 'a' + 10 } else { c - '0' }).to_f64()
+        r.at += 1
+    }
+    r.did = true
+    x
+}
+
+/// Up to here every whole number is exact.
+priv const EXACT: f64 = 9007199254740992.0
+
+/// Writes `x` as people do, with at most `places` after the point; what is far
+/// too large or small for that with an exponent. The last digits of the
+/// arithmetic are left off, so that 0.1 + 0.2 is 0.3.
+fn number(mut out: str, x: f64, places: i64) {
+    let size = x.abs()
+    if x == 0.0 { out.push("0"); return }
+    if size >= 1e15 || size < 1e-6 {
+        if size >= 1e15 && size < EXACT && std.f64.fract(x) == 0.0 { std.text.push_f64_trimmed(mut out, x, 0) } else { powered(mut out, x) }
+        return
+    }
+    // 14 digits in all, and as many more as there are zeros after the point.
+    let whole = std.f64.floor(std.f64.log10(size)).to_i64() + 1
+    std.text.push_f64_trimmed(mut out, x, std.num.clamp(std.num.min(14 - whole, if whole > 0 { places } else { places - whole }), 0, 18).to_u8())
+}
+
+/// Writes `x` with an exponent, which says that not all of it is there. `out` is empty.
+priv fn powered(mut out: str, x: f64) {
+    std.text.push_f64_sci(mut out, x, 12)
+    let kept: [u8; 32] = [0; 32]
+    let n = std.num.min(out.len(), 32)
+    for i in 0..n { kept[i] = out.byte(i) }
+    out.clear()
+    let b = kept[..n]
+    let e = b.find_byte(0, n, 'e')
+    let to = e
+    while to > 0 && b[to - 1] == '0' { to -= 1 }
+    if to > 0 && b[to - 1] == '.' { to -= 1 }
+    for c in b[..to] { push_sign(mut out, c) }
+    out.push(if b[e + 1] == '-' { "e-" } else { "e" })
+    let from = e + 1
+    while from + 1 < b.len() && !digit(b[from].to_u32()) || from + 1 < b.len() && b[from] == '0' { from += 1 }
+    for c in b[from..] { push_sign(mut out, c) }
+}
+
+@derive(Copy, Eq)
+priv enum Kind { Length, Weight, Heat, Room, Time, Data, Speed, Ground }
+
+/// A unit by its names, in small letters with bars between; `size` and `zero`
+/// make of a number the same in the first unit of its kind.
+priv struct Unit { names: [u8], said: str, kind: Kind, size: f64, zero: f64 = 0.0 }
+
+priv const UNITS: [Unit; 53] = [
+    Unit { names: b"m|meter|meters|metre|metres", said: "m", kind: .Length, size: 1.0 }
+    Unit { names: b"km|kilometer|kilometers|kilometre|kilometres", said: "km", kind: .Length, size: 1000.0 }
+    Unit { names: b"cm|centimeter|centimeters|centimetre|centimetres", said: "cm", kind: .Length, size: 0.01 }
+    Unit { names: b"mm|millimeter|millimeters|millimetre|millimetres", said: "mm", kind: .Length, size: 0.001 }
+    Unit { names: b"mi|mile|miles", said: "mi", kind: .Length, size: 1609.344 }
+    Unit { names: b"yd|yard|yards", said: "yd", kind: .Length, size: 0.9144 }
+    Unit { names: b"ft|foot|feet", said: "ft", kind: .Length, size: 0.3048 }
+    Unit { names: b"in|inch|inches", said: "in", kind: .Length, size: 0.0254 }
+    Unit { names: b"nmi|nautical mile|nautical miles", said: "nmi", kind: .Length, size: 1852.0 }
+    Unit { names: b"kg|kilo|kilos|kilogram|kilograms", said: "kg", kind: .Weight, size: 1.0 }
+    Unit { names: b"g|gram|grams", said: "g", kind: .Weight, size: 0.001 }
+    Unit { names: b"mg|milligram|milligrams", said: "mg", kind: .Weight, size: 0.000001 }
+    Unit { names: b"t|tonne|tonnes", said: "t", kind: .Weight, size: 1000.0 }
+    Unit { names: b"lb|lbs|pound|pounds", said: "lb", kind: .Weight, size: 0.45359237 }
+    Unit { names: b"oz|ounce|ounces", said: "oz", kind: .Weight, size: 0.028349523125 }
+    Unit { names: b"st|stone|stones", said: "st", kind: .Weight, size: 6.35029318 }
+    Unit { names: b"k|kelvin", said: "K", kind: .Heat, size: 1.0 }
+    Unit { names: b"c|\xc2\xb0c|celsius|centigrade", said: "°C", kind: .Heat, size: 1.0, zero: 273.15 }
+    Unit { names: b"f|\xc2\xb0f|fahrenheit", said: "°F", kind: .Heat, size: 0.5555555555555556, zero: 459.67 }
+    Unit { names: b"l|liter|liters|litre|litres", said: "L", kind: .Room, size: 1.0 }
+    Unit { names: b"ml|milliliter|milliliters|millilitre|millilitres", said: "mL", kind: .Room, size: 0.001 }
+    Unit { names: b"cup|cups", said: "cups", kind: .Room, size: 0.2365882365 }
+    Unit { names: b"tbsp|tablespoon|tablespoons", said: "tbsp", kind: .Room, size: 0.01478676478125 }
+    Unit { names: b"tsp|teaspoon|teaspoons", said: "tsp", kind: .Room, size: 0.00492892159375 }
+    Unit { names: b"fl oz|floz|fluid ounce|fluid ounces", said: "fl oz", kind: .Room, size: 0.0295735295625 }
+    Unit { names: b"pt|pint|pints", said: "pt", kind: .Room, size: 0.473176473 }
+    Unit { names: b"qt|quart|quarts", said: "qt", kind: .Room, size: 0.946352946 }
+    Unit { names: b"gal|gallon|gallons", said: "gal", kind: .Room, size: 3.785411784 }
+    Unit { names: b"s|sec|secs|second|seconds", said: "s", kind: .Time, size: 1.0 }
+    Unit { names: b"ms|millisecond|milliseconds", said: "ms", kind: .Time, size: 0.001 }
+    Unit { names: b"min|mins|minute|minutes", said: "min", kind: .Time, size: 60.0 }
+    Unit { names: b"h|hr|hrs|hour|hours", said: "h", kind: .Time, size: 3600.0 }
+    Unit { names: b"d|day|days", said: "days", kind: .Time, size: 86400.0 }
+    Unit { names: b"week|weeks|wk", said: "weeks", kind: .Time, size: 604800.0 }
+    Unit { names: b"b|byte|bytes", said: "B", kind: .Data, size: 1.0 }
+    Unit { names: b"kb|kilobyte|kilobytes", said: "kB", kind: .Data, size: 1e3 }
+    Unit { names: b"mb|megabyte|megabytes", said: "MB", kind: .Data, size: 1e6 }
+    Unit { names: b"gb|gigabyte|gigabytes", said: "GB", kind: .Data, size: 1e9 }
+    Unit { names: b"tb|terabyte|terabytes", said: "TB", kind: .Data, size: 1e12 }
+    Unit { names: b"kib", said: "KiB", kind: .Data, size: 1024.0 }
+    Unit { names: b"mib", said: "MiB", kind: .Data, size: 1048576.0 }
+    Unit { names: b"gib", said: "GiB", kind: .Data, size: 1073741824.0 }
+    Unit { names: b"tib", said: "TiB", kind: .Data, size: 1099511627776.0 }
+    Unit { names: b"kbit|kilobit|kilobits", said: "kbit", kind: .Data, size: 125.0 }
+    Unit { names: b"mbit|megabit|megabits", said: "Mbit", kind: .Data, size: 125000.0 }
+    Unit { names: b"gbit|gigabit|gigabits", said: "Gbit", kind: .Data, size: 125000000.0 }
+    Unit { names: b"tbit|terabit|terabits", said: "Tbit", kind: .Data, size: 125000000000.0 }
+    Unit { names: b"m/s|mps", said: "m/s", kind: .Speed, size: 1.0 }
+    Unit { names: b"km/h|kmh|kph", said: "km/h", kind: .Speed, size: 0.2777777777777778 }
+    Unit { names: b"mph|mi/h", said: "mph", kind: .Speed, size: 0.44704 }
+    Unit { names: b"m2|sqm|m\xc2\xb2", said: "m²", kind: .Ground, size: 1.0 }
+    Unit { names: b"sqft|ft2|sq ft|ft\xc2\xb2|square feet", said: "ft²", kind: .Ground, size: 0.09290304 }
+    Unit { names: b"acre|acres", said: "acres", kind: .Ground, size: 4046.8564224 }
+]
+
+priv fn unit(name: [u8]) -> Option<u64> {
+    if name.len() == 0 { return .None }
+    // `Mb` is megabits; `mb` and `MB` are megabytes.
+    if name.len() == 2 && name[1] == 'b' {
+        match name[0] { 'K' => { return unit(b"kbit") }, 'M' => { return unit(b"mbit") }, 'G' => { return unit(b"gbit") }, 'T' => { return unit(b"tbit") }, _ => {} }
+    }
+    for i in 0..UNITS.len() {
+        let all = UNITS[i].names
+        let from: u64 = 0
+        while from < all.len() {
+            let to = all.find_byte(from, all.len(), '|')
+            if is(name, all[from..to]) { return .Some(i) }
+            from = to + 1
+        }
+    }
+    .None
+}
+
+/// Where the last ` in `, ` to ` or ` as ` begins.
+priv fn joint(b: [u8]) -> Option<u64> {
+    let at = b.len()
+    while at > 4 {
+        at -= 1
+        if b[at] != ' ' || b[at - 3] != ' ' { continue }
+        let word = b[at - 2..at]
+        if is(word, b"in") || is(word, b"to") || is(word, b"as") { return .Some(at - 3) }
+    }
+    .None
+}
+
+/// Whether `b` asks for a number in another unit, and the answer.
+priv fn converted(b: [u8], mut out: str) -> bool {
+    let .Some(at) = joint(b) else { return false }
+    let (left, to) = (trim(b[..at]), trim(b[at + 4..]))
+    if is(to, b"hex") { return based(left, 16, mut out) }
+    if is(to, b"binary") || is(to, b"bin") { return based(left, 2, mut out) }
+    let .Some(there) = unit(to) else { return false }
+    // The unit is what follows the last digit or bracket. That of `5 m2` has one itself.
+    for spare in [0u64, 1] {
+        let end = if left.len() > spare { left.len() - spare } else { return false }
+        let from = end
+        while from > 0 && !digit(left[from - 1].to_u32()) && left[from - 1] != ')' { from -= 1 }
+        let .Some(here) = unit(trim(left[from..])) else { continue }
+        if UNITS[here].kind != UNITS[there].kind { return false }
+        let r = Reader {}
+        let n = r.whole(left[..from]) catch { No {} => return false }
+        let x = (n + UNITS[here].zero) * UNITS[here].size / UNITS[there].size - UNITS[there].zero
+        if !std.f64.is_finite(x) { return false }
+        number(mut out, if UNITS[there].kind == .Heat && x.abs() < 1e-12 { 0.0 } else { x }, 6)
+        out.push(" ")
+        out.push(UNITS[there].said)
+        return true
+    }
+    false
+}
+
+/// A whole number in another base.
+priv fn based(left: [u8], base: u64, mut out: str) -> bool {
+    let r = Reader {}
+    let n = r.whole(left) catch { No {} => return false }
+    if n < 0.0 || n >= EXACT || std.f64.fract(n) != 0.0 { return false }
+    out.push(if base == 16 { "0x" } else { "0b" })
+    let (x, top) = (n.to_u64(), 1u64)
+    while x / top >= base { top *= base }
+    while top > 0 {
+        let d = x / top % base
+        push_digit(mut out, d)
+        top /= base
+    }
+    true
+}
+
+priv const SIGNS: str = "0123456789abcdef"
+/// One of those of a number.
+priv fn push_sign(mut out: str, c: u8) { if digit(c.to_u32()) { push_digit(mut out, (c - '0').to_u64()) } else { out.push(if c == '-' { "-" } else { "." }) } }
+priv fn push_digit(mut out: str, d: u64) { out.push(SIGNS[d..d + 1]) }

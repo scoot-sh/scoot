@@ -18,5 +18,7 @@ the gallery (`--looks`). `rank`, `exec`, `history` and `kept` are the core that 
 - The switcher asks for pictures only of the cards in sight, and only while it is. Its first frame waits for them for 80 ms at
   most. `bench/launch/launch-shots.py` measures it: 64 windows of half a 1920 by 1080 screen cost scoot 38 ms and the switcher
   20 ms of processor time for an opening that is held, and nothing while nothing changes.
+- `sum` answers what is typed, without memory, in the one row that no search finds (`Ui.answers`). An answer is copied by `copy`, a
+  process of its own (`--copy`): on Wayland whoever copied must be there for each paste. The panel goes once that says it has the clipboard.
 - When a start fails, the panel and the answer say why.
 - `pkg/fuzzy` is not used: it orders matches otherwise than Rust.

@@ -182,6 +182,21 @@ pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b
     }
 }
 
+/// How large what is said at a row's end is beside its name, in hundredths.
+const ASIDE: f32 = 85.0
+
+/// A few words at the end of a row, small and on the line of its name. The room
+/// that takes, with what keeps the name from it.
+pub fn aside(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], chosen: bool, s: Skin) -> i64 needs { std.os.Libc } {
+    let run = scootui.draw.text.Run { em: b.em * ASIDE / 100.0, weight: s.weight }
+    let (room, wide) = (b.room(), text.measure(said, run))
+    // A name needs the most of a narrow row.
+    if wide * 2 > room.w { return 0 }
+    let clip = scootui.draw.geom.Rect { x: room.x, y: 0, w: room.w, h: on.height }
+    text.draw(mut on, said, run, 0.0, room.right() - wide, b.rect.y + text.baseline(b.em, b.rect.h), scootui.draw.layer.solid(if chosen { s.on_selection } else { s.dim }), clip)
+    wide + inset(b.em)
+}
+
 /// How far a wash of an app's color reaches into a row, and its strength.
 pub fn wash_reach(width: i64) -> i64 { width * scootui.draw.measure.WASH_REACH_PCT / 100 }
 pub const WASH: u32 = scootui.draw.measure.WASH_ALPHA

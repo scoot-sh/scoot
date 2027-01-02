@@ -1,0 +1,336 @@
+/// The question whether to quit: how it looks, and who may answer it.
+namespace scoot.question
+
+/// The columns and rows of a print that have anything of `part`.
+priv fn bounds(p: Print, part: [u8]) -> scoot.world.Rect {
+    let r = scoot.world.Rect {}
+    for y in 0..p.h { for x in 0..p.w { if part[(y * p.w + x).to_u64()] > 0 { r = r.around(scoot.world.Rect.sized(x, y, 1, 1)) } } }
+    r
+}
+
+test "the words have as much room on the right as on the left, at every scale" {
+    for k in [2i64, 3, 4, 8] {
+        let p = Print.of(WIDE * k / 2, HIGH * k / 2)
+        for r in [bounds(p, p.soft), bounds(p, p.strong)] { assert r.x0 * 2 >= 24 * k && r.x1 * 2 <= (WIDE - 24) * k && r.y0 * 2 > 20 * k && r.y1 * 2 < (HIGH - 18) * k }
+        // The longest line goes as far as it may.
+        assert bounds(p, p.soft).x1 * 2 > (WIDE - 30) * k
+    }
+}
+
+test "it is whole on every output, and never larger than it was made" {
+    assert fitted(1920, 1080) == (WIDE, HIGH) && fitted(WIDE + 2 * MARGIN, HIGH + 2 * MARGIN) == (WIDE, HIGH)
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
+        let (w, h) = (t.pick(3000).to_i64() + 1, t.pick(3000).to_i64() + 1)
+        let (wide, high) = fitted(w, h)
+        wide >= 1 && high >= 1 && wide <= WIDE && high <= HIGH && (w < 26 || wide <= w - 2 * MARGIN) && (h < 26 || high <= h - 2 * MARGIN)
+    }) == ""
+    // Nothing of it is too small to be painted.
+    for (w, h) in [(1i64, 1i64), (1, 40), (40, 1), (7, 3)] { assert Print.of(w, h).strong.len() == (w * h).to_u64() }
+}
+
+priv fn light_of(c: u32) -> f64 {
+    let sum: f64 = 0.0
+    for (at, part) in [(16u32, 0.2126f64), (8, 0.7152), (0, 0.0722)] {
+        let v = (c >> at & 255).to_f64() / 255.0
+        sum += part * (if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) })
+    }
+    sum
+}
+
+test "its words are read on any color" {
+    for n in 0u32..256 {
+        for paper in [n << 16 | n << 8 | n, n << 16, n << 8, n, 0x15131a, 0xf5f1f4] {
+            let i = Inks.on(paper)
+            assert i.paper == 0xff00_0000 | paper
+            for (ink, least) in [(i.strong, 3.5f64), (i.soft, 2.7)] {
+                let (a, b) = (light_of(ink), light_of(paper))
+                assert (std.f64.max(a, b) + 0.05) / (std.f64.min(a, b) + 0.05) > least
+            }
+        }
+    }
+    // On the looks that scoot comes with.
+    for paper in [0x15131au32, 0xf5f1f4] {
+        let (a, b) = (light_of(Inks.on(paper).soft), light_of(paper))
+        assert (std.f64.max(a, b) + 0.05) / (std.f64.min(a, b) + 0.05) > 7.0
+    }
+}
+
+namespace scoot.world
+
+/// Where the card is on output `o`, with its frame.
+priv fn card(w: World, o: u64) -> Option<Rect> {
+    let pieces: Vec<Piece> = []
+    w.scene(o, mut pieces)
+    if pieces.find_index({ p => !p.spot.is_some() && p.key == key_for(0, 60) }) is .Some(i) { .Some(pieces[i].whole) } else { .None }
+}
+
+priv fn level(a: i64, b: i64) -> bool { a - b <= 2 && b - a <= 2 }
+
+test "the question is in the middle of every output, over all else, and leaves nothing behind" {
+    let e = up()
+    let _ = e.w.add_output("B", 2000, 1000, 180, .None)
+    e.w.set_look(Look { radius: 12, glow: 0.5f32, shadow: .Soft })
+    assert e.go() == "" && card(e.w, 0) is .None
+    e.w.changed = false
+    e.w.ask_to_quit(true)
+    assert e.w.changed
+    for o in 0..e.w.outputs.len() {
+        let .Some(r) = card(e.w, o) else { std.r#test.fail_msg("no card"); return }
+        let all = e.w.screen(o)
+        assert all.covers(r) && level(r.x0, all.x1 - r.x1) && level(r.y0, all.y1 - r.y1)
+        let pieces: Vec<Piece> = []
+        e.w.scene(o, mut pieces)
+        assert pieces[pieces.len() - 1].key == key_for(0, 60)
+    }
+    let p = scoot.plan.Plan.new()
+    p.next(mut e.w, 0)
+    assert e.w.art.images.any({ i => i.of is .Card })
+    e.w.changed = false
+    e.w.ask_to_quit(false)
+    assert e.w.changed && card(e.w, 0) is .None && !e.w.art.images.any({ i => i.of is .Card })
+}
+
+test "a look without frame, corners and shadow has a plain card" {
+    let e = up()
+    for look in [Look { ring: 0 }, Look { own: [0x00ff_ffff, 0] }, Look { ring: 3, radius: 400 }] {
+        e.w.set_look(look)
+        e.w.ask_to_quit(true)
+        assert e.go() == ""
+        let p = scoot.plan.Plan.new()
+        p.next(mut e.w, 0)
+        let .Some(k) = e.w.art.images.find_index({ i => i.of is .Card }) else { std.r#test.fail_msg("no card"); return }
+        let i: view scoot.art.Image = e.w.art.images[k]
+        let middle = ((i.h / 2 * i.w + 8) * 4).to_u64()
+        assert std.bytes.load_u32_le(i.pixels, middle) == look.background
+        e.w.ask_to_quit(false)
+    }
+}
+
+namespace scoot.server
+
+const E: u32 = 18
+const SHIFT: u32 = 42
+
+/// The keys that quit, pressed and let go.
+priv fn Room.asks(mut r: Room) needs { Machine, std.Unsafe } {
+    r.house.server.press(scoot.keys.SUPER, true)
+    r.house.server.press(SHIFT, true)
+    r.tap(E)
+    r.house.server.press(SHIFT, false)
+    r.house.server.press(scoot.keys.SUPER, false)
+}
+
+test "the keys that quit ask first, and only Enter says yes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.asks()
+        assert r.house.server.world.asks_quit && !r.house.server.quit
+        let _ = r.heard()
+        // Once more asks no louder, and is no answer.
+        r.asks()
+        assert r.house.server.world.asks_quit && !r.house.server.quit && r.heard() == 4
+        // Any key says no, and nobody else has it.
+        for key in [ESCAPE, X] {
+            r.asks()
+            let _ = r.heard()
+            r.tap(key)
+            assert !r.house.server.world.asks_quit && !r.house.server.quit && r.heard() == 0
+            r.tap(key)
+            assert r.heard() == 2
+        }
+        // With nothing asked Enter is the window's.
+        r.tap(RETURN)
+        assert !r.house.server.quit && r.heard() == 2
+        r.asks()
+        let _ = r.heard()
+        r.tap(RETURN)
+        assert r.house.server.quit && r.heard() == 0
+        r.close()
+    } }
+}
+
+test "what is bound to a key is done, and says no as well" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[binds]\n\"super+Return\" = \"toggle-floating\"\n")?
+        r.asks()
+        r.house.server.press(scoot.keys.SUPER, true)
+        assert r.house.server.world.asks_quit
+        r.tap(RETURN)
+        r.house.server.press(scoot.keys.SUPER, false)
+        let w = r.house.server.world.windows[0].id
+        assert !r.house.server.world.asks_quit && !r.house.server.quit && r.house.server.world.layout.is_floating(scoot_core.WindowId { n: w })
+        r.close()
+    } }
+}
+
+test "a click says no, and the window under it does not hear of it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        for (asked, buttons) in [(true, 0u64), (false, 2)] {
+            if asked { r.asks() }
+            for down in [true, false] { r.house.server.feel(.Button { button: 0x110, down }) }
+            assert r.counts(13, [3, 99])[0] == buttons && !r.house.server.world.asks_quit && !r.house.server.quit
+        }
+        r.close()
+    } }
+}
+
+test "a question that nobody can see is taken back" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        let id = r.house.server.world.outputs[0].id
+        r.asks()
+        r.house.server.power(id, false)
+        r.house.run()
+        assert !r.house.server.world.asks_quit
+        // Nor is it asked in the dark.
+        r.asks()
+        assert !r.house.server.world.asks_quit && !r.house.server.quit
+        r.house.server.power(id, true)
+        // The keyboard went to another terminal, or window.
+        r.asks()
+        assert r.house.server.world.asks_quit
+        r.house.server.let_go()
+        assert !r.house.server.world.asks_quit
+        // A password may be typed next.
+        r.asks()
+        r.house.server.world.shut()
+        r.house.run()
+        assert !r.house.server.world.asks_quit
+        r.asks()
+        r.tap(RETURN)
+        assert !r.house.server.world.asks_quit && !r.house.server.quit
+        r.close()
+    } }
+}
+
+test "a locker that is on its way takes the question back" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[lock]\ncommand = [\"sleep\", \"5\"]\n")?
+        r.asks()
+        assert r.house.server.world.asks_quit
+        let _ = r.house.server.lock()?
+        // Within the same turn: a password may end with Enter.
+        r.tap(RETURN)
+        assert !r.house.server.world.asks_quit && !r.house.server.quit
+        r.asks()
+        assert !r.house.server.world.asks_quit
+        r.close()
+    } }
+}
+
+test "who asks by the socket quits at once, and its keys are keys" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        h.server.begin(scoot.options.usual(), .None, 1)
+        let _ = h.asks("{\"type\":\"key\",\"keys\":\"super+shift+e\"}")?
+        assert h.server.world.asks_quit && !h.server.quit
+        let _ = h.asks("{\"type\":\"key\",\"keys\":\"Escape\"}")?
+        assert !h.server.world.asks_quit && !h.server.quit
+        let _ = h.asks("{\"type\":\"action\",\"action\":\"quit\"}")?
+        assert h.server.quit && !h.server.world.asks_quit
+        h.close()
+    } }
+}
+
+test "Enter with a modifier is no yes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        for modifier in [SHIFT, 29u32, 56] {
+            r.asks()
+            r.house.server.press(modifier, true)
+            r.tap(RETURN)
+            r.house.server.press(modifier, false)
+            assert !r.house.server.world.asks_quit && !r.house.server.quit
+        }
+        r.close()
+    } }
+}
+
+test "a pen that taps says no, and under the question nothing is pressed or scrolls" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        r.house.server.feel(.Tablet { tablet: scoot.pen.Tablet { id: 9 } })
+        let tool = scoot.pen.Tool {}
+        r.house.server.feel(.Pen { tool, x: 50.0, y: 50.0, how: .Near { tablet: 9, axes: scoot.pen.Axes {} } })
+        let roll = scoot.wheel.Wheel { turns: [scoot.wheel.Turn { by: .Some(2560) }, scoot.wheel.Turn {}] }
+        for (asked, buttons, rolls) in [(true, 0u64, 0u64), (false, 2, 1)] {
+            let _ = r.heard()
+            if asked { r.asks() }
+            r.house.server.feel(.Wheel { wheel: roll })
+            assert r.house.server.world.asks_quit == asked
+            for down in [true, false] { r.house.server.feel(.Pen { tool, x: 50.0, y: 50.0, how: .Tip { down } }) }
+            assert r.counts(13, [3, 4]) == [buttons, rolls] && !r.house.server.world.asks_quit && !r.house.server.quit
+        }
+        r.close()
+    } }
+}
+
+test "what a hand asked an agent does not answer" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.asks()
+        let _ = r.heard()
+        for key in [X, RETURN] {
+            let ours = r.house.server.strike(.Socket, key, key)
+            r.house.server.lift(.Socket, key, false)
+            assert !ours && r.house.server.world.asks_quit && !r.house.server.quit && r.heard() == 2
+        }
+        r.tap(ESCAPE)
+        assert !r.house.server.world.asks_quit
+        // A hand answers an agent, and an agent itself.
+        for by in [scoot.grip.Source.Socket, .Hand] {
+            for key in [scoot.keys.SUPER, SHIFT, E] { let _ = r.house.server.strike(.Socket, key, key) }
+            for key in [E, SHIFT, scoot.keys.SUPER] { r.house.server.lift(.Socket, key, false) }
+            assert r.house.server.world.asks_quit
+            let _ = r.house.server.strike(by, X, X)
+            r.house.server.lift(by, X, false)
+            assert !r.house.server.world.asks_quit
+        }
+        r.close()
+    } }
+}
+
+test "a person from afar answers with another keyboard than asked" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.remote.binds = true
+        for key in [scoot.keys.SUPER, SHIFT, E] { let _ = r.house.server.strike(.Device(1), key, key) }
+        r.house.server.unhand(.Device(1))
+        assert r.house.server.world.asks_quit
+        let _ = r.heard()
+        assert r.house.server.strike(.Device(2), RETURN, RETURN)
+        assert r.house.server.quit && r.heard() == 0
+        r.close()
+    } }
+}
+
+test "fingers that scroll when the question comes are still lifted, and those that come later never heard of" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        let moved = scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER), turns: [scoot.wheel.Turn { by: .Some(2560) }, scoot.wheel.Turn {}] }
+        let over = scoot.wheel.Wheel { source: moved.source, turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] }
+        for source in [scoot.wl_pointer.AXIS_SOURCE_CONTINUOUS, scoot.wl_pointer.AXIS_SOURCE_FINGER] {
+            if r.house.server.world.asks_quit { r.tap(ESCAPE) }
+            moved.source = .Some(source)
+            over.source = .Some(source)
+            r.house.server.feel(.Wheel { wheel: moved })
+            r.asks()
+            // Told of the movement before it, and of the end.
+            r.house.server.feel(.Wheel { wheel: moved })
+            r.house.server.feel(.Wheel { wheel: over })
+            assert r.counts(13, [4, 7]) == [1, 1]
+        }
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.tap(ESCAPE)
+        r.house.server.feel(.Wheel { wheel: moved })
+        r.house.server.feel(.Wheel { wheel: over })
+        assert r.counts(13, [4, 7]) == [0, 0]
+        r.house.server.feel(.Wheel { wheel: moved })
+        assert r.counts(13, [4, 7]) == [1, 0]
+        r.close()
+    } }
+}

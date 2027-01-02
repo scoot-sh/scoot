@@ -84,9 +84,9 @@ what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a f
 1. libinput, the host, `scoot msg key` or a remote device all come to `Server.strike` with who they are
    (`grip.Source`). `grip` knows who holds what; a key held twice is told once.
 2. A terminal switch goes first. Then xkbcommon takes the key (`keys`), and says the modifiers and what it gives alone.
-3. `Server.grabbed` asks, in this order: the open switcher, the key bindings (`bind`), the shortcuts that programs
-   registered. Behind a lock only bindings that say so are run. While a locker starts, keys go to nobody, so that a password
-   typed too soon is seen by no one.
+3. `Server.grabbed` asks, in this order: the question before quitting (`question`), the open switcher, the key bindings
+   (`bind`), the shortcuts that programs registered. Behind a lock only bindings that say so are run. While a locker
+   starts, keys go to nobody, so that a password typed too soon is seen by no one.
 4. What nobody took goes to the client with the keyboard, or first to an input method (`ime`).
 5. Going up, it is forgotten by whoever took it down. A device that vanishes lets go of all it held.
 

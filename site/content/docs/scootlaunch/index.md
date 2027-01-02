@@ -49,6 +49,8 @@ hides an id across them), and caches the index under
 - Opens the panel (bare `scootlaunch`): the search field and the
   ranked, match-highlighted list. Keys and theming are in [The
   panel](./panel.md). Picking launches the entry and exits 0.
+- Answers sums, percentages and unit conversions typed into the panel;
+  Enter copies the answer. See [Sums and units](./panel.md#sums-and-units).
 - Chooses the desktop's look and its wallpaper (`--looks`, what
   `scoot look pick` and `Super+Shift+P` open): a column per look, the
   focus previewed live on the desktop. See [The look picker](./looks.md).
