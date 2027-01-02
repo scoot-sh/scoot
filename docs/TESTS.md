@@ -36,7 +36,7 @@ caused it.
 | Command | What a pass says |
 |---|---|
 | `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept. Blood 0.0.22 kept wrong ones after an edit that swaps two things of a kind; 0.0.24 did in none of 160 steps of `bench/cache-edits.py` (0.0.22: 9 of 30), and 0.0.23 in none of 39 edits of our own code. That is no proof, so only a pass from nothing is noted. **For your desk only** |
-| `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
+| `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this: the merge queue and the night run it. A pull request's CI starts from nothing too, but runs only the packages that the change can reach (`--without`; `dev/ci.md`, "What bloodtest picks") |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
 | `scripts/test_blood_build.sh` | `blood-build` builds what a change touched, in every program, leaves the others alone, and fails when it should: each kind of change once, from a source to the linker, a program that was spoiled, that Blood's store is read ahead and no reader is left, and that neither Blood nor the reader outlives a script that is told to end |

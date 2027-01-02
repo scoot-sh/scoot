@@ -381,6 +381,48 @@ test "a pointer may be one pixel of a color, as large as its client says" {
     }
 }
 
+test "of a pointer that is piled up of many parts the lowest are not drawn" {
+    provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
+        let w = World.new(1280, 800)
+        w.keymap = -1
+        let fd = noise(1)?
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        w.point(1, 60.0, 40.0)
+        let (b, own) = (g.fresh(), g.fresh() + 1)
+        scoot.ask.wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(mut g.out, PIXELS, b, std.u32.MAX / 2, 0, 0, std.u32.MAX / 2)
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, own)
+        // The lowest is at the right edge of the screen, the others are over all the rest.
+        for i in 0u32..21 {
+            let (part, sub, v) = (g.fresh() + 2 + i * 3, g.fresh() + 3 + i * 3, g.fresh() + 4 + i * 3)
+            scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, part)
+            scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, part, own)
+            scoot.ask.wl_subsurface_set_position(mut g.out, sub, if i == 0 { 1140 } else { -60 }, -40)
+            scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, part)
+            scoot.ask.wp_viewport_set_destination(mut g.out, v, if i == 0 { 80 } else { 1200 }, 800)
+            scoot.ask.wl_surface_attach(mut g.out, part, b, 0, 0)
+            scoot.ask.wl_surface_commit(mut g.out, part)
+        }
+        scoot.ask.wl_surface_attach(mut g.out, own, b, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, own)
+        scoot.ask.wl_pointer_set_cursor(mut g.out, POINTER, w.seat.entered, own, 0, 0)
+        g.say(mut w)
+        let p = scoot.paint.Painter.new(1280, 800)
+        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
+        p.draw(mut w)
+        let before = p.frame.clone()
+        // Its place is that of what is drawn.
+        let r = p.stamp(mut w, mut shapes)
+        assert "${r.x0} ${r.y0} ${r.x1} ${r.y1}" == "0 0 1200 800"
+        assert !w.clients[0].failed
+        assert pixel(p, 1250, 9) == std.bytes.load_u32_le(before, (9 * 1280 + 1250) * 4) & 0xffffff
+        assert pixel(p, 100, 9) != std.bytes.load_u32_le(before, (9 * 1280 + 100) * 4) & 0xffffff
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
 /// Two buffers of a screen that gives them back when it likes: each it is
 /// given must be the frame as it is, with the pointer on it.
 priv fn points_well(seed: u64, mut compared: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {

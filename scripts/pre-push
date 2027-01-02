@@ -108,7 +108,7 @@ SELF_TESTS = {
     "scripts/check-pr-title": "scripts/test_check_pr_title.py",
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
     "scripts/ci-programs": "scripts/test_ci_programs.py",
-    "scripts/bloodtest-audit": "scripts/test_bloodtest_audit.py",
+    "scripts/bloodtest-picks": "scripts/test_bloodtest_picks.py",
     "scripts/night-jobs": "scripts/test_night_jobs.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
@@ -261,8 +261,10 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
         return steps
     if ".github/workflows/ci.yml" in paths:  # its tests read these too
         paths = [*paths, "scripts/check-ci-filters.py"]
-    # The tests run git in repositories of their own.
-    test_env = {k: v for k, v in os.environ.items() if k != "GIT_INDEX_FILE"}
+    # The tests run git in repositories of their own. Git names this one to its
+    # hooks when the push is from a linked worktree, and then they would commit here.
+    ours = subprocess.run(["git", "rev-parse", "--local-env-vars"], cwd=root, stdout=subprocess.PIPE, text=True, check=True).stdout.split()
+    test_env = {k: v for k, v in os.environ.items() if k not in ours}
     for test in dict.fromkeys(SELF_TESTS.values()):
         triggers = [test, *(s for s, t in SELF_TESTS.items() if t == test)]
         if any(t in paths for t in triggers) and (root / test).is_file():

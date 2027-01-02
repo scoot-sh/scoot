@@ -48,6 +48,21 @@ try "with an option too" 0 5 --timeout 60
 try "one half" 0 3 --half 1 --timeout 60
 try "the other half has all the rest" 0 2 --half 2 --timeout 60
 try "a half that is not there" 1 0 --half 3
+# The packages that a file names stay out, and nothing else does.
+without() { printf '%s\n' "${@:4}" >"$dir/without"; try "$1" "$2" "$3" --without "$dir/without"; }
+without "without one package" 0 4 new
+without "without scoot, which is two groups" 0 2 scoot
+without "a name that only begins alike leaves nothing out" 0 5 scootb ne
+echo new >"$dir/without"
+try "a name that no test has, without one package" 1 0 --without "$dir/without" -k nobody
+without "an empty list leaves nothing out" 0 5
+without "without any it says so, and that is no failure" 0 0 scoot scootbar new
+grep -q '^not run, as --without names them: scoot scootbar new$' "$dir/out" || { bad=1; echo "FAILED: it does not say what it left out"; }
+try "a list that is not there" 1 0 --without "$dir/none"
+try "one half without a package of it" 0 3 --half 1 --without <(echo scootbar)
+sed -i 's/two() + 1 == 3/two() + 1 == 4/' scoot/a_tests.blood
+without "what is left still fails" 1 3 new
+sed -i 's/two() + 1 == 4/two() + 1 == 3/' scoot/a_tests.blood
 # How many groups run at once is for the memory that there is, also when a cgroup has less
 # than the machine. A `blood` that notes when it begins and ends stands before the real one.
 mkdir "$dir/bin" "$dir/group" "$dir/group/inner"

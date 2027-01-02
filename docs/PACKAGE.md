@@ -106,7 +106,7 @@ part of CI.
 
 ## CI
 
-On a pull request a change here starts the jobs `blood`, the audit and the lab, whose fidelity tests read the sources; in the merge
+On a pull request a change here starts the jobs `blood` and the lab, whose fidelity tests read the sources; in the merge
 queue also the packages, `nix-check` and the machines of the login and the lock (`dev/ci.md`). What of
 `src/` needs a file outside it, `scripts/check-ci-filters.py` reads from the sources: a shipped look (`looks/`), with which the
 tests draw, starts `blood`; what the packages bring from `resources/` and `packaging/` starts `blood-packages`, and `packaging/` also `blood-distro`; `flake.lock`,
@@ -114,9 +114,9 @@ tests draw, starts `blood`; what the packages bring from `resources/` and `packa
 
 | When | Job | Does | Runner minutes |
 |---|---|---|---|
-| each push to a pull request | `blood`, 2 jobs: 2 halves on arm64 | `blood check` and every test, from nothing; names, planted bugs still fit | 3.5 to 4 each, 7.5 in all |
+| each push to a pull request | `blood`, 2 jobs: 2 halves on arm64 | `blood check` and the tests that the change can reach ([`dev/ci.md`](../dev/ci.md), "What bloodtest picks"), from nothing; names, planted bugs still fit | 2 to 4 each |
 | the same, if what they are made of changed; in the merge queue and at night always | `blood-tools` | the tests of `blood-test` and `blood-build` | 2.5 |
-| merge queue and at night | `blood`, 4 jobs: x86-64 too | the same | 3 to 4.5 each, 16 in all |
+| merge queue and at night | `blood`, 4 jobs: x86-64 too | `blood check` and every test, from nothing | 3 to 4.5 each, 16 in all |
 | merge queue, if something of Blood changed, and at night; a pull request that changes what packages are made of | `blood-packages`, 4 jobs: `packages` and `clients` on arm64, `packages` (with the clients) and `machines` on x86-64 | builds, inspects and starts the packages; hostile clients for 50 s, 60 beside the packages; what the site says of flags and keys, and the smoke test; a login, the end of a session and the lock screen, each in a NixOS machine | 2 to 4 each, 12 in all |
 | pull request and merge queue, if `packaging/`, `nix/blood-distro.nix`, `nix/blood-portable-cc.nix` or their scripts changed | `blood-distro`, 4 jobs: `upgrade` and `systems` on each processor | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used, two systems at a time | 2.5 to 4.5 each, 14 in all |
 | at night ("What a night runs", below) | `blood-nightly.yml` | every planted bug in 6 parts that take about as long (`bench/plants`, TAKES), and those of the packages; in nine more jobs both provers, a desktop used for 40 minutes, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), a machine that sleeps in the middle of a login, `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 8 hours by the times of 2026-12-29, over in two; the two weekly jobs take 75 minutes more |

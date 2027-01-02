@@ -180,6 +180,15 @@ class Gate(unittest.TestCase):
         self.gate()
         self.assertIn("none", self.calls())
 
+    def test_the_check_scripts_tests_are_not_told_of_this_repository(self):
+        # As git does to the hook of a push from a linked worktree.
+        (self.repo / "scripts" / "test_check_repo_rules.py").write_text(
+            f"import os\nopen({str(self.log)!r}, 'a').write('told: ' + ' '.join(k for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR') if k in os.environ) + '.\\n')\n")
+        self.change("scripts/check-repo-rules", stub(self.log), subject="ci(ci): change")
+        self.env = {**self.env, "GIT_DIR": str(self.repo / ".git"), "GIT_WORK_TREE": str(self.repo)}
+        self.gate()
+        self.assertIn("told: .", self.calls())
+
     def test_a_check_script_change_runs_its_own_tests(self):
         (self.repo / "scripts" / "test_check_repo_rules.py").write_text(
             f"open({str(self.log)!r}, 'a').write('test_check_repo_rules.py\\n')\n")
