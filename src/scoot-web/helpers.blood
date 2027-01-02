@@ -1,0 +1,21 @@
+/// The programs a look asks on a machine, in a page: it knows its own fonts and has nothing else.
+namespace scoot_web.helpers
+
+const FONTS: [(str, str); 3] = [("Inter", "/usr/share/fonts/InterVariable.ttf"), ("JetBrains Mono", "/usr/share/fonts/JetBrainsMono[wght].ttf"), ("DejaVu Sans", "/usr/share/fonts/dejavu/DejaVuSans.ttf")]
+
+pub layer Page: looks.Helpers {
+    fn find(name: str) -> Option<str> { if name == "fc-match" { .Some(name.clone()) } else { .None } }
+    fn on_path(name: str) -> Option<str> { .None }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<looks.Ran, looks.Unrun> {
+        if program != "fc-match" || args.len() == 0 { return .Err(looks.Unrun.NotStarted { kind: .NotFound }) }
+        let wanted = std.text.ascii_lower_str(args[args.len() - 1])
+        let (family, file) = (FONTS[0].0.clone(), FONTS[0].1.clone())
+        for f in FONTS { if std.text.ascii_lower_str(f.0) == wanted { family = f.0.clone(); file = f.1.clone() } }
+        .Ok(looks.Ran { ok: true, out: "${file}\n${family}\n" })
+    }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(looks.Ran, Vec<u8>), looks.Unrun> { .Err(looks.Unrun.NotStarted { kind: .NotFound }) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<looks.Ran, looks.Unrun> { .Err(looks.Unrun.NotStarted { kind: .NotFound }) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .Some("a page starts none") }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Result<Vec<u64>, str> { .Ok([]) }
+}

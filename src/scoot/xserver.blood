@@ -109,7 +109,7 @@ fn Server.open_x(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio,
         if !take_x_lock(lock) { continue }
         let near = x_door(place, n)
         std.os.unlink_quiet(near)
-        let first = try { std.os.into_raw(std.os.unix_listen(near, 128)?) } catch { std.os.Errno { .. } => -1 }
+        let first = try { std.os.into_raw(scootkit.sys.unix_listen(near, 128)?) } catch { std.os.Errno { .. } => -1 }
         let second = if first < 0 { -1 } else { listen_abstract(near) }
         if second < 0 {
             if first >= 0 { scoot.sys.close(first); std.os.unlink_quiet(near) }

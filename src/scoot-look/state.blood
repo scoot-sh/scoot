@@ -225,7 +225,7 @@ pub fn point(folder: str, name: str, to: str) needs { std.sys.Fs } fails { Bad }
     // One a power cut left behind may have the same name.
     let _ = std.sys.Fs.remove(next) ?? ()
     try {
-        std.sys.Fs.symlink(to, next)?
+        common.web.symlink(to, next)?
         std.sys.Fs.rename(next, link)?
     } catch {
         std.sys.IoError { kind, .. } => {
@@ -269,7 +269,7 @@ pub fn hold(folder: str, wait_ms: u64) -> Lock needs { std.sys.Fs, std.sys.Clock
     let end = std.sys.Clock.now() + wait_ms * 1_000_000
     while true {
         let got = try {
-            std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+            common.web.lock(fd, .ExclusiveNonBlocking)?
             true
         } catch { std.sys.IoError { .. } => false }
         if got { break }
@@ -286,7 +286,7 @@ pub fn Lock.release(move l: Lock) needs { std.sys.Fs } {
     let Lock { fd } = l
     // A program that is just starting may still have a copy: closing ours would
     // not end the hold.
-    std.sys.Fs.lock(fd, .Unlock) ?? ()
+    common.web.lock(fd, .Unlock) ?? ()
     std.sys.Fs.close_quiet(fd)
 }
 

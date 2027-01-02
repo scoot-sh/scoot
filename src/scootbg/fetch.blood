@@ -54,7 +54,7 @@ pub fn fetch(url: str, sha: str, file: str) needs { std.sys.Clock, std.sys.Env, 
 }
 
 priv fn sweep(dir: str) needs { std.sys.Clock, std.os.Libc } {
-    let entries = std.os.list_dir(dir) catch { _ => return }
+    let entries = scootkit.sys.list_dir(dir) catch { _ => return }
     let now = std.sys.Clock.wall().ns / 1_000_000_000
     for e in entries {
         if !e.name.contains(".part-") { continue }

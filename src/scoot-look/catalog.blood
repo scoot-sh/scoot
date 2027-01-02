@@ -76,7 +76,7 @@ pub fn discover(folders: Vec<(str, Origin)>) -> Catalog needs { std.sys.Fs } {
 
 priv fn Catalog.scan(mut c: Catalog, folder: str, origin: Origin) needs { std.sys.Fs } {
     let names: Vec<str> = []
-    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => return }
+    let all = try { common.web.list(folder)? } catch { std.sys.IoError { .. } => return }
     for e in all { if !e.name.starts_with(".") && (e.kind is .Dir || e.kind is .Symlink) { names.push(e.name.clone()) } }
     names.sort()
     for name in names {

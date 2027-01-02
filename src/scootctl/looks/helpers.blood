@@ -87,7 +87,7 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
         if !(std.os.target() is .Linux) { return listed_running(name) }
         let out: Vec<u64> = []
         let .Some(me) = status_of("self") else { return .Ok(out) }
-        let all = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return .Ok(out) }
+        let all = try { common.web.list("/proc")? } catch { std.sys.IoError { .. } => return .Ok(out) }
         for e in all {
             if !scoot_look.all_digits(e.name) { continue }
             let .Some(s) = status_of(e.name) else { continue }

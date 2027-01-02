@@ -1,0 +1,7 @@
+/// An experiment: scoot in a browser, without a machine under it.
+Package {
+    name: "scoot_web"
+    entry: "scoot_web.main"
+    ffi: Ffi { symbols: ["scoot_*", "web_*", "bar_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+    deps: [Dep { name: "scoot", source: .Path { path: "../scoot" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_gl", source: .Path { path: "../scoot-gl" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootbar", source: .Path { path: "../scootbar" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scootlaunch", source: .Path { path: "../scootlaunch" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scootbg", source: .Path { path: "../scootbg" }, caps: [.Fs, .Env], allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }, Dep { name: "scootctl", source: .Path { path: "../scootctl" }, caps: [.Fs, .Env], allow_ffi: true }]
+}

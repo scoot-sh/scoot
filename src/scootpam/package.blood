@@ -2,6 +2,6 @@
 /// uses it links libpam, and a test brings a pretended one.
 Package {
     name: "scootpam"
-    ffi: Ffi { symbols: ["memmove", "memcpy", "pam_*", "scootpam_*", "calloc", "free", "strnlen", "explicit_bzero"], linux: Link { c_sources: ["converse.c"] } }
+    ffi: Ffi { symbols: ["scoot_*", "memmove", "memcpy", "pam_*", "scootpam_*", "calloc", "free", "strnlen", "explicit_bzero"], linux: Link { c_sources: ["converse.c"] } }
     deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }]
 }

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scoot in a tab</title>
+<meta name="claude:search" content="The scoot desktop running in a browser tab as WebAssembly: a tiling Wayland compositor with its bar, launcher, wallpaper and two sample windows. Used with the keyboard or mouse, with Alt in place of Super.">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #15131a; }
+  canvas { display: block; width: 100vw; height: 100vh; opacity: 0; transition: opacity .25s; touch-action: none; }
+  p { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; padding: 2rem; text-align: center; font: 16px/1.5 system-ui, sans-serif; color: #948f9c; pointer-events: none; }
+  .up canvas { opacity: 1; } .up p { display: none; }
+  .over canvas { opacity: .25; } .over p { display: grid; color: #f1efea; }
+  .short { height: calc(100vh - 52px); }
+  nav { position: fixed; inset: auto 0 0; height: 52px; display: flex; gap: 6px; padding: 4px 6px; box-sizing: border-box; } nav[hidden] { display: none; }
+  nav button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 10px; background: #2a2631; color: #f1efea; font: 14px system-ui, sans-serif; }
+  nav input { position: absolute; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; border: 0; font-size: 16px; }
+</style>
+<body>
+<canvas></canvas>
+<p>Starting scoot</p>
+<nav hidden>
+  <button name="launcher">Open</button><button name="left" aria-label="Column to the left">←</button><button name="right" aria-label="Column to the right">→</button><button name="look">Look</button><button name="keys">Type</button><button name="close">Close</button>
+  <input aria-label="Type into scoot" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+</nav>
+<script type="module" src="main.js"></script>

@@ -122,7 +122,7 @@ priv fn refusal(why: scootkit.claim.Why, app: str, path: str) -> str {
 pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let staged = "${path}.new"
     std.os.unlink_quiet(staged)
-    let raw = std.os.into_raw(std.os.unix_listen(staged, 128)?)
+    let raw = std.os.into_raw(scootkit.sys.unix_listen(staged, 128)?)
     errdefer std.os.close_quiet(std.os.from_raw(raw))
     let name = std.bytes.of_str(staged)
     name.push_byte(0)

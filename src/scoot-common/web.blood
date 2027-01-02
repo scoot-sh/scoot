@@ -1,0 +1,22 @@
+/// What Blood's std has not in a page: folders, and locks.
+namespace common.web
+
+/// Where a page keeps what is in each folder, as a file: a line each, `/` at its end for a folder.
+pub const LISTS: str = "/.list"
+
+pub fn listed(text: [u8]) -> Vec<std.sys.DirEntry> {
+    let out: Vec<std.sys.DirEntry> = []
+    for line in std.text.split(std.text.from_utf8_lossy(text), "\n") {
+        if line == "" { continue }
+        let folder = line.ends_with("/")
+        out.push(std.sys.DirEntry { name: if folder { line[0..line.len() - 1].clone() } else { line.clone() }, kind: if folder { .Dir } else { .File } })
+    }
+    out
+}
+
+pub fn list(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } { if std.os.target() is .Wasm { listed(std.sys.Fs.read("${LISTS}${path}")?) } else { std.sys.Fs.list(path)? } }
+
+/// The only ones who could hold it are programs of this page, which never stop half-way with it.
+pub fn lock(fd: std.os.Fd, how: std.os.FlockMode) needs { std.sys.Fs } fails { std.sys.IoError } { if !(std.os.target() is .Wasm) { std.sys.Fs.lock(fd, how)? } }
+
+pub fn symlink(to: str, at: str) needs { std.sys.Fs } fails { std.sys.IoError } { if std.os.target() is .Wasm { std.sys.Fs.write("/.link${at}", std.bytes.of_str(to))? } else { std.sys.Fs.symlink(to, at)? } }

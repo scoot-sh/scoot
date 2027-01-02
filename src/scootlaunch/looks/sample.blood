@@ -152,7 +152,7 @@ priv fn store(folder: str, path: str, bytes: [u8]) needs { std.sys.Fs, std.os.Li
         try { f.write_all(bytes)? } catch { std.sys.IoError { .. } => { f.abort(); return } }
         f.commit()?
         let all: Vec<(i64, str)> = []
-        for e in std.sys.Fs.list(folder)? {
+        for e in common.web.list(folder)? {
             if !e.name.ends_with(".ppm") { continue }
             let at = scootlaunch.files.join(folder, e.name)
             all.push((std.sys.Fs.stat(at)?.modified.ns, at))

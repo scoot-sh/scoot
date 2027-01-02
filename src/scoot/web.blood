@@ -1,0 +1,74 @@
+/// An experiment: the compositor one turn at a time, for a host that may not be kept
+/// waiting, such as a browser. What `run` in `main` does, without screens of its own.
+namespace scoot.web
+
+pub struct Session {
+    pub server: scoot.server.Server
+    turn: scootkit.turn.Turn<scoot.server.Source>
+    stop: i32
+}
+
+pub fn begin(width: i64, height: i64, config: Option<str>) -> Session needs { scoot.server.Machine, std.Unsafe, scoot.sys.Mine, std.sys.Random, dbus.sys.Sys } fails { scoot.server.Refused, scootkit.control.Unusable, std.os.Errno } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    let socket = scootkit.control.scoot_path() ?? ""
+    let far = scootkit.disks.Disks.lasting(scoot.server.FAR_MS)
+    let (look, worn) = scoot.server.first_look(true, mut far)
+    let settings = scoot.server.first_options(config, look, mut far)?
+    let stop = scoot.signal.catch_all()?
+    let front = scoot.name.take(dir, "")?
+    let desk = scoot.desk.Desk.open(socket)?
+    let told: Vec<str> = ["WAYLAND_DISPLAY=${front.word}", "SCOOT_SOCKET=${socket}"]
+    let s = scoot.server.Server.open(front.listener, move desk, move told, width, height, move far)?
+    s.world.tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.random()?)
+    s.worn = worn
+    s.flusher = ""
+    s.settle_state(true, dir, front.word)
+    s.begin(move settings, if config is .Some(_) { config.clone() } else { scoot.server.config_path() }, 1)
+    scoot.log.info("scoot is up wayland=${front.word} ipc=${socket}")
+    Session { server: move s, turn: scootkit.turn.Turn.new<scoot.server.Source>(), stop }
+}
+
+pub fn Session.step(mut s: Session) -> bool needs { scoot.server.Machine, std.Unsafe } { s.server.turn(mut s.turn, s.stop) }
+
+/// A key by its evdev number.
+pub fn Session.key(mut s: Session, key: u32, down: bool) needs { scoot.server.Machine, std.Unsafe } { s.server.feel(.Key { key, down }) }
+
+/// The page has no keyboard any more.
+pub fn Session.let_go(mut s: Session) needs { scoot.server.Machine, std.Unsafe } { s.server.feel(.LetGo) }
+
+pub fn Session.point(mut s: Session, x: f64, y: f64) needs { scoot.server.Machine, std.Unsafe } { s.server.feel(.Point { x, y }) }
+
+pub fn Session.button(mut s: Session, button: u32, down: bool) needs { scoot.server.Machine, std.Unsafe } { if scoot.input.is_button(button) { s.server.feel(.Button { button, down }) } }
+
+// Bounded: each is held to 2,000 either way, times 32.
+/// The wheel by so many 120ths of a click, down and across.
+pub fn Session.wheel(mut s: Session, down: i32, across: i32) needs { scoot.server.Machine, std.Unsafe } {
+    let w = scoot.wheel.Wheel { source: .Some(0) }
+    if down != 0 { w.moved(0, std.num.clamp(down, -2000, 2000) * 32); w.stepped(0, down) }
+    if across != 0 { w.moved(1, std.num.clamp(across, -2000, 2000) * 32); w.stepped(1, across) }
+    s.server.feel(.Wheel { wheel: w })
+}
+
+pub fn Session.resize(mut s: Session, width: i64, height: i64) needs { scoot.server.Machine, std.Unsafe } { s.server.fit_page(width, height) }
+
+/// Where the frame is, its size, how many were drawn, and where the last of them differed.
+pub fn Session.frame(s: Session) -> [i64; 37] needs { scoot.sys.Sys } {
+    let out: [i64; 37] = [0; 37]
+    out[0] = scoot.sys.address_of(s.server.painter.frame).to_i64()
+    out[1] = s.server.painter.width
+    out[2] = s.server.painter.height
+    out[3] = s.server.painter.frames.to_i64()
+    let d = s.server.painter.plan.damage
+    out[4] = d.n.to_i64()
+    for i in 0..d.n {
+        out[5 + i * 4] = d.rects[i].x0
+        out[6 + i * 4] = d.rects[i].y0
+        out[7 + i * 4] = d.rects[i].x1
+        out[8 + i * 4] = d.rects[i].y1
+    }
+    out
+}
+
+namespace scoot.server
+
+pub fn Server.fit_page(mut s: Server, width: i64, height: i64) needs { Machine, std.Unsafe } { s.resize(width, height) }

@@ -10,8 +10,8 @@ pub shareable extern service Sys {
     fn sendmsg(fd: i32, @ptr header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg"
     fn recvmsg(fd: i32, @ptr mut header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
     fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
-    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
-    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "scoot_timerfd_create"
+    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "scoot_timerfd_settime"
     fn pwrite(fd: i32, data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn close(fd: i32) -> i32 = "close"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
@@ -28,9 +28,9 @@ pub shareable extern service Sys {
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn bind(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "bind"
     fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"
-    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "scoot_inotify_init1"
     /// `path` ends in a NUL.
-    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "scoot_inotify_add_watch"
     /// `path` ends in a NUL.
     fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
     /// `path` ends in a NUL.
@@ -68,7 +68,7 @@ pub shareable extern service Sys {
     /// `path` ends in a NUL. A libc has no name for it yet, but every machine the same number: 437.
     fn openat2(number: i64, folder: i64, @ptr path: [u8], @ptr how: [u8], size: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
-    fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
+    fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "scoot_pipe2"
     fn close_range(first: u32, last: u32, flags: i32) -> i32 fails { std.os.Errno } = "close_range"
     fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
     fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"

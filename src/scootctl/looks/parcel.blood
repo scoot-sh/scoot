@@ -56,7 +56,7 @@ pub fn Parcel.of_folder(root: str) -> Parcel needs { std.sys.Fs, std.os.Libc } f
 
 priv fn Parcel.gather(mut p: Parcel, root: str, part: str) needs { std.sys.Fs, std.os.Libc } fails { scootctl.Failed } {
     let folder = if part == "" { root.clone() } else { std.path.join(root, part[..part.len() - 1].clone()) }
-    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    let all = try { common.web.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
     all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
     for e in all {
         let rel = "${part}${e.name}".replace("\\", "/")

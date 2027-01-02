@@ -39,7 +39,7 @@ scootkit.reach.helped([]) }
 >>>>
 
 <<<< scootlaunch/main.blood  # the launcher does not know its own helper @launch
-scootkit.reach.helped(words) }
+if scootkit.reach.helped(words) is
 ====
-scootkit.reach.helped([]) }
+if scootkit.reach.helped([]) is
 >>>>

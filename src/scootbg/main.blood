@@ -4,7 +4,7 @@ namespace scootbg
 pub fn start() -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.Unsafe } {
     scootkit.base.keep_std()
     let list: Vec<Vec<u8>> = []
-    for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
+    for a in scootkit.sys.args_bytes() { list.push(a.view_of().to_vec()) }
     // Its own helpers, which nobody else starts.
     let told: Vec<str> = []
     for word in list { told.push(std.text.from_utf8_lossy(word)) }

@@ -10,7 +10,7 @@ priv struct Item { name: str, kind: std.sys.FileKind }
 /// Everything below a folder, by its path from there; links are not followed.
 priv fn below(root: str, from: str, mut out: Vec<Item>) needs { std.sys.Fs } fails { scootctl.Failed } {
     let folder = if from == "" { root.clone() } else { std.path.join(root, from) }
-    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    let all = try { common.web.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
     for e in all {
         let name = if from == "" { e.name.clone() } else { "${from}/${e.name}" }
         out.push(Item { name: name.clone(), kind: e.kind })
@@ -73,7 +73,7 @@ pub fn put_all(out: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails
         let at = scoot_look.rfind(path, "/") ?? 0
         while path[out.len()..at].starts_with("/targets") {
             let folder = path[0..at].clone()
-            if (std.sys.Fs.list(folder) ?? [std.sys.DirEntry { name: "", kind: .Other }]).len() > 0 { break }
+            if (common.web.list(folder) ?? [std.sys.DirEntry { name: "", kind: .Other }]).len() > 0 { break }
             let _ = std.sys.Fs.remove_tree(folder) ?? ()
             at = scoot_look.rfind(folder, "/") ?? 0
         }

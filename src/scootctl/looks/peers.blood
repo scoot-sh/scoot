@@ -130,7 +130,7 @@ pub fn running_bars(user: u32, mut notes: Vec<str>) -> Vec<Bar> needs { std.sys.
         notes.push("no bar on ${display}: skipped")
         return []
     }
-    let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { kind, .. } => {
+    let all = try { common.web.list(home)? } catch { std.sys.IoError { kind, .. } => {
         notes.push("cannot list ${home}: ${kind.message()}: no bars reloaded")
         return []
     } }

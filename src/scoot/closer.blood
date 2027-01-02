@@ -29,7 +29,7 @@ pub extern service Hand {
 
 /// A helper: closes what it reads the number of, and says so. `ends` is where it reads,
 /// 21 bits further where it says so, and above that whose helper it is.
-@c_fn("scoot_close_files", signal_safe: true)
+@c_fn("scoot_close_files_w", signal_safe: true)
 pub fn close_files(ends: u64) -> i32 needs { Hand } {
     let (orders, done) = ((ends & NUMBER).to_i32(), (ends >> 21 & NUMBER).to_i32())
     let one: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]

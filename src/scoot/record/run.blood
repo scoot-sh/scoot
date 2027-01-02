@@ -58,7 +58,7 @@ priv fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Refused } {
     let .Some(name) = std.sys.Env.var("WAYLAND_DISPLAY") else { fail Refused { why: none } }
     let path = if name.starts_with("/") { name } else { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""}/${name}" }
     if !path.starts_with("/") { fail Refused { why: none } }
-    try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail Refused { why: none } }
+    try { std.os.into_raw(scootkit.sys.unix_connect(path)?) } catch { std.os.Errno { .. } => fail Refused { why: none } }
 }
 
 /// Everything up to the first terms for a buffer; `.None` when told to stop.
