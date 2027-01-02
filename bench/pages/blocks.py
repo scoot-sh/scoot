@@ -6,7 +6,7 @@ import commands, config, effects
 LOOKS = os.path.join(effects.HERE, '../../looks')
 CHECK = {'bar.toml': ('scootbar', 'daemon', '--check', '--config'), 'notify.toml': ('scootnotify', 'daemon', '--check', '--config'), 'launch.toml': ('scootlaunch', '--check', '--config')}
 HELD = {'/etc/greetd/config.toml': 'greetd reads it', '/etc/scoot/greet.toml': 'the login screen reads it: lock/greet-parity.sh', 'lock.toml': 'the lock screen reads it: lock/lock-parity.sh', '.cargo/config.toml': 'cargo reads it', '~/.config/scoot/look-targets/kitty-colors/target.toml': 'run in commands.py'}
-BUILT_IN = 'workspaces clock battery volume microphone brightness window-title minimap network media bluetooth tray power looks agent'.split()
+BUILT_IN = 'workspaces clock battery volume microphone brightness window-title minimap network media bluetooth tray power looks agent activities'.split()
 # What stands in an example for something of the reader's.
 MINE = [(r'"/[^"]*\.(?:ttf|otf|ttc)"', lambda m: json.dumps(commands.FONT)), (r'"/[^"]*\.png"', lambda m: '"@/a.png"')]
 

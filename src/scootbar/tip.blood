@@ -8,6 +8,8 @@ const MAX_LINES: u64 = 6
 pub struct Spot {
     pub output: u32
     pub module: scootbar.module.Module
+    /// What of it, where its parts have tooltips of their own.
+    pub part: u64 = 0
 }
 
 @derive(Copy, Eq)

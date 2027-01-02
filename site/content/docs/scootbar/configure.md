@@ -17,7 +17,8 @@ layout gap (`margin = "gap"`, see [Margins](#margins)), in three sections.
 - **Left, where you are:** the workspaces, the [column
   minimap](./modules.md#column-minimap) and the focused window's title
   behind its app's color dot.
-- **Center:** empty.
+- **Center, what goes on:** a [ring](./modules.md#activities) for each download,
+  build or upload in progress, and empty otherwise.
 - **Right, status:** an [agent's chip](./modules.md#agent) while one works, network, volume, battery, Bluetooth, media and
   brightness, then the tray, the notification [bell](./modules.md#the-bell),
   the clock, and the [power](./modules.md#power) button at the far edge,

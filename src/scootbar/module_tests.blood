@@ -1,7 +1,7 @@
 namespace scootbar.module
 
 test "every module has a name, a row and its actions to itself" {
-    let rows: [bool; 47] = [false; 47]
+    let rows: [bool; 48] = [false; 48]
     assert rows.len() == COUNT
     // One that is not listed would have the row of the config's first.
     assert Module.Custom(0).row() == LISTED.len()

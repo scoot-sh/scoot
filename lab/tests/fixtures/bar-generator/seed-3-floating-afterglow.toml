@@ -2,7 +2,7 @@
 # The structure below is the design; the module tables are scootbar's
 # built-in default's (resources/default-bar.toml), so the icons match.
 left = [ "workspaces", "window-title" ]
-center = []
+center = [ "activities" ]
 right = [ "agent", "network", "volume", "battery", "bluetooth", "notifications", "clock" ]
 
 [bar]

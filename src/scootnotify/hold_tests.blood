@@ -1,0 +1,209 @@
+/// Cards that wait behind a fullscreen window.
+namespace scootnotify
+
+priv fn letter(urgency: Urgency, expire: i32) -> Arrival { Arrival { note: Note { app: "mail", summary: "Letter", urgency }, expire } }
+
+priv fn Rig.posts(mut r: Rig, urgency: Urgency, expire: i32) needs { std.sys.Host, std.sys.Clock } { r.h.s.post(letter(urgency, expire), mut r.h.link.conn, r.now()) }
+
+/// The ids of the cards on the screen, the newest first.
+priv fn Rig.up(r: Rig) -> Vec<u32> { if r.c.face("scootnotify") is .None { [] } else { [ c.id for c in r.h.screen[0].scene.stack.cards ] } }
+
+/// A daemon beside a compositor that tells of its windows if `tells`.
+priv fn holding(tells: bool, config: Config) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    c.tells = tells
+    rig("", c, ends, config)?
+}
+
+test "a card waits behind a fullscreen window with all of its time, and a critical one does not" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(true, Config { holds: true })?
+                // One that is up already, with 1 of its 2 seconds gone.
+                r.posts(.Normal, 2000)
+                r.pass(992)?
+                assert r.up() == [1u32]
+                r.c.fill(.Some(0))
+                r.pass(496)?
+                r.posts(.Normal, 2000)
+                r.pass(9600)?
+                assert r.up().len() == 0 && r.cards() == 2
+                r.posts(.Critical, 0)
+                r.posts(.Critical, 0)
+                r.pass(496)?
+                assert r.up() == [4u32, 3]
+                // The user clears what there is to see.
+                r.h.grant(.ClearAll, r.now())
+                r.pass(496)?
+                assert r.up().len() == 0 && r.cards() == 2
+                r.c.fill(.None)
+                r.pass(1600)?
+                assert r.up() == [2u32, 1]
+                r.pass(1600)?
+                assert r.cards() == 0
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a card that stops being critical goes behind the fullscreen window, and the other way round" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(true, Config { holds: true })?
+                r.c.fill(.Some(0))
+                r.posts(.Critical, 1000)
+                r.pass(496)?
+                assert r.up() == [1u32]
+                let next = letter(.Normal, 1000)
+                next.replaces = 1
+                r.h.s.post(next, mut r.h.link.conn, r.now())
+                r.pass(4800)?
+                assert r.up().len() == 0 && r.cards() == 1
+                let last = letter(.Critical, 1000)
+                last.replaces = 1
+                r.h.s.post(last, mut r.h.link.conn, r.now())
+                r.pass(496)?
+                assert r.up() == [1u32]
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a compositor that tells of no windows shows every card, and the daemon says why" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(false, Config { holds: true })?
+                r.h.screen[0].warnings = []
+                r.h.screen[0].follow(Config { holds: true }, .None, 12, std.sys.Clock.now(), mut r.h.disks.reach)
+                assert r.h.screen[0].warnings.any({ w => w.contains("hold_while_fullscreen") })
+                r.c.fill(.Some(0))
+                r.posts(.Normal, 1000)
+                r.pass(496)?
+                assert r.up() == [1u32]
+                r.pass(1600)?
+                assert r.cards() == 0
+                r.close()
+            }
+        }?
+    }
+}
+
+test "without the setting a card comes up over a fullscreen window, and nobody asks for the windows" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(true, Config {})?
+                r.c.fill(.Some(0))
+                r.posts(.Normal, 1000)
+                r.pass(496)?
+                assert r.up() == [1u32] && r.c.windows == 0
+                // From a reload on it holds.
+                r.h.screen[0].follow(Config { holds: true }, .None, 12, std.sys.Clock.now(), mut r.h.disks.reach)
+                r.pass(4800)?
+                assert r.up().len() == 0 && r.cards() == 1 && r.c.windows != 0
+                r.h.screen[0].follow(Config {}, .None, 12, std.sys.Clock.now(), mut r.h.disks.reach)
+                r.pass(496)?
+                assert r.up() == [1u32]
+                r.close()
+            }
+        }?
+    }
+}
+
+test "with an output set, a fullscreen window on another holds nothing back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(true, Config { holds: true, output: .Some("one") })?
+                r.c.plug_in("two", 640, 480)
+                r.pass(96)?
+                r.c.fill(.Some(1))
+                r.posts(.Normal, 0)
+                r.pass(496)?
+                assert r.up() == [1u32]
+                r.c.fill(.Some(0))
+                r.pass(496)?
+                assert r.up().len() == 0
+                r.close()
+            }
+        }?
+    }
+}
+
+test "with no output set the cards wait while the focus is on a fullscreen window, wherever they are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = holding(true, Config { holds: true })?
+                r.c.plug_in("two", 640, 480)
+                r.pass(96)?
+                for film in [0u64, 1] {
+                    r.c.fill(.Some(film))
+                    r.posts(.Critical, 0)
+                    r.posts(.Normal, 1000)
+                    r.pass(2400)?
+                    assert r.up().len() == 1 && r.cards() == 2
+                    // The user works in another window, with the film still there. All that
+                    // comes now is seen, also once the critical card is gone.
+                    r.c.turn_to(false)
+                    r.pass(496)?
+                    assert r.up().len() == 2
+                    r.h.s.desk.close(0, .Dismissed)
+                    r.h.s.moved = true
+                    r.posts(.Normal, 1000)
+                    r.pass(496)?
+                    assert r.up().len() > 0
+                    r.pass(2400)?
+                    assert r.cards() == 0
+                    r.c.turn_to(true)
+                    r.posts(.Normal, 1000)
+                    r.pass(2400)?
+                    assert r.up().len() == 0 && r.cards() == 1
+                    r.c.fill(.None)
+                    r.pass(2400)?
+                    assert r.cards() == 0
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what a card says anew while it is held back counts as not seen" {
+    let d = Desk {}
+    let at = Now { at: 1000, wall: 5000 }
+    let id = d.notify(letter(.Normal, 0), ":1", at)
+    d.presented(id, at)
+    let _ = d.cover(true)
+    let next = letter(.Normal, 0)
+    next.replaces = id
+    assert d.notify(next, ":1", at) == id && d.cards[0].shown is .None
+    d.dismiss_all()
+    assert !d.past[0].seen
+}
+
+test "a card held back that is put away counts as seen only if it was" {
+    let d = Desk {}
+    let at = Now { at: 1000, wall: 5000 }
+    let old = d.notify(letter(.Normal, 0), ":1", at)
+    d.presented(old, at)
+    assert d.cover(true) && !d.cover(true)
+    let new = d.notify(letter(.Normal, 0), ":1", at)
+    // The picture from before is taken late.
+    for id in [old, new] { d.presented(id, Now { at: 2000, wall: 6000 }) }
+    assert d.cards.all({ c => c.stay == .Waiting }) && d.cards[0].shown == .Some(5000) && d.cards[1].shown is .None
+    d.dismiss_all()
+    assert d.past[0].seen && !d.past[1].seen
+}

@@ -1,0 +1,28 @@
+/// A ring that is filled as far as something is.
+namespace scootkit.tile
+
+/// Draws a ring `side` wide with its corner at `x`, `y`: `value` of 100 of it in `ink`,
+/// clockwise from the top, and the rest in `track` at `alpha`. Its edges are worked out
+/// and not sampled, so that it is as smooth when it is small.
+pub fn Tile.gauge(mut t: Tile, x: i64, y: i64, side: i64, stroke: i64, value: i64, ink: Color, track: Color, alpha: u32) {
+    if side <= 0 { return }
+    let middle = side.to_f32() / 2.0
+    let half = std.f32.min(stroke.to_f32(), middle) / 2.0
+    let along = middle - half
+    let share = std.num.clamp(value, 0, 100)
+    let turn = share.to_f32() / 100.0 * std.f32.TAU
+    let (sin, cos) = (std.f32.sin(turn), std.f32.cos(turn))
+    for v in std.num.max(y, 0)..std.num.min(y + side, t.height) {
+        let dy = (v - y).to_f32() + 0.5 - middle
+        for u in std.num.max(x, t.span.lo)..std.num.min(x + side, t.span.hi) {
+            let dx = (u - x).to_f32() + 0.5 - middle
+            let there = std.f32.clamp(half + 0.5 - ((dx * dx + dy * dy).sqrt() - along).abs(), 0.0, 1.0)
+            if there <= 0.0 { continue }
+            // How far it is past the top, and short of the end.
+            let (past, short) = (std.f32.clamp(dx + 0.5, 0.0, 1.0), std.f32.clamp(0.5 - dx * cos - dy * sin, 0.0, 1.0))
+            let done = if share == 0 { 0.0 } else if share == 100 { 1.0 } else if share <= 50 { std.f32.min(past, short) } else { std.f32.max(past, short) }
+            t.blend(u, v, (there * (1.0 - done) * alpha.to_f32()).round().to_u32(), track)
+            t.blend(u, v, (there * done * 255.0).round().to_u32(), ink)
+        }
+    }
+}

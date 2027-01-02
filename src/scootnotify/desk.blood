@@ -26,6 +26,20 @@ pub enum Stay {
     Until(u64)
     /// Time does not pass for it; this much is left.
     Held(u64)
+    /// No one has seen it yet: the bar is asked to show it as a ring.
+    Bound
+    /// It is a ring in the bar and on no stack, until this if nothing is heard of it.
+    Ring(Option<u64>)
+}
+
+/// Whether a card may be a ring in the bar while its work goes on.
+@derive(Copy, Eq, Hash, Show)
+pub enum Lease {
+    Never
+    /// Its sender, or a rule, said how long it stays.
+    Own
+    /// For as long as there is news of it.
+    Usual
 }
 
 /// A notification with a place on the screen.
@@ -48,6 +62,29 @@ pub struct Card {
     pub shown: Option<u64> = .None
     /// The processes it came from, nearest first.
     pub origin: Vec<u32> = []
+    pub lease: Lease = .Never
+    /// The id it came to replace; a script may use one of its own all the time.
+    pub asked: u32 = 0
+    /// There was news of it since it came.
+    pub renewed: bool = false
+    /// The user had it come out of the bar.
+    pub opened: bool = false
+    /// A rule lets it through do-not-disturb.
+    pub loud: bool = false
+}
+
+/// Whether it is on the stack, or to be.
+pub fn Card.stands(c: Card) -> bool { !(c.stay is .Bound | .Ring(_)) }
+
+/// Whether it tells of work that goes on, and may do so in the bar.
+pub fn Card.goes_on(c: Card) -> bool { works(c.note, c.lease) }
+
+priv fn works(n: Note, lease: Lease) -> bool { lease != .Never && n.urgency != .Critical && (n.value ?? 100) < 100 }
+
+/// Until when it is a ring that is one, or had news, at `at`.
+priv fn Card.ring_end(c: Card, at: u64) -> Stay {
+    if c.lease is .Own { return .Ring(if c.ms is .Some(ms) { .Some(at + ms.to_u64()) } else { Option<u64>.None }) }
+    .Ring(.Some(at + (if c.renewed { NEWS } else { FIRST })))
 }
 
 /// Whether the sender still counts on an entry's id.
@@ -80,6 +117,8 @@ pub enum Out {
     /// The user chose an action; the token lets the app raise its window.
     Did { id: u32, action: str, token: str }
     Run(Job)
+    /// A card went from the stack into the bar, or came back. Nobody but the screen hears it.
+    Moved(u32)
 }
 
 /// A command a rule asks for, and what it is told.
@@ -107,6 +146,13 @@ priv struct Allowance {
 priv const MAX_SENDERS: u64 = 1024
 /// The most processes a notification is traced to.
 priv const MAX_ORIGIN: u64 = 16
+/// A value that is to stay no longer than this is a level, as of the volume: a ring
+/// would be gone before it is found.
+pub const BRIEF: u32 = 10_000
+/// How long a ring stays that nothing was heard of since it came, and since its last news.
+/// Scripts that never replace what they said leave many of the first kind.
+pub const FIRST: u64 = 30_000
+pub const NEWS: u64 = 300_000
 
 @derive(Eq, Hash)
 pub struct Desk {
@@ -123,6 +169,10 @@ pub struct Desk {
     pub out: Vec<Out> = []
     /// Time stands still for all cards.
     pub paused: bool = false
+    /// No bar shows a ring before this.
+    pub again: u64 = 0
+    /// A fullscreen window is in front: only critical cards are up.
+    pub covered: bool = false
     priv next_key: u64 = 1
     busy: Vec<Allowance> = []
 }
@@ -151,8 +201,17 @@ pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
     if v.urgency is .Some(u) { a.note.urgency = u }
     let ms = if v.stay is .Some(ms) { if ms == 0 { Option<u32>.None } else { Option<u32>.Some(ms) } } else { d.limits.stay(a.expire, a.note.urgency) }
     let keep = v.keep && !a.transient
+    let named = v.stay is .Some(_) || a.expire >= 0
+    let brief = named && ms is .Some(n) && n <= BRIEF
+    let lease: Lease = if !keep || a.passing || brief { .Never } else if named { .Own } else { .Usual }
+    let asked = a.replaces
+    let goes = works(a.note, lease)
+    let waits = d.holds(a.note.urgency, v.bypass) || keep && d.low(a.note.urgency, v.bypass)
+    if a.replaces != 0 && d.card(a.replaces) is .None && d.replaced(a, sender) is .None && d.cards.find_index({ c => c.asked == asked && c.goes_on() && c.note.app == a.note.app }) is .Some(i) { a.replaces = d.cards[i].id }
     if a.replaces != 0 {
         if d.card(a.replaces) is .Some(i) && (d.cards[i].sender == sender || d.cards[i].note.app == a.note.app) {
+            // It is in the bar, or came just now and would be.
+            let ring = !d.cards[i].stands() || d.cards[i].stay == .Waiting && !d.cards[i].opened && d.cards[i].goes_on()
             // In place: it keeps its age, its place and its time on screen anew.
             d.cards[i].note = a.note
             d.cards[i].sender = sender.clone()
@@ -161,13 +220,22 @@ pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
             d.cards[i].keep = keep
             d.cards[i].output = v.output
             d.cards[i].ms = ms
-            let stay = d.cards[i].stay
-            if stay != .Waiting { d.cards[i].stay = started(ms, stay is .Held(_) || d.paused, now.at) }
-            d.out.push(.Shown(a.replaces))
+            d.cards[i].lease = lease
+            d.cards[i].loud = v.bypass
+            if ring && !goes && (waits || v.hide) {
+                // What came of it waits in the history, as if it had just come.
+                d.cards[i].created = now.wall
+                d.stow(i)
+                return a.replaces
+            }
+            d.out.push(if ring && waits { .Moved(a.replaces) } else { .Shown(a.replaces) })
+            d.renew(i, now)
             return a.replaces
         }
     }
-    let held = v.hide || d.holds(a.note.urgency, v.bypass) || d.limits.low_waits && a.note.urgency == .Low && !v.bypass && keep && d.limits.history > 0
+    // A ring interrupts nobody, so it comes up at once if a bar may show it.
+    let silent = waits && !v.hide && goes && now.at >= d.again
+    let held = v.hide || waits && !silent
     let old = d.replaced(a, sender)
     if old is .Some(i) {
         let id = a.replaces
@@ -178,20 +246,20 @@ pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
         } else {
             let _ = d.past.try_remove(i)
             if !held {
-                d.out.push(.Shown(id))
+                d.out.push(if silent { .Moved(id) } else { .Shown(id) })
                 d.make_room()
-                d.show(id, move a, sender, keep, v.output, ms, now)
+                d.show(id, move a, sender, keep, v.output, ms, lease, v.bypass, now)
             }
         }
         return id
     }
     let shown = !held && d.allow(sender, now.at)
     let id = d.new_id()
-    if shown { d.out.push(.Shown(id)) }
+    if shown { d.out.push(if silent { .Moved(id) } else { .Shown(id) }) }
     if shown || held { for argv in v.commands { d.out.push(.Run(a.job(argv, id))) } }
     if shown {
         d.make_room()
-        d.show(id, move a, sender, keep, v.output, ms, now)
+        d.show(id, move a, sender, keep, v.output, ms, lease, v.bypass, now)
     } else if keep {
         a.note.settle()
         // One that came too fast is over at once: its sender is told nothing more.
@@ -211,11 +279,127 @@ priv fn Arrival.job(a: Arrival, argv: Vec<str>, id: u32) -> Job {
     Job { argv: argv.clone(), id, app: a.note.app.clone(), entry: a.note.entry.clone(), category: a.note.category.clone(), summary: a.note.summary.clone(), body: a.note.body.clone(), urgency: a.note.urgency }
 }
 
-priv fn Desk.show(mut d: Desk, id: u32, move a: Arrival, sender: str, keep: bool, move output: Option<str>, ms: Option<u32>, now: Now) {
-    d.cards.push(Card { id, note: a.note, sender: sender.clone(), actions: a.actions, resident: a.resident, keep, output, ms, created: now.wall })
+priv fn Desk.show(mut d: Desk, id: u32, move a: Arrival, sender: str, keep: bool, move output: Option<str>, ms: Option<u32>, lease: Lease, loud: bool, now: Now) {
+    d.cards.push(Card { id, loud, note: a.note, sender: sender.clone(), actions: a.actions, resident: a.resident, keep, output, ms, created: now.wall, lease, asked: if lease == .Never { 0 } else { a.replaces } })
+}
+
+/// There is news of card `i`: its time begins again.
+priv fn Desk.renew(mut d: Desk, i: u64, now: Now) {
+    let (was, stands) = (d.cards[i].stay, d.cards[i].stands())
+    if d.cards[i].goes_on() {
+        d.cards[i].renewed = true
+        if was is .Ring(_) { d.cards[i].stay = d.cards[i].ring_end(now.at) }
+        // One the user looks at goes back to the bar, however fast its news come.
+        if d.cards[i].opened || !stands { return }
+    } else if !stands {
+        // What came of it is new to the user, whenever it began.
+        d.cards[i].created = now.wall
+        return d.lift(i)
+    }
+    d.cards[i].opened = false
+    // One that is no longer critical may have to wait now. And nobody saw what it says now.
+    if d.holds_back(d.cards[i]) { d.cards[i].stay = .Waiting; d.cards[i].shown = .None } else if was != .Waiting { d.cards[i].stay = started(d.cards[i].ms, was is .Held(_) || d.paused, now.at) }
+}
+
+/// Puts card `i` from the bar on the stack, as the newest.
+priv fn Desk.lift(mut d: Desk, i: u64) {
+    let .Some(c) = d.cards.try_remove(i) else { return }
+    c.stay = .Waiting
+    c.shown = .None
+    d.cards.push(c)
+}
+
+/// Whether card `i` is one for the bar. What the pointer is on stays there.
+priv fn Desk.bars(d: Desk, i: u64) -> bool {
+    let c = d.cards[i]
+    c.goes_on() && !c.opened && (!d.paused || !c.stands() || c.stay == .Waiting)
+}
+
+/// Whether there is any.
+pub fn Desk.has_rings(d: Desk) -> bool {
+    for i in 0..d.cards.len() { if d.bars(i) { return true } }
+    false
+}
+
+/// Gives the cards for the bar, at most `most`, the oldest first. Those that nobody saw
+/// yet are not to come up on the stack.
+pub fn Desk.bind(mut d: Desk, most: u64, mut ids: Vec<u32>) {
+    ids.clear()
+    for i in 0..d.cards.len() {
+        if !d.bars(i) { continue }
+        if ids.len() >= most {
+            if !d.cards[i].stands() {
+                d.cards[i].stay = .Waiting
+                d.out.push(.Moved(d.cards[i].id))
+            }
+            continue
+        }
+        ids.push(d.cards[i].id)
+        if d.cards[i].stay == .Waiting { d.cards[i].stay = .Bound }
+    }
+}
+
+/// The bar shows `ids`.
+pub fn Desk.ringed(mut d: Desk, ids: [u32], now: Now) {
+    for id in ids {
+        let .Some(i) = d.card(id) else { continue }
+        if !d.bars(i) || d.cards[i].stay is .Ring(_) { continue }
+        if d.cards[i].stands() { d.out.push(.Moved(id)) }
+        d.cards[i].stay = d.cards[i].ring_end(now.at)
+        if d.cards[i].shown is .None { d.cards[i].shown = .Some(now.wall) }
+    }
+}
+
+/// Whether the bar has to be told of `id` again: it shows it, and the desk does not know.
+pub fn Desk.unsure(d: Desk, ids: [u32]) -> bool { ids.any { id => d.card(id) is .Some(i) && !(d.cards[i].stay is .Ring(_)) } }
+
+/// Puts card `i`, which is not to come up by itself, into the history.
+priv fn Desk.stow(mut d: Desk, i: u64) {
+    let .Some(c) = d.cards.try_remove(i) else { return }
+    d.out.push(.Moved(c.id))
+    if !c.keep {
+        d.out.push(.Closed { id: c.id, reason: .Expired })
+        return
+    }
+    let note = c.note
+    note.settle()
+    d.remember(Entry { key: 0, id: c.id, note, tie: .Open { sender: c.sender, actions: c.actions, resident: c.resident }, created: c.created, seen: false, origin: c.origin })
+}
+
+/// What no bar shows, and is not to come up as a card, waits in the history.
+pub fn Desk.hush(mut d: Desk) {
+    let i: u64 = 0
+    while i < d.cards.len() {
+        let c = d.cards[i]
+        let silent = c.stay == .Waiting && !c.opened && c.goes_on() && (d.holds(c.note.urgency, c.loud) || d.low(c.note.urgency, c.loud))
+        if silent { d.stow(i) } else { i += 1 }
+    }
+}
+
+/// The bar shows none any more.
+pub fn Desk.unring(mut d: Desk) {
+    for i in 0..d.cards.len() {
+        if d.cards[i].stands() { continue }
+        d.cards[i].stay = .Waiting
+        d.out.push(.Moved(d.cards[i].id))
+    }
+    d.hush()
+}
+
+/// The user wants to see the card of a ring. False if it is none, or the card could not come up.
+pub fn Desk.take_out(mut d: Desk, id: u32) -> bool {
+    let .Some(i) = d.card(id) else { return false }
+    if d.cards[i].stands() || d.holds_back(d.cards[i]) { return false }
+    d.cards[i].opened = true
+    d.lift(i)
+    d.out.push(.Moved(id))
+    true
 }
 
 priv fn Desk.holds(d: Desk, u: Urgency, bypass: bool) -> bool { d.quiet && !bypass && !(u == .Critical && d.limits.critical_passes) }
+
+/// Whether one of little urgency goes past the screen.
+priv fn Desk.low(d: Desk, u: Urgency, bypass: bool) -> bool { d.limits.low_waits && u == .Low && !bypass && d.limits.history > 0 }
 
 /// How long a notification stays that asks for `expire`; none is for ever.
 pub fn Limits.stay(l: Limits, expire: i32, u: Urgency) -> Option<u32> {
@@ -265,7 +449,7 @@ pub fn Desk.close(mut d: Desk, i: u64, reason: Reason) {
     if !c.keep { return }
     let note = c.note
     note.settle()
-    d.remember(Entry { key: 0, id: c.id, note, tie: .Closed, created: c.created, seen: reason != .Expired && c.stay != .Waiting, origin: c.origin })
+    d.remember(Entry { key: 0, id: c.id, note, tie: .Closed, created: c.created, seen: reason != .Expired && !(c.shown is .None), origin: c.origin })
 }
 
 /// Puts an entry at the new end of the history, and drops what no longer fits.
@@ -312,6 +496,9 @@ pub fn Desk.dismiss(mut d: Desk, id: u32) -> bool {
 }
 
 pub fn Desk.dismiss_all(mut d: Desk) { while d.cards.len() > 0 { d.close(0, .Dismissed) } }
+
+/// The same for those on the stack, but for those that wait behind a fullscreen window.
+pub fn Desk.dismiss_up(mut d: Desk) { while d.cards.find_index({ c => c.stands() && !d.holds_back(c) }) is .Some(i) { d.close(i, .Dismissed) } }
 
 @derive(Copy, Eq, Show)
 pub enum Did { Done, Unknown, Closed, NoAction }
@@ -393,10 +580,32 @@ pub fn Desk.clear_all(mut d: Desk, app: Option<str>) -> u64 {
 /// A card is on screen for the first time: its time begins.
 pub fn Desk.presented(mut d: Desk, id: u32, now: Now) {
     let .Some(i) = d.card(id) else { return }
-    if d.cards[i].stay != .Waiting { return }
-    d.cards[i].stay = started(d.cards[i].ms, d.paused, now.at)
-    d.cards[i].shown = .Some(now.wall)
+    // A picture from before the window came in front may be taken only now.
+    if d.cards[i].stay != .Waiting || d.holds_back(d.cards[i]) { return }
+    let ms = if d.cards[i].opened { Option<u32>.Some(std.num.max(d.limits.stay_normal, 1000)) } else { d.cards[i].ms }
+    d.cards[i].stay = started(ms, d.paused, now.at)
+    if d.cards[i].shown is .None { d.cards[i].shown = .Some(now.wall) }
 }
+
+/// A fullscreen window came in front, or is there no more. The cards that it holds back
+/// have all of their time once they are seen again. True if that is news.
+pub fn Desk.cover(mut d: Desk, on: bool) -> bool {
+    if d.covered == on { return false }
+    d.covered = on
+    for i in 0..d.cards.len() {
+        if !d.cards[i].stands() || !d.holds_back(d.cards[i]) { continue }
+        d.cards[i].stay = .Waiting
+        // One that came out of the bar would be nowhere: it goes back.
+        if d.cards[i].goes_on() { d.cards[i].opened = false }
+    }
+    true
+}
+
+/// Whether this card waits behind a fullscreen window.
+pub fn Desk.holds_back(d: Desk, c: Card) -> bool { d.covered && c.note.urgency != .Critical }
+
+/// When its time is over, if that is known.
+priv fn Card.ends(c: Card) -> Option<u64> { match c.stay { .Until(t) => .Some(t), .Ring(t) => t, .Waiting | .Ever | .Held(_) | .Bound => .None } }
 
 /// Closes the cards whose time is over, the first due first.
 pub fn Desk.expire(mut d: Desk, at: u64) {
@@ -404,20 +613,26 @@ pub fn Desk.expire(mut d: Desk, at: u64) {
         let first: Option<u64> = .None
         let due = at
         for i in 0..d.cards.len() {
-            if d.cards[i].stay is .Until(t) && (t < due || t == due && first is .None) {
+            if d.cards[i].ends() is .Some(t) && (t < due || t == due && first is .None) {
                 due = t
                 first = .Some(i)
             }
         }
         let .Some(i) = first else { return }
-        d.close(i, .Expired)
+        if d.cards[i].opened && d.cards[i].stands() && d.cards[i].goes_on() {
+            // Its work goes on: back into the bar, or on the stack if that has no place. As
+            // the newest, so that it takes the place of no other.
+            d.cards[i].opened = false
+            d.out.push(.Moved(d.cards[i].id))
+            d.lift(i)
+        } else { d.close(i, .Expired) }
     }
 }
 
 /// When the next card's time is over.
 pub fn Desk.due(d: Desk) -> Option<u64> {
     let first: Option<u64> = .None
-    for c in d.cards { if c.stay is .Until(t) && t < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(t) } }
+    for c in d.cards { if c.ends() is .Some(t) && t < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(t) } }
     first
 }
 

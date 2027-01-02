@@ -138,6 +138,7 @@ let
   # a second icon key the profile wrote.
   powerPlaced = profileOn && profileManagesBar;
   barLeft = lib.filter layoutKept barBuiltIn.left;
+  barCenter = lib.filter layoutKept barBuiltIn.center;
   barRight = lib.filter layoutKept barBuiltIn.right;
   pickerWired =
     slot:
@@ -382,6 +383,7 @@ in
     # table does.
     (lib.mkIf (profileOn && profileManagesBar) {
       programs.scootbar.settings.left = lib.mkDefault barLeft;
+      programs.scootbar.settings.center = lib.mkDefault barCenter;
       programs.scootbar.settings.right = lib.mkDefault barRight;
     })
 

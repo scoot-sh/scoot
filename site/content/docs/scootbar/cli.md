@@ -298,6 +298,7 @@ the reply; `kill`, `set`, `invoke` and `toast` print nothing on success.
 | `bluetooth` | `{"state": "connected", "adapters": 1, "powered": true, "connected": 1, "device": "Headset", "battery": 72}`; `state` is `off`, `on` or `connected`; absent with no adapter |
 | `minimap` | `{"workspace": 0, "focused": 1, "view_x": 0, "view_width": 1888, "columns": [{"x": 0, "width": 936, "windows": 1, "window": 4}, ...], "truncated": false}`, as scoot's `columns` event carries it; absent until the first snapshot |
 | `agent` | `{"status": "running the tests", "window": 4}`, `window` `null` for none; absent while no agent is live |
+| `activities` | `[{"id": 7, "app": "builds", "summary": "Building scoot", "value": 40}, ...]`, oldest first, `id` the notification's; empty while nothing goes on |
 | `tray`, `media`, `power`, `looks`, bell | see each module's section on [Modules](./modules.md) |
 
 ## The agent interface
@@ -335,6 +336,19 @@ it is `{"type":"toast","source":"volume","value":49,"max":100,"muted":false}`,
 answered `ok` once the popup exists; no bar on screen is an error. The
 desktop audio profile uses it for the volume and brightness keys, and falls
 back to the wob OSD when no bar is running.
+
+**`activities`** (a raw request, not a `msg` verb) says what the
+[`activities`](./modules.md#activities) module shows:
+`{"protocol":1,"type":"activities","items":[{"id":7,"app":"builds","hue":210,"value":40,"summary":"Building scoot"}]}`,
+at most 64 items. Each list replaces the one before. `id` is a whole number
+from 1 up, `value` a percent (cut to 0 to 100), `hue` the app's color in degrees
+(optional: the accent without it). The connection then stays open: the rings
+are there for as long as it is, and a click on one sends
+`{"type":"activity","action":"open","id":7}` back on it. One client tells of
+activities at a time, and a new one takes the place of the one before. An
+error says that nobody would see them (the module is not placed, or the bar
+is hidden), and the bar closes the connection once that becomes so.
+scootnotify sends this; run your own sender only without it.
 
 **`highlight-window [WINDOW]`** (a raw request, not a `msg` verb) marks
 the [minimap](./modules.md#column-minimap) column whose focused window is

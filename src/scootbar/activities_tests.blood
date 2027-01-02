@@ -1,0 +1,117 @@
+namespace scootbar.activities
+
+priv const TWO: str = "{\"items\":[{\"id\":7,\"app\":\"files\",\"hue\":200,\"value\":42,\"summary\":\"Copying photos\"},{\"id\":9,\"app\":\"disk\",\"value\":7,\"summary\":\"\"}]}"
+
+/// Tells it `text`; why not, if it does not take it.
+priv fn told(mut a: Activities, text: str) -> str {
+    let doc = std.json.Doc.parse(text) catch { _ => return "not JSON" }
+    a.take(doc.root())
+}
+
+priv fn seen(a: Activities) -> scootbar.view.View {
+    let v = scootbar.view.View {}
+    a.show(mut v)
+    v
+}
+
+priv fn tip_of(a: Activities, part: u64) -> str {
+    let out: Vec<u8> = []
+    a.tip(part, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+/// So many of them, numbered from 1.
+priv fn many(n: u64) -> str {
+    let text = "{\"items\":["
+    for i in 1..n + 1 { text.push("${if i > 1 { "," } else { "" }}{\"id\":${i},\"app\":\"a${i}\",\"value\":${i},\"summary\":\"s${i}\"}") }
+    text.push("]}")
+    text
+}
+
+test "it shows what goes on, and nothing when nothing does" {
+    let a = Activities.none()
+    assert seen(a).text.len() == 0 && a.part(Row.of(13.0, 28), 5) == 0
+    assert told(mut a, TWO) == "" && a.len() == 2 && a.at(0).hue == 200 && a.at(1).hue == scootkit.hue.NONE
+    let v = seen(a)
+    assert v.text.to_str()? == "files 42% · disk 7%" && v.tip.to_str()? == "Copying photos · files 42%\ndisk 7%"
+    assert tip_of(a, 7) == "Copying photos\nfiles 42%" && tip_of(a, 9) == "disk 7%" && tip_of(a, 8) == ""
+    let out: Vec<u8> = []
+    a.value(mut out)
+    assert out.to_str()? == ",\"value\":[{\"id\":7,\"app\":\"files\",\"summary\":\"Copying photos\",\"value\":42},{\"id\":9,\"app\":\"disk\",\"summary\":\"\",\"value\":7}]"
+    assert told(mut a, "{\"items\":[]}") == "" && seen(a).text.len() == 0 && seen(a).tip.len() == 0
+}
+
+test "each change is drawn, and the same told again is not" {
+    let a = Activities.none()
+    let _ = told(mut a, TWO)
+    let was = seen(a)
+    let _ = told(mut a, TWO)
+    assert seen(a).mark == was.mark
+    for (from, to) in [("42", "43"), ("200", "201"), ("files", "filed"), ("Copying", "Moving"), ("\"id\":9", "\"id\":8")] {
+        let _ = told(mut a, TWO)
+        let before = seen(a).mark
+        assert told(mut a, TWO.replace(from, to)) == "" && seen(a).mark != before
+    }
+}
+
+test "how far it is stays between nothing and all" {
+    let a = Activities.none()
+    for (said, want) in [("-5", 0u8), ("0", 0), ("100", 100), ("101", 100), ("9000000000", 100)] { assert told(mut a, TWO.replace("42", said)) == "" && a.at(0).value == want }
+}
+
+test "a list that is wrong anywhere changes nothing" {
+    let a = Activities.none()
+    let _ = told(mut a, TWO)
+    let was = seen(a)
+    for (from, to) in [("\"items\"", "\"item\""), ("\"id\":9", "\"id\":0"), ("\"id\":9", "\"id\":7"), ("\"id\":9", "\"id\":4294967296"), ("\"id\":9", "\"id\":\"9\""), ("\"value\":7", "\"value\":\"7\""), ("\"value\":7", "\"value\":7.5"), (",\"value\":7", "")] {
+        assert told(mut a, TWO.replace(from, to)) != ""
+        assert seen(a).text == was.text && seen(a).mark == was.mark
+    }
+    for bad in ["{\"items\":{}}", "{\"items\":[4]}", "[]", many(MAX + 1)] { assert told(mut a, bad) != "" && seen(a).text == was.text }
+    assert told(mut a, many(MAX)) == "" && a.len() == MAX
+}
+
+test "four have a ring, and the number after them stands for the rest" {
+    let a = Activities.none()
+    let row = Row.of(13.0, 28)
+    for n in 1..8u64 {
+        let _ = told(mut a, many(n))
+        assert a.split() == (std.num.min(n, MOST), if n > MOST { n - MOST } else { 0 })
+        // Whatever is pointed at is the ring there, or the nearest.
+        for i in 0..std.num.min(n, MOST) { for x in [0i64, row.side - 1] { assert a.part(row, row.at(i) + x) == i + 1 } }
+        assert a.part(row, -3) == 1 && a.part(row, row.at(MOST) + 2) == (if n > MOST { REST } else { n })
+    }
+    let _ = told(mut a, many(6))
+    assert tip_of(a, REST) == "s5 · a5 5%\ns6 · a6 6%" && tip_of(a, 6) == "s6\na6 6%"
+}
+
+test "the rings have room in any bar" {
+    for height in 1..200i64 {
+        for size in 1..80u32 {
+            let r = Row.of(size.to_f32(), height)
+            assert r.side >= 1 && r.side <= height && r.gap >= 1 && r.stroke >= 1
+            assert r.width(0, 0) == 0 && r.width(1, 0) == r.side && r.width(3, 0) == r.at(2) + r.side && r.width(4, 9) == r.at(4) + 9
+        }
+    }
+}
+
+test "names are kept short and clean" {
+    let a = Activities.none()
+    let long = ""
+    for _ in 0..300 { long.push("é") }
+    assert told(mut a, TWO.replace("files", long).replace("Copying", "a\\nb\\u0007").replace("photos", long)) == ""
+    assert a.at(0).app.len() <= MAX_NAME && a.at(0).summary.len() <= MAX_SUMMARY
+    let _ = a.at(0).app.to_str()?
+    let _ = a.at(0).summary.to_str()?
+    assert !a.at(0).summary.any({ c => c < 32 })
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut a: Activities, root: std.json.DocNode, mut v: scootbar.view.View) { let _ = a.take(root); a.show(mut v) }
+
+test "news of it takes no memory once it is warm" {
+    let both: [std.json.Doc; 2] = [std.json.Doc.parse(many(6))?, std.json.Doc.parse(many(5))?]
+    let (a, v) = (Activities.none(), scootbar.view.View {})
+    for _ in 0..3 { for d in both { let _ = a.take(d.root()); a.show(mut v) } }
+    for d in both { again(mut a, d.root(), mut v) }
+}

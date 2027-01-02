@@ -25,6 +25,8 @@ pub enum Request {
     Set(str)
     Invoke(Invoke)
     Toast(Toast)
+    /// What work goes on, which is the request's `items`.
+    Activities
 }
 
 @derive(Eq)
@@ -89,6 +91,7 @@ pub fn read(root: std.json.DocNode) -> Request fails { Wrong } {
         }
         "invoke" => .Invoke(invoke(root)?)
         "toast" => .Toast(toast(root)?)
+        "activities" => .Activities
         _ => fail Wrong { why: "unknown request `${kind}`" }
     }
 }

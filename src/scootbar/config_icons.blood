@@ -19,7 +19,7 @@ priv fn noun(m: scootbar.module.Module) -> Option<str> {
         .Bluetooth => .Some("a bluetooth")
         .Power => .Some("a power menu")
         .Looks => .Some("a looks")
-        .Workspaces | .Minimap | .Tray | .Agent | .Custom(_) => .None
+        .Workspaces | .Minimap | .Tray | .Agent | .Activities | .Custom(_) => .None
     }
 }
 
@@ -41,7 +41,7 @@ pub fn Config.take_drawing(mut c: Config, table: str, entries: [toml.Entry]) -> 
         .Bluetooth => c.bluetooth.icon.art = art
         .Power => c.power.art = art
         .Looks => c.looks.art = art
-        .Workspaces | .Minimap | .Tray | .Agent | .Custom(_) => {}
+        .Workspaces | .Minimap | .Tray | .Agent | .Activities | .Custom(_) => {}
     }
     true
 }

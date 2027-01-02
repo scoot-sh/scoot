@@ -211,7 +211,12 @@ priv fn Screen.wear_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootk
 
 priv fn Screen.watch(mut s: Screen) {
     if !s.sh.watch_idle(std.num.min(s.c.idle * 1000, 0xffff_ffff).to_u32()) { s.warnings.push("the compositor's idle notifier is v1: expiry never pauses for idle") }
+    if s.c.holds && !s.sh.follow_windows() { s.warnings.push("the compositor tells of no windows: `hold_while_fullscreen` does nothing") }
 }
+
+/// Whether cards that are not critical are to wait: the focused window is fullscreen, on
+/// the output that is set for the cards if one is.
+pub fn Screen.covered(s: Screen) -> bool { s.c.holds && s.sh.is_filled(s.wanted() ?? 0) }
 
 pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
 
@@ -375,7 +380,8 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 /// `gone` those that went.
 pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     s.stale = false
-    if desk.cards.len() == 0 && s.surface == 0 {
+    let any = desk.cards.any({ c => c.stands() })
+    if !any && s.surface == 0 {
         // They went while there was no output.
         if s.scene.stack.cards.len() > 0 { s.hide() }
         return
@@ -384,7 +390,8 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         s.refused = false
         s.turned_away = 0
     }
-    if desk.cards.len() > 0 {
+    if desk.covered && s.surface == 0 && desk.cards.all({ c => !c.stands() || desk.holds_back(c) }) { return s.hide() }
+    if any {
         try { s.letters()? } catch { scootui.draw.font.Unusable { why } => {
             if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
             s.warned = true
@@ -394,8 +401,9 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
     }
     if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.regular) }
     // The layout measures every letter that is painted.
-    let laid = stack(desk.cards, s.worn(), mut s.brush.text, wall)
-    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, s.worn(), mut s.brush.text, wall) }
+    let worn = s.worn(desk.covered)
+    let laid = stack(desk.cards, worn, mut s.brush.text, wall)
+    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, worn, mut s.brush.text, wall) }
     let stack = move laid
     let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
     for c in stack.cards {
@@ -431,12 +439,12 @@ pub fn Screen.letters(mut s: Screen) needs { std.sys.Env, std.sys.Clock, std.sys
     }
 }
 
-priv fn Screen.worn(s: Screen) -> Dress {
+priv fn Screen.worn(s: Screen, covered: bool) -> Dress {
     let l = s.closet.look
     Dress {
         em: l.font_size.to_f32(), width: s.c.width.to_i64(), border: s.scene.border, radius: s.scene.radius, visible: s.c.visible, body_lines: s.c.body_lines,
         relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && !s.grip.hovers, pill: l.pill, dot: l.mark == .Dot,
-        track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map,
+        track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map, covered,
     }
 }
 
@@ -509,10 +517,17 @@ pub fn Screen.cards_wish(s: Screen, p: Place) -> scootui.shell.Layer {
     scootui.shell.Layer { name: "scootnotify", layer: 3, anchor: (if at.edge == .Top { 1 } else { 2 }) | (if at.left { 4 } else { 8 }), width: p.width, height: p.height, margin: p.margin }
 }
 
+/// The output that is set for the cards, while it is there.
+priv fn Screen.wanted(s: Screen) -> Option<u32> {
+    let .Some(name) = s.c.output else { return .None }
+    for o in s.sh.outputs { if o.name == name { return .Some(o.id) } }
+    .None
+}
+
 /// The output to show on; 0 leaves it to the compositor.
 fn Screen.output(mut s: Screen) -> u32 {
     let .Some(name) = s.c.output else { return 0 }
-    for o in s.sh.outputs { if o.name == name { return o.id } }
+    if s.wanted() is .Some(id) { return id }
     // Once a run: it would come with every stack.
     if !s.lost_output { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
     s.lost_output = true

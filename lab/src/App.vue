@@ -68,6 +68,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   lock: "Lock",
   greeter: "Greeter",
   agent: "Agent",
+  activities: "Activities",
   authkit: "Auth kit",
 }
 // Compare: put A and B side by side or stacked, whichever draws them bigger.

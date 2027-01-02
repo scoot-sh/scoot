@@ -198,7 +198,7 @@ describe("bar.toml path, look.nix and the title dot", () => {
   it("draws no title dot with app-dot = false, and look.nix says so", () => {
     const look = PRESETS.find((p) => p.name === "afterglow")!.look
     const r = resolveLook(look)
-    const sample: Sample = { title: "t", app: "foot", clock: "9:06", look: "afterglow", volume: 49, showAll: false, unread: 0, dnd: false, agent: null }
+    const sample: Sample = { title: "t", app: "foot", clock: "9:06", look: "afterglow", volume: 49, showAll: false, unread: 0, dnd: false, agent: null, activities: [] }
     const off = desktopFromExamples({ bar: barToml({ ...base, titleDot: false }) })
     const on = desktopFromExamples({ bar: barToml(base) })
     expect(moduleView("window-title", barLook(look, r, off), sample, false)?.dot).toBeUndefined()

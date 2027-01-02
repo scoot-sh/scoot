@@ -32,6 +32,6 @@ priv fn points(c: scootbar.config.Config, m: scootbar.module.Module) -> bool {
         .Clock => false
         .Battery | .Power | .Agent => c.look.tip_delay > 0
         .Custom(i) => c.customs[i].kind == .Bell || c.look.tip_delay > 0
-        .Workspaces | .Title | .Minimap | .Tray | .Media | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Looks => true
+        .Workspaces | .Title | .Minimap | .Tray | .Media | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Looks | .Activities => true
     }
 }
