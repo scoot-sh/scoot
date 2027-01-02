@@ -33,3 +33,26 @@ test "a panel's corners are at most as round as its shorter side lets them" {
         assert shown[0] != shown[1] && shown[1] == shown[2] && shown[1] == shown[3] && shown[1] == shown[4]
     }
 }
+
+/// A chosen row that says a family of 11 bytes between two letters, with what was found in it.
+priv fn shown(mut t: scootui.draw.text.Text, found: [(u64, u64)]) -> Vec<u8> needs { std.os.Libc } {
+    let s = Skin { top: c(0, 0, 0), bottom: c(0, 0, 0), opacity: 255, edge: c(0, 0, 0), words: c(1, 1, 1), dim: c(1, 1, 1), accent: c(1, 1, 1), on_accent: c(1, 1, 1), selection: c(250, 250, 250), on_selection: c(1, 1, 1), found: c(250, 250, 200), weight: 400 }
+    let on = scootui.draw.layer.blank(120, 30)
+    row(mut on, mut t, Slot { rect: scootui.draw.geom.Rect { x: 0, y: 0, w: 120, h: 30 }, em: 20.0, radius: 4 }, std.bytes.of_str("a\u{1f468}\u{200d}\u{1f468}b"), found, true, s)
+    on.pixels
+}
+
+test "a letter of several characters is marked as one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("marked") { d =>
+            std.sys.Fs.write("${d}/e.ttf", scootui.draw.text.font([0x1f468, 0x200d]))?
+            let t = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+            t.behind("${d}/e.ttf")?
+            let whole = shown(mut t, [(1, 12)])
+            for found in [[(1u64, 5u64)].to_vec(), [(8u64, 12u64)].to_vec(), [(1u64, 5u64), (8, 12)].to_vec(), [(5u64, 8u64)].to_vec()] { assert shown(mut t, found) == whole }
+            assert shown(mut t, [(0, 1)]) != whole && shown(mut t, [(12, 13)]) != whole && shown(mut t, [(0, 1), (12, 13)]) != shown(mut t, [(0, 1)]) && shown(mut t, [(0, 1), (1, 5)]) != shown(mut t, [(0, 1)])
+            assert shown(mut t, []) != whole && shown(mut t, [(0, 99)]).len() == whole.len()
+            t.close()
+        }?
+    }
+}

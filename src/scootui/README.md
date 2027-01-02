@@ -34,8 +34,10 @@ notifications, the scene `wide` of `bench/lock/greet-scenes.sh` at the login.
 **Emoji.** `draw/cluster` says which characters are one letter (a family, a flag, a skin), and whatever measures, breaks or cuts
 text steps by those. The first emoji has `spare` open a font of pictures: one called after emoji, else any that has a smile. Its
 glyphs are PNGs (`CBDT`, `sbix`: `draw/pictures`) or shapes with gradients (`COLR` 0 and 1: `draw/painted`), since Debian, Arch and Nix
-ship Noto as the one and Fedora as the other; of `GSUB` only ligatures are read (`draw/joins`). They stay in the file but for 50 KB, and
-a drawn one is kept like a letter. A new one takes 0.8 ms as a picture and 1.2 ms as shapes, the worst of Noto's 4,012 50 ms. An emoji may cost 16,384 knots, 32 deep, and some 6 million pixels, then it is a box. What
+ship Noto as the one and Fedora as the other; of `GSUB` only ligatures are read (`draw/joins`). They stay in the
+file but for their lists of characters and glyphs (Noto's pictures 70 KB, its shapes 380), and a drawn one is kept like a letter. A new one
+takes 0.8 ms as a picture and 1.2 ms as shapes, the worst of Noto's 4,012 15 ms at 20 pixels. What an emoji may cost is counted whether anything of it is seen or not: 16,384
+knots, 32 deep, 8,192 reads, and some 6 million pixels, with outlines and gradients in the same coin; past that it is a box. What
 axes would move in `COLR` is not read, nor `SVG`.
 
 **Fonts made to be too much.** A font may come with a look, and the lock draws with it. Glyphs name other glyphs, so 864 bytes

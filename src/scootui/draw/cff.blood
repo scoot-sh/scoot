@@ -234,7 +234,14 @@ priv struct Run {
 /// Draws glyph `id` by its program, with the font's axes at `coords`; false, with
 /// something drawn, when that is not whole.
 pub fn Cff.draw(c: Cff, id: u64, program: [u8], coords: [i64], mut pen: scootui.draw.outline.Pen) -> bool {
-    let (r, part) = (Run {}, c.part(id))
+    let r = Run {}
+    let whole = c.play(id, program, coords, mut r, mut pen)
+    pen.steps = r.steps
+    whole
+}
+
+priv fn Cff.play(c: Cff, id: u64, program: [u8], coords: [i64], mut r: Run, mut pen: scootui.draw.outline.Pen) -> bool {
+    let part = c.part(id)
     let routines = if part < c.local.len() { c.local[part] } else { NO_LIST }
     if !c.varies { return c.run(program, routines, 0, coords, mut r, mut pen) && r.over }
     r.most = MAX_VARIED

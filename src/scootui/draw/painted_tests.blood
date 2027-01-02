@@ -336,3 +336,80 @@ test "whatever a font says, nothing breaks" {
         }?
     }
 }
+
+/// A glyph of `points` points, each `x` to the right and `y` up from the one before it, or nearly so far back.
+priv fn zigzag(points: u64, x: i64, y: i64) -> Vec<u8> {
+    let g: Vec<u8> = []
+    for v in [1u64, 0, 0, 0, 0, points - 1, 0] { scootui.draw.budget.u16(mut g, v) }
+    for _ in 0..points { g.push(1) }
+    for step in [x, y] { for i in 0..points { scootui.draw.budget.u16(mut g, ((if i % 2 == 0 { step } else { step / 90 - step }) & 0xffff).to_u64()) } }
+    g
+}
+
+/// Flat layers that are glyphs 1 to `of` in turn.
+priv fn flat(count: u64, of: u64) -> Vec<u8> {
+    let c: Vec<u8> = []
+    for v in [0u64, 1, 0, 14, 0, 20, count, 1, 0, count] { scootui.draw.budget.u16(mut c, v) }
+    for i in 0..count { scootui.draw.budget.u16(mut c, 1 + i % of); scootui.draw.budget.u16(mut c, 0) }
+    c
+}
+
+/// A font of these glyphs from the second on, whose palette is `pad` bytes behind its layers.
+priv fn spread(glyphs: [Vec<u8>], colr: Vec<u8>, pad: u64) -> Vec<u8> {
+    let all: Vec<Vec<u8>> = [[]]
+    for g in glyphs { all.push(g.clone()) }
+    font(all, [0x1f600], [(COLR, colr.clone()), (0x7a7a7a7a, Vec.zeroed_u8(pad)), (CPAL, palette())])
+}
+
+/// What a square painted as `tree` says comes to.
+priv fn squares(path: str, layers: [Vec<u8>], pad: u64, tree: [u8]) -> scootui.draw.outline.Shape needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable, std.sys.IoError } {
+    seen(path, spread([box(0, 0, 1000, 1000)], table(tree, layers), pad), 1, 20.0)?.shape
+}
+
+test "what is not seen costs as well" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("unseen") { d =>
+            let path = "${d}/f.ttf"
+            let from = std.perf.now_ns()
+            // Shapes without width: a few are nothing, and so many are too much.
+            for (count, points, want) in [(8u64, 4u64, true), (65535, 4, false), (4, 8000, true), (60, 8000, false)] {
+                let shape = seen(path, spread([zigzag(points, 0, 80)], flat(count, 1), 0), 1, 20.0)?.shape
+                assert shape == (if want { scootui.draw.outline.Shape.Blank } else { .Refused })
+            }
+            // Many that are each got from the file, and say nothing.
+            let some: Vec<Vec<u8>> = []
+            for _ in 0..40u64 { let g = zigzag(4, 0, 80); while g.len() < 60_000 { g.push(0) }; some.push(move g) }
+            assert seen(path, spread(some[..8], flat(8, 8), 0), 1, 20.0)?.shape == .Blank
+            assert seen(path, spread(some, flat(40, 40), 0), 1, 20.0)?.shape == .Refused
+            // Lines that cross thousands of rows in a column or two.
+            let tall = through(1, solid(0, ONE))
+            let layers: Vec<Vec<u8>> = []
+            for _ in 0..100u64 { layers.push(knot(16, [2000, 32767], tall)) }
+            assert seen(path, spread([zigzag(200, 80, 900)], table([1, 2, 0, 0, 0, 0], layers), 0), 1, 90.0)?.shape is .Drawn(_)
+            assert seen(path, spread([zigzag(200, 80, 900)], table([1, 100, 0, 0, 0, 0], layers), 0), 1, 90.0)?.shape == .Refused
+            // Gradients on a line without length, whose colors and the palette push each other out.
+            let stops: Vec<u8> = [0, 1, 0]
+            for i in 0..256u64 { for v in [i * 60, 1, 16384] { scootui.draw.budget.u16(mut stops, v) } }
+            let nowhere = through(1, knot(4, [0, 0, 0, 0, 0, 1000], stops))
+            layers.clear()
+            // Rows of the same one, as what is empty takes no room before it.
+            for _ in 0..8u64 { layers.push([1, 255, 0, 0, 0, 8]) }
+            for _ in 0..254u64 { layers.push([]) }
+            layers.push(nowhere)
+            let (few, row): ([u8; 6], [u8; 6]) = ([1, 8, 0, 0, 0, 255], [1, 1, 0, 0, 0, 0])
+            assert squares(path, layers, 0, few)? == .Blank && squares(path, layers, 0, row)? == .Blank && squares(path, layers, 0, [1, 8, 0, 0, 0, 0])? == .Refused
+            let slow: u64 = 0
+            for k in 0..8u64 { let pad = 60_000 + k * 1024; assert squares(path, layers, pad, few)? == .Blank; if squares(path, layers, pad, row)? == .Refused { slow += 1 } }
+            assert slow > 0
+            // What one took is not counted against the next.
+            std.sys.Fs.write(path, spread([box(0, 0, 1000, 1000)], table(few, layers), 0))?
+            let f = scootui.draw.font.File.open_pictures(path, 0)?
+            let p = scootui.draw.paper.Paper.new(if f.shelf is .Some(s) { s.file } else { -1 })
+            for _ in 0..3u64 { for i in 0..3000u64 { let _ = p.u8(i % 2 * 65_536) }; assert !p.is_over(); p.rest() }
+            for i in 0..9000u64 { let _ = p.u8(i % 2 * 65_536) }
+            assert p.is_over()
+            f.close()
+            assert std.perf.now_ns() - from < 3_000_000_000
+        }?
+    }
+}

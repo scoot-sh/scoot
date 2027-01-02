@@ -6,6 +6,8 @@ priv const MAX_LOOKUPS: u64 = 64
 priv const MAX_TABLES: u64 = 64
 /// The most that are looked at of those that begin with one glyph.
 priv const MAX_JOINED: u64 = 4096
+/// The most that are looked at for one letter, in all tables together. OpenMoji's most is 1,273.
+priv const MAX_LOOKS: u64 = 32_768
 /// The features that are always on.
 priv const ON: [u64; 4] = [0x63636d70, 0x6c696761, 0x636c6967, 0x726c6967]
 
@@ -42,11 +44,13 @@ priv const LIGATURE: u64 = 4
 
 /// Puts one glyph for several wherever `tables` say so.
 pub fn join(d: [u8], tables: [Vec<u64>], mut glyphs: Vec<u64>) {
+    let looks: u64 = 0
     for lookup in tables {
         let i: u64 = 0
         while i < glyphs.len() {
             for t in lookup {
-                if joined(d, t, glyphs, i) is .Some((id, n)) {
+                if looks > MAX_LOOKS { return }
+                if joined(d, t, glyphs, i, mut looks) is .Some((id, n)) {
                     glyphs[i] = id
                     for _ in 1..n { let _ = glyphs.try_remove(i + 1) }
                     break
@@ -58,17 +62,20 @@ pub fn join(d: [u8], tables: [Vec<u64>], mut glyphs: Vec<u64>) {
 }
 
 /// The glyph that table `t` has for those from `i` on, and how many it stands for.
-priv fn joined(d: [u8], t: u64, glyphs: [u64], i: u64) -> Option<(u64, u64)> {
+priv fn joined(d: [u8], t: u64, glyphs: [u64], i: u64, mut looks: u64) -> Option<(u64, u64)> {
+    // The search in the list of the glyphs that it is about.
+    looks += 16
     let coverage = t + scootui.draw.cmap.u16(d, t + 2)
     let .Some(k) = place(d, coverage, glyphs[i]) else { return .None }
     if k >= scootui.draw.cmap.u16(d, t + 4) { return .None }
     let set = t + scootui.draw.cmap.u16(d, t + 6 + k * 2)
     for n in 0..std.num.min(scootui.draw.cmap.u16(d, set), MAX_JOINED) {
+        looks += 1
         let one = set + scootui.draw.cmap.u16(d, set + 2 + n * 2)
         let parts = scootui.draw.cmap.u16(d, one + 2)
         if parts < 2 || i + parts > glyphs.len() { continue }
         let same = true
-        for m in 1..parts { if scootui.draw.cmap.u16(d, one + 2 + m * 2) != glyphs[i + m] { same = false; break } }
+        for m in 1..parts { looks += 1; if scootui.draw.cmap.u16(d, one + 2 + m * 2) != glyphs[i + m] { same = false; break } }
         if same { return .Some((scootui.draw.cmap.u16(d, one), parts)) }
     }
     .None

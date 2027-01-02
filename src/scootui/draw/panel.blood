@@ -169,7 +169,15 @@ pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b
     words(mut on, mut text, b, said, if chosen { s.on_selection } else { s.words }, s.weight)
     if found.len() == 0 { return }
     let marked: Marked = if chosen { s.marked() } else { .Ink(s.found) }
-    for (from, to) in found {
+    let at: u64 = 0
+    for (first, last) in found {
+        // A letter of several characters is marked as a whole, and once.
+        let from = at
+        while at < last && at < said.len() {
+            if at <= first { from = at }
+            let _ = scootui.draw.cluster.next(said, mut at)
+        }
+        let to = at
         let x = b.room().x + text.measure(said[..from], run)
         let color = match marked {
             .Ink(c) => c

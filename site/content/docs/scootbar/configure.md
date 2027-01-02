@@ -166,8 +166,8 @@ such as Arabic or Devanagari, combining marks) and right-to-left layout.
 
 ### Emoji
 
-Emoji draw in color in the bar, the launcher and the notifications, a
-family, a flag or a skin tone as one picture. There is nothing to set: the
+Emoji draw in color in the bar, the launcher, the notifications, the lock
+screen and the login screen, a family, a flag or a skin tone as one picture. There is nothing to set: the
 first emoji makes scoot look for an emoji font in the
 [usual font directories](../scootnotify/configure.md#fonts). Most desktops
 have one. If yours has none:

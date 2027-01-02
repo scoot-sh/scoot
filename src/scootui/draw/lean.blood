@@ -4,7 +4,7 @@ namespace scootui.draw.text
 /// How many bytes of its files it holds.
 pub fn Text.held(t: Text) -> u64 {
     let n: u64 = 0
-    for f in t.files { n += f.data.len() }
+    for f in t.files { n += f.data.len() + (if f.pictures is .Some(p) { p.held() } else { 0 }) }
     n
 }
 

@@ -172,7 +172,7 @@ test "fonts of pictures, and those without letters, are passed over" {
 
 test "an emoji is drawn by the machine's own font of them" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
-        std.r#test.with_temp_dir("emoji") { d =>
+        std.r#test.with_temp_dir("own") { d =>
             let folder = "${d}/.local/share/fonts"
             std.sys.Fs.make_dir_all(folder)?
             // One is called so and has other pictures, one is broken, and one has another name.
@@ -183,10 +183,12 @@ test "an emoji is drawn by the machine's own font of them" {
             let t = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
             let outline = t.measure(smile, RUN)
             assert t.wants_pictures && outline != 12
+            // Another font has a smile, but that is no picture.
+            t.behind_too(scootui.test_fonts.dejavu(), 0)?
             let before = (t.files.len(), t.faces.len())
             assert illustrate_from(mut t, ["${folder}/Pictures.ttf", "${folder}/B-Emoji.ttf", "${folder}/A-Emoji.ttf", "/nowhere.ttf"])
-            assert t.measure(smile, RUN) == 12 && t.spares == 1 && (t.files.len(), t.faces.len()) == (before.0 + 1, before.1 + 1)
-            assert t.files[before.0].path == "${folder}/Pictures.ttf" && t.found.len() == 1
+            assert t.measure(smile, RUN) == 12 && t.spares == 2 && (t.files.len(), t.faces.len()) == (before.0 + 1, before.1 + 1)
+            assert t.files[before.0].path == "${folder}/Pictures.ttf" && t.found.len() == 2
             // Let go between two cards it is opened again, with no search.
             t.shed()
             assert t.spares == 0 && t.measure(smile, RUN) == outline && t.wants_pictures
@@ -238,6 +240,49 @@ test "one search finds the letters and the emoji" {
                 let _ = mend(mut t)
             }
             assert t.span(std.bytes.of_str("\u{1f600}"), RUN) == 12.0 && t.wanting.len() == 0 && t.stand_in(LETTER, 0).id != 0
+        }?
+    }
+}
+
+test "an emoji that the font of them lacks does not open it again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("new") { d =>
+            std.sys.Fs.write("${d}/Emoji.ttf", scootui.draw.text.font([SMILE]))?
+            std.sys.Fs.write("${d}/Spare.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let files = ["${d}/Emoji.ttf", "${d}/Spare.ttf"].to_vec()
+            let t = mono([400])?
+            assert illustrate_from(mut t, files.clone())
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                for new in ["\u{1fae9}", "\u{1f6d8}", "\u{1fac8}"] {
+                    let _ = t.measure(std.bytes.of_str(new), RUN)
+                    assert t.wanting.len() == 1
+                    let _ = search(mut t, files.clone(), "")
+                    assert !illustrate(mut t) && t.spares == 1 && t.files.len() == 2
+                }
+            }
+            t.close()
+        }?
+    }
+}
+
+test "the font of the emoji is opened before one for what they are made of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("first") { d =>
+            let folder = "${d}/.local/share/fonts"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write("${folder}/Emoji.ttf", scootui.draw.text.font([SMILE, 0x1f1e9]))?
+            let t = mono([400])?
+            let _ = t.measure(std.bytes.of_str("\u{1f600}\u{1f1e9}"), RUN)
+            assert t.wanting.len() == 2
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                assert mend(mut t)
+            }
+            assert t.files.len() == 2 && t.files[1].pictures is .Some(_) && t.wanting.len() == 0 && t.searches == 0
+            t.close()
         }?
     }
 }

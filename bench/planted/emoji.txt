@@ -1,7 +1,7 @@
 # Emoji: which characters are one, what a font of pictures says, and what comes of it.
 
 <<<< scootui/draw/cluster.blood  # a flag is two letters
-if is_flag_half(peek(words, at)) { let _ = scootkit.text.next_char(words, mut at) }; return c
+if !is_second(words, at - 4) && is_flag_half(peek(words, at)) { let _ = scootkit.text.next_char(words, mut at) }; return c
 ====
 return c
 >>>>
@@ -233,7 +233,7 @@ tile.stamp_colors(left + from, top + y, t.coverage[(row + 0 * from)
 >>>>
 
 <<<< scootui/spare.blood  # any font of pictures is good enough
-if t.stand_in(SMILE, 0).id != 0 { return true }
+if t.files[t.files.len() - 1].glyph(SMILE) != 0 { return true }
 ====
 return true
 >>>>
@@ -252,4 +252,74 @@ return true
 if s.colored { try
 ====
 if false { try
+>>>>
+
+<<<< scootui/draw/painted.blood  # shapes that are not seen cost nothing
+    if !w.spend(ENTRY * (parts.parts + 1).to_i64() + (f.data.len() - held).to_i64() * 4 + parts.points.to_i64() * 8) { return false }
+====
+>>>>
+
+<<<< scootui/draw/painted.blood  # what is got from the file costs nothing
+(f.data.len() - held).to_i64() * 4
+====
+(f.data.len() - held).to_i64() * 0
+>>>>
+
+<<<< scootui/draw/painted.blood  # thin shapes cost nothing
+w.pen.ink(w.scale, w.scale).to_i64() * 2
+====
+0
+>>>>
+
+<<<< scootui/draw/painted.blood  # reading the file again and again costs nothing
+    if w.over || p.paper.is_over() { return .Refused }
+    w.trimmed(mut out)
+====
+    if w.over { return .Refused }
+    w.trimmed(mut out)
+>>>>
+
+<<<< scootui/draw/paper.blood  # a new emoji pays for those before it
+p.names = [0; 32]; p.reads = 0 }
+====
+p.names = [0; 32] }
+>>>>
+
+<<<< scootui/draw/cff.blood  # the steps of a program are not told
+    pen.steps = r.steps
+====
+>>>>
+
+<<<< scootui/draw/joins.blood  # a letter is looked for without end
+                if looks > MAX_LOOKS { return }
+====
+>>>>
+
+<<<< scootui/draw/cluster.blood  # the second half of a flag begins another
+!is_second(words, at - 4) && 
+====
+>>>>
+
+<<<< scootui/draw/panel.blood  # a letter is marked from its middle
+if at <= first { from = at }
+====
+if at <= first { from = first }
+>>>>
+
+<<<< scootui/spare.blood  # any smile will do
+if t.files[t.files.len() - 1].glyph(SMILE) != 0
+====
+if t.stand_in(SMILE, 0).id != 0
+>>>>
+
+<<<< scootui/spare.blood  # the font of emoji is opened again for each that it lacks
+ && !has_pictures(t) && 
+====
+ && 
+>>>>
+
+<<<< scootui/spare.blood  # what an emoji is made of is looked for elsewhere
+left.retain({ c => !draws(t, c) })
+====
+let _ = draws(t, 0)
 >>>>

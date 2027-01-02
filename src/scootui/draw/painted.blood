@@ -8,12 +8,15 @@ const MAX_KNOTS: u64 = 16_384
 const MAX_DEPTH: u64 = 32
 /// Canvases at once; Noto has 3.
 const MAX_CANVASES: u64 = 16
-/// Pixels looked at and outlines read, for all its layers together, and how much more for
-/// each pixel of an em's square. Noto's most is 1.9 million at 20 pixels and 3 at 96.
+/// What is looked at, read and drawn for all its layers together, where a pixel is 1, and
+/// how much more for each pixel of an em's square. Noto's most is 2.9 million at 20 pixels and 5.4 at 128.
 const MAX_WORK: i64 = 6_000_000
 const MORE_WORK: i64 = 120
 priv const MAX_EM: f32 = 256.0
 priv const MAX_STOPS: u64 = 256
+/// What each shape costs, and each part of one, and a stop of a gradient.
+priv const ENTRY: i64 = 64
+priv const STOP: i64 = 32
 /// The color of the text, which is not known here.
 priv const INK: u64 = 0xffff
 
@@ -64,11 +67,11 @@ pub fn draw(mut f: scootui.draw.font.File, mut p: scootui.draw.pictures.Pictures
             let (shape, index) = (p.paper.u16(at), p.paper.u16(at + 2))
             let color = w.color(mut p, index, 1.0)
             if w.enter(mut f, shape, scootui.draw.outline.PLAIN) { w.fill(color); w.leave() }
-            if w.over { return .Refused }
+            if w.over || p.paper.is_over() { return .Refused }
         }
     }
     if tree is .Some(at) { w.paint(mut f, mut p, at, scootui.draw.outline.PLAIN, 0) }
-    if w.over { return .Refused }
+    if w.over || p.paper.is_over() { return .Refused }
     w.trimmed(mut out)
 }
 
@@ -125,11 +128,16 @@ priv fn Painter.blank(mut w: Painter) {
 
 /// Paints through the shape of glyph `id` from now on. False when nothing of it is seen.
 priv fn Painter.enter(mut w: Painter, mut f: scootui.draw.font.File, id: u64, turn: scootui.draw.outline.Turn) -> bool needs { std.os.Libc } {
-    let held = f.data.len()
+    let (held, parts) = (f.data.len(), scootui.draw.budget.Load {})
     f.fetch(id)
-    let b = match w.pen.read_turned(f, id, turn, w.scale) { .Drawn(b) => b, .Blank => return false, .Refused => { w.over = true; return false } }
-    // Reading and turning it costs too, however small it comes out.
-    if !w.spend(b.width * b.height + (f.data.len() - held).to_i64() * 4 + w.pen.size().to_i64() * 32) { return false }
+    // Getting and reading it costs too, also when nothing comes of it.
+    let _ = parts.adds(f, id, 0)
+    if !w.spend(ENTRY * (parts.parts + 1).to_i64() + (f.data.len() - held).to_i64() * 4 + parts.points.to_i64() * 8) { return false }
+    let shape = w.pen.read_turned(f, id, turn, w.scale)
+    if !w.spend(w.pen.toil()) { return false }
+    let b = match shape { .Drawn(b) => b, .Blank => return false, .Refused => { w.over = true; return false } }
+    // A thin shape has few pixels, and lines that cross each of its rows.
+    if !w.spend(b.width * b.height + w.pen.ink(w.scale, w.scale).to_i64() * 2) { return false }
     let all: Vec<u8> = []
     w.pen.fill(b, w.scale, w.scale, mut all)
     let whole = scootui.draw.geom.Rect { x: b.left, y: b.top, w: b.width, h: b.height }
@@ -259,13 +267,13 @@ priv fn moved(mut p: scootui.draw.pictures.Pictures, at: u64, form: u64) -> scoo
 priv fn Painter.line(mut w: Painter, mut p: scootui.draw.pictures.Pictures, at: u64, varies: bool) -> bool needs { std.os.Libc } {
     w.way = match p.paper.u8(at) { 1 => .Again, 2 => .Back, _ => .Once }
     let (count, size): (u64, u64) = (std.num.min(p.paper.u16(at + 1), MAX_STOPS), if varies { 10 } else { 6 })
+    if count == 0 || !w.spend(256 + count.to_i64() * STOP) { return false }
     let stops: Vec<(f32, u32)> = []
     for i in 0..count {
         let s = at + 3 + i * size
         let (place, index, alpha) = (p.paper.small(s), p.paper.u16(s + 2), p.paper.small(s + 4))
         stops.push((place, w.color(mut p, index, alpha)))
     }
-    if count == 0 || !w.spend(256) { return false }
     stops.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
     w.from = stops[0].0
     w.to = stops[count - 1].0

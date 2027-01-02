@@ -54,8 +54,15 @@ priv fn has(name: [u8], what: str) -> bool { std.bytes.find(name, 0, name.len(),
 /// find costs nothing.
 pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if t.wanting.len() == 0 { return t.wants_pictures && illustrate(mut t) }
-    let again = recall(mut t)
-    if t.wanting.len() == 0 { return illustrate(mut t) || again }
+    // First the pictures: what an emoji is made of has no other font.
+    let again = illustrate(mut t)
+    if again {
+        let left = std.mem.take(mut t.wanting)
+        left.retain({ c => !draws(t, c) })
+        t.wanting = move left
+    }
+    if t.wanting.len() > 0 && recall(mut t) { again = true }
+    if t.wanting.len() == 0 { return again }
     renew(mut t, std.perf.now_ns())
     if t.searches >= MAX_SEARCHES || t.spares >= MAX_SPARES { t.wanting.clear(); return illustrate(mut t) || again }
     // What was read of other files is given back: a search is seldom.
@@ -65,6 +72,13 @@ pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Clock, std.sy
     let found = search(mut t, scootui.fonts.every(), tongue(locale))
     illustrate(mut t) || found || again
 }
+
+/// Whether an open font of pictures has `c`, and that is no letter that others may have.
+priv fn draws(t: scootui.draw.text.Text, c: u32) -> bool {
+    (scootui.draw.cluster.is_picture(c) || !scootui.draw.cluster.may_be_picture(c)) && t.files.any({ f => f.pictures is .Some(_) && f.glyph(c) != 0 })
+}
+
+priv fn has_pictures(t: scootui.draw.text.Text) -> bool { t.files.any({ f => f.pictures is .Some(_) }) }
 
 /// Opens a font of pictures if an emoji is to be drawn and none is open: the first one that
 /// is called after emoji, else any that has a smile.
@@ -82,7 +96,7 @@ fn illustrate_from(mut t: scootui.draw.text.Text, files: Vec<str>) -> bool needs
             let path = files[i].clone()
             if (has(scootui.fonts.squash(std.bytes.of_str(path)), "emoji") != named) || !is_colored(path) { continue }
             try { t.behind_pictures(path, 0)? } catch { scootui.draw.font.Unusable { .. } => continue }
-            if t.stand_in(SMILE, 0).id != 0 { return true }
+            if t.files[t.files.len() - 1].glyph(SMILE) != 0 { return true }
             // It has pictures of something else.
             t.drop_last()
         }
@@ -141,7 +155,7 @@ fn search(mut t: scootui.draw.text.Text, files: Vec<str>, tongue: str) -> bool n
         }
         if more { found = true } else { t.searches += 1 }
         // Better a picture than a box.
-        if !t.no_pictures && left.any({ c => scootui.draw.cluster.may_be_picture(c) }) { t.wants_pictures = true }
+        if !t.no_pictures && !has_pictures(t) && left.any({ c => scootui.draw.cluster.may_be_picture(c) }) { t.wants_pictures = true }
         for c in left { if t.lost.len() < MAX_LOST { t.lost.push(c) } }
     }
     found

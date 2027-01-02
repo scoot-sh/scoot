@@ -56,6 +56,9 @@ pub fn are_in(entries: [u8]) -> bool {
     false
 }
 
+/// How many bytes of the file it holds.
+pub fn Pictures.held(p: Pictures) -> u64 { p.rules.len() }
+
 /// Puts one glyph for several where the font has one.
 pub fn Pictures.join(p: Pictures, mut glyphs: Vec<u64>) { scootui.draw.joins.join(p.rules, p.joins, mut glyphs) }
 

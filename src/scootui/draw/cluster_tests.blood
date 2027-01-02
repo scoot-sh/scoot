@@ -29,6 +29,9 @@ test "other letters stand by themselves" {
         // What joins is left alone where nothing follows, and between letters.
         ("\u{1f468}\u{200d}", "\u{1f468}|\u{200d}"), ("\u{1f468}\u{200d}a", "\u{1f468}|\u{200d}|a"), ("ا\u{200d}ب", "ا|\u{200d}|ب"), ("12\u{20e3}", "1|2\u{20e3}"), ("a\u{20e3}", "a|\u{20e3}"), ("ä\u{20e3}", "ä|\u{20e3}"),
     ] { assert split(words) == want }
+    // What follows the first half of a flag is its second, also where that is drawn by itself.
+    let flags = std.bytes.of_str("a\u{1f1e9}\u{1f1e9}\u{1f1ea}\u{1f1e9}")
+    for (at, end) in [(1u64, 9u64), (5, 9), (9, 17), (13, 17)] { let to = at; let _ = next(flags, mut to); assert to == end }
     // Nobody is one letter for ever, and a letter cut in two is no reason to stop.
     let long = "\u{1f468}"
     for _ in 0..100 { long.push("\u{200d}\u{1f468}") }

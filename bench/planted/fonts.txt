@@ -246,9 +246,8 @@ while false { p.paint_part
 >>>>
 
 <<<< scootui/spare.blood
-    let again = recall(mut t)
+if t.wanting.len() > 0 && recall(mut t) { again = true }
 ====
-    let again = false
 >>>>
 
 <<<< scootui/spare.blood

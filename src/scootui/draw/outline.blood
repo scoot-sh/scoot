@@ -63,6 +63,8 @@ pub struct Pen {
     priv marks: Vec<u64>
     priv cells: Vec<f32>
     priv over: bool = false
+    /// How long the program of the glyph in hand ran, where a font's outlines are such.
+    steps: u64 = 0
     priv lx: f32
     priv ly: f32
     priv hx: f32
@@ -109,16 +111,18 @@ pub fn Pen.read(mut p: Pen, f: scootui.draw.font.File, id: u64, coords: [i64], a
     p.bounds(across, down)
 }
 
-/// How many curves were read.
-pub fn Pen.size(p: Pen) -> u64 { p.curves.len() }
+/// What it took to read the glyph in hand, whatever came of it: about its curves, and the
+/// steps of its program.
+pub fn Pen.toil(p: Pen) -> i64 { (p.curves.len() * 32 + p.steps * 16).to_i64() }
 
 /// The same with what was read put through `turn`.
 pub fn Pen.read_turned(mut p: Pen, f: scootui.draw.font.File, id: u64, turn: Turn, scale: f32) -> Shape {
     let read = p.read(f, id, [], scale, scale)
     if read == .Blank || read == .Refused && p.curves.len() == 0 { return read }
     if p.is_full() { return .Refused }
-    let curves = std.mem.take(mut p.curves)
+    let (curves, steps) = (std.mem.take(mut p.curves), p.steps)
     p.empty()
+    p.steps = steps
     for c in curves {
         let (a, b) = (turn.of(c.ax, c.ay), turn.of(c.bx, c.by))
         for (x, y) in [a, b] { p.reach(x, y) }
@@ -151,6 +155,7 @@ fn Pen.empty(mut p: Pen) {
     p.dots.clear()
     p.curves.clear()
     p.over = false
+    p.steps = 0
     p.lx = std.f32.MAX
     p.ly = std.f32.MAX
     p.hx = std.f32.MIN
@@ -172,7 +177,11 @@ fn Pen.bounds(p: Pen, across: f32, down: f32) -> Shape {
 
 /// Whether the curves are short enough together. Few are, whatever they do.
 priv fn Pen.is_short(p: Pen, b: Bounds, across: f32, down: f32) -> bool {
-    if p.curves.len().to_f32() * (b.width + b.height).to_f32() * 3.0 <= MAX_INK { return true }
+    p.curves.len().to_f32() * (b.width + b.height).to_f32() * 3.0 <= MAX_INK || p.ink(across, down) <= MAX_INK
+}
+
+/// How far the curves go in all, in pixels.
+pub fn Pen.ink(p: Pen, across: f32, down: f32) -> f32 {
     let ink: f32 = 0.0
     for c in p.curves {
         ink += match c.bend {
@@ -181,7 +190,7 @@ priv fn Pen.is_short(p: Pen, b: Bounds, across: f32, down: f32) -> bool {
             .Two(x, y, u, v) => apart(c.ax * across, c.ay * down, x * across, y * down) + apart(x * across, y * down, u * across, v * down) + apart(u * across, v * down, c.bx * across, c.by * down)
         }
     }
-    ink <= MAX_INK
+    ink
 }
 
 priv fn Pen.glyph(mut p: Pen, f: scootui.draw.font.File, id: u64, coords: [i64], turn: Turn, depth: u64) {

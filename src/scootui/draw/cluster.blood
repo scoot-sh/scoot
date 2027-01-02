@@ -30,6 +30,15 @@ priv fn peek(words: [u8], at: u64) -> u32 {
     if at < words.len() { scootkit.text.next_char(words, mut at) } else { 0 }
 }
 
+/// Whether the half of a flag at `at` belongs to the one before it. Nobody has a hundred
+/// flags in a row.
+priv fn is_second(words: [u8], at: u64) -> bool {
+    let (n, from) = (0u64, at)
+    while n < MAX_HALVES && from >= 4 && is_flag_half(peek(words, from - 4)) { n += 1; from -= 4 }
+    n % 2 == 1
+}
+priv const MAX_HALVES: u64 = 200
+
 /// Steps past the letter at `at` and returns its first character.
 pub fn next(words: [u8], mut at: u64) -> u32 {
     let first = words[at].to_u32()
@@ -37,7 +46,8 @@ pub fn next(words: [u8], mut at: u64) -> u32 {
     if first < 0x80 && (at + 1 >= words.len() || words[at + 1] < 0x80) { at += 1; return first }
     let c = scootkit.text.next_char(words, mut at)
     if c < 0x80 && c != '#' && c != '*' && !(c >= '0' && c <= '9') { return c }
-    if is_flag_half(c) { if is_flag_half(peek(words, at)) { let _ = scootkit.text.next_char(words, mut at) }; return c }
+    // The second half of a flag that is drawn as its two letters does not begin another one.
+    if is_flag_half(c) { if !is_second(words, at - 4) && is_flag_half(peek(words, at)) { let _ = scootkit.text.next_char(words, mut at) }; return c }
     let n: u64 = 1
     let (element, emoji) = (true, may_be_picture(c))
     while n < MOST && at < words.len() {

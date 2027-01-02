@@ -4,25 +4,33 @@ namespace scootui.draw.paper
 
 priv const BLOCK: u64 = 2048
 priv const BLOCKS: u64 = 32
+/// How often a block is read for one emoji; past that all is 0. Of Noto's the most is 2,312.
+const MAX_READS: u64 = 8192
 
 pub struct Paper {
     priv file: i32
     priv held: Vec<u8> = []
     /// Which block each place of `held` has, counted from 1.
     priv names: [u64; 32] = [0; 32]
+    priv reads: u64 = 0
 }
 
 /// It does not close `file`.
 pub fn Paper.new(file: i32) -> Paper { Paper { file } }
 
 /// Forgets what was read.
-pub fn Paper.rest(mut p: Paper) { p.held = []; p.names = [0; 32] }
+pub fn Paper.rest(mut p: Paper) { p.held = []; p.names = [0; 32]; p.reads = 0 }
+
+/// Whether more was asked of it than any emoji takes.
+pub fn Paper.is_over(p: Paper) -> bool { p.reads > MAX_READS }
 
 pub fn Paper.u8(mut p: Paper, at: u64) -> u64 needs { std.os.Libc } {
     let (block, place) = (at / BLOCK, at / BLOCK % BLOCKS)
     if p.held.len() == 0 { p.held = Vec.zeroed_u8(BLOCK * BLOCKS) }
     let from = place * BLOCK
     if p.names[place] != block + 1 {
+        p.reads += 1
+        if p.is_over() { return 0 }
         for i in from..from + BLOCK { p.held[i] = 0 }
         let part: Vec<u8> = []
         let _ = part.read_at(p.file, block * BLOCK, BLOCK) ?? 0
