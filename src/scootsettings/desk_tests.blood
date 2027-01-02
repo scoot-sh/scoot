@@ -70,3 +70,29 @@ test "what is past a screen stays next to it when that has another size" {
     assert grown(two, 0, 800, 500, [false, true]) == [at(800, 0, 800, 500), two[1]]
     assert grown(two, 1, 400, 300, [false, true]) == [two[0], at(1600, 0, 400, 300)]
 }
+
+/// Whether there is a way from the first to every other.
+priv fn is_whole(all: [scootui.draw.geom.Rect]) -> bool {
+    let (there, left): (Vec<scootui.draw.geom.Rect>, Vec<scootui.draw.geom.Rect>) = ([all[0]], all[1..].to_vec())
+    while left.find_index({ r => is_next_to(r, there) }) is .Some(i) { there.push(left.try_remove(i) ?? all[0]) }
+    left.is_empty()
+}
+
+test "however many screens there are, there is a way to each once one has another size" {
+    assert grown([at(0, 0, 1600, 1000), at(1600, 0, 800, 600), at(2400, 0, 800, 600)], 0, 3200, 2000, [false, false, true]) == [at(-1600, 0, 3200, 2000), at(1600, 0, 800, 600), at(2400, 0, 800, 600)]
+    for seed in 0..1000u64 {
+        let t = std.tape.fresh(seed)
+        let all: Vec<scootui.draw.geom.Rect> = [at(0, 0, 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64())]
+        for _ in 0..1 + t.pick(4) {
+            let r = at(t.pick(9000).to_i64() - 4000, t.pick(6000).to_i64() - 3000, 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64())
+            all.push(r)
+            all[all.len() - 1] = settle(all, all.len() - 1, r)
+        }
+        if !is_whole(all) { continue }
+        let held = t.pick(all.len() + 1)
+        let fixed = [ k == held for k in 0..all.len() ]
+        let end = grown(all, t.pick(all.len()), 400 + t.pick(3000).to_i64(), 400 + t.pick(2000).to_i64(), fixed)
+        for n in 0..end.len() { for m in 0..n { assert end[n].meet(end[m]).is_empty() } }
+        if held < all.len() { assert end[held].x == all[held].x && end[held].y == all[held].y } else { assert is_whole(end) }
+    }
+}

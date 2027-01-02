@@ -22,7 +22,7 @@
 >>>>
 
 <<<< scootsettings/desk.blood  # a screen lies apart once its neighbour is smaller
-    for k in 0..all.len() { if k != i && !fixed[k] && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
+        if at is .None { all[k] = settle(there, there.len() - 1, all[k]); there[there.len() - 1] = all[k] }
 ====
 >>>>
 
