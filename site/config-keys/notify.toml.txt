@@ -17,6 +17,7 @@ effects
 effects.*
 effects.*.**
 history_max
+hold_while_fullscreen
 look
 low_urgency
 margin_px

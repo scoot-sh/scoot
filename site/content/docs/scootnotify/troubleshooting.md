@@ -51,8 +51,9 @@ apply it with `scootnotify msg reload`.
 
 > **Symptom:** popups vanish under fullscreen.
 
-scootnotify's popups are on the overlay layer, above fullscreen windows,
-and it has no layer setting. With mako instead, something set `layer`
+With `hold_while_fullscreen = true` only critical cards show there; the
+others [wait until you leave it](./configure.md#while-something-is-fullscreen).
+Without it scootnotify's popups are above fullscreen windows. With mako instead, something set `layer`
 back to `top`: read the generated mako config, whose first content line
 is the layer. See [Desktop notifications](../../desktop/notifications/).
 

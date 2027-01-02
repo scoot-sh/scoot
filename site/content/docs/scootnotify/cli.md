@@ -133,7 +133,9 @@ scootnotify msg dismiss 999
 - `msg history` marks unseen entries with `*` and still-open ones (held
   by do-not-disturb or a rule) with `open`; `--json` is the stable view.
 - `msg restore` shows a history entry as a card even under
-  do-not-disturb, and refuses an empty ring or an unknown key.
+  do-not-disturb (one that is not critical
+  [waits behind a fullscreen window](./configure.md#while-something-is-fullscreen)
+  if you set that), and refuses an empty ring or an unknown key.
 - `msg clear` closes the open entries it removes (reason 2).
 - `msg invoke --entry` reaches only an open entry; a closed one is
   refused, because the app was told it closed (see [the notification
@@ -206,7 +208,8 @@ scootnotify msg stack
   offset it is drawn at.
 - The target matches a `msg` request: the body is `msg go ID`, the close
   box is `msg dismiss ID`, a button is `msg invoke ID KEY`, and the
-  `pill` (under two or more cards) is `msg dismiss --all`.
+  `pill` (under two or more cards) is `msg dismiss --all`, but leaves cards that
+  [wait behind a fullscreen window](./configure.md#while-something-is-fullscreen).
 - A touch seat gets the close glyph on every card (a finger cannot
   hover), and a tap is a left click: on the close box it dismisses that
   card, on a button it invokes it, on the body it goes.
@@ -283,9 +286,10 @@ an id and `--all` dismisses that id.
 - `icon` is absent where the card shows none; its `kind` is `name`,
   `path` or `data`. Pixels never cross the socket: for `data` the value
   is the size, such as `"48x48"`.
-- `shown` is null until the card first appears. `expires` is null where
-  the card never expires, and is computed at each read, so a hover or
-  idle pause pushes the real deadline past it.
+- `shown` is null until the card first appears, and again if it is
+  replaced while it waits behind a fullscreen window. `expires` is null
+  where the card never expires, and is computed at each read, so a hover
+  or idle pause pushes the real deadline past it.
 - `output` is the pinned output, or null where the compositor chooses.
 - `list` also carries `source`, the window a click would go to.
 

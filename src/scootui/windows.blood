@@ -10,6 +10,42 @@ pub struct Window {
     pub title: str = ""
     pub app: str = ""
     pub open: bool = true
+    focused: bool = false
+    fullscreen: bool = false
+    /// Those it is on; 0 is none.
+    outputs: [u32; 4] = [0; 4]
+}
+
+/// Has the compositor tell of the windows from now on; false if it cannot. An app that
+/// did not want `windows` from the start hears where they are, not what they are called,
+/// and those that close leave the list.
+pub fn Shell.follow_windows(mut sh: Shell) -> bool {
+    if sh.have.windows != 0 || sh.have.windows_global == 0 { return sh.have.windows != 0 }
+    sh.have.windows = object(mut sh, .Windows)
+    sh.wire.begin(sh.have.registry, 0)
+    sh.wire.uint(sh.have.windows_global)
+    sh.wire.text(b"zwlr_foreign_toplevel_manager_v1")
+    sh.wire.uint(std.num.min(sh.have.windows_offered, 3))
+    sh.wire.uint(sh.have.windows)
+    sh.wire.end()
+    true
+}
+
+/// Whether the focused window is fullscreen and on `output`; 0 is any.
+pub fn Shell.is_filled(sh: Shell, output: u32) -> bool { sh.windows.any({ w => w.open && w.focused && w.fullscreen && (output == 0 || w.on(output)) }) }
+
+priv fn Window.on(w: Window, output: u32) -> bool {
+    for o in w.outputs { if o == output { return true } }
+    false
+}
+
+fn Window.swap(mut w: Window, from: u32, to: u32) {
+    for o in mut w.outputs {
+        if o == from {
+            o = to
+            return
+        }
+    }
 }
 
 pub fn Shell.can_list(sh: Shell) -> bool { sh.have.windows != 0 }
@@ -33,9 +69,27 @@ priv fn window_event(mut sh: Shell, e: scootkit.wire.Event) {
     while i > 0 && sh.windows[i - 1].id != e.object { i -= 1 }
     if i == 0 { return }
     match e.opcode {
-        0 => { sh.windows[i - 1].title = said(sh, e) }
-        1 => { sh.windows[i - 1].app = said(sh, e) }
-        6 => { sh.windows[i - 1].open = false }
+        0 => if sh.wants.windows { sh.windows[i - 1].title = said(sh, e) }
+        1 => if sh.wants.windows { sh.windows[i - 1].app = said(sh, e) }
+        2 => {
+            let output = sh.wire.word(e, 0)
+            if !sh.windows[i - 1].on(output) { sh.windows[i - 1].swap(0, output) }
+        }
+        3 => sh.windows[i - 1].swap(sh.wire.word(e, 0), 0)
+        4 => {
+            let (focused, fullscreen) = (false, false)
+            for k in 0..sh.wire.bytes(e, 0).len() / 4 {
+                let state = std.bytes.load_u32_le(sh.wire.bytes(e, 0), k * 4)
+                if state == 2 { focused = true }
+                if state == 3 { fullscreen = true }
+            }
+            sh.windows[i - 1].focused = focused
+            sh.windows[i - 1].fullscreen = fullscreen
+        }
+        6 => if sh.wants.windows { sh.windows[i - 1].open = false } else {
+            sh.wire.call(e.object, 7)
+            let _ = sh.windows.try_remove(i - 1)
+        }
         _ => {}
     }
 }

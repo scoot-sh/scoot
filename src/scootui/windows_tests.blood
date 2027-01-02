@@ -1,0 +1,53 @@
+/// Where the windows are, from a compositor that is played here.
+namespace scootui.shell
+
+/// Both do what they have to until nothing more is said.
+priv fn talk(mut sh: Shell, mut c: scootui.pretend.Compositor) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    for _ in 0..6 {
+        sh.flush()?
+        c.obey()
+        c.serve()
+        sh.read()?
+        while sh.next()? is .Some(_) {}
+    }
+}
+
+test "only the fullscreen window that has the focus fills an output, and only those it is on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let ends = scootkit.sys.pair()?
+        let c = scootui.pretend.Compositor.new(ends.1, 120)
+        c.plug("left", 640, 480)
+        c.plug("right", 640, 480)
+        c.tells = true
+        c.start()
+        let sh = Shell.new(ends.0, Wants { layers: true }, scootui.keyboard.Keyboard.none())?
+        talk(mut sh, mut c)?
+        let n = c.outputs.len()
+        let (left, right) = (sh.outputs[n - 2].id, sh.outputs[n - 1].id)
+        c.fill(.Some(n - 2))
+        talk(mut sh, mut c)?
+        // Nobody asked.
+        assert sh.windows.len() == 0 && !sh.is_filled(0)
+        assert sh.follow_windows() && sh.follow_windows()
+        talk(mut sh, mut c)?
+        assert sh.is_filled(left) && !sh.is_filled(right) && sh.is_filled(0)
+        c.stretch(n - 1, true)
+        talk(mut sh, mut c)?
+        assert sh.is_filled(left) && sh.is_filled(right)
+        c.stretch(n - 2, false)
+        talk(mut sh, mut c)?
+        assert !sh.is_filled(left) && sh.is_filled(right)
+        c.turn_to(false)
+        talk(mut sh, mut c)?
+        assert !sh.is_filled(right) && !sh.is_filled(0)
+        c.turn_to(true)
+        talk(mut sh, mut c)?
+        assert sh.is_filled(right) && sh.windows.len() == 1
+        c.fill(.None)
+        talk(mut sh, mut c)?
+        assert !sh.is_filled(0) && sh.windows.len() == 0 && c.wrong == ""
+        c.end()
+        std.os.close_quiet(std.os.from_raw(ends.0))
+        std.os.close_quiet(std.os.from_raw(ends.1))
+    }
+}
