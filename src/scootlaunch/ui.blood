@@ -99,12 +99,15 @@ pub fn Ui.takes_emoji(mut u: Ui, move past: scootlaunch.history.History, now: u6
 /// Whether what is typed is words for an emoji.
 pub fn Ui.seeks_emoji(u: Ui) -> bool { u.past is .Some(_) && (u.only_emoji || !u.line.is_empty() && u.line.view()[0] == scootlaunch.emoji.SIGN) }
 
-/// Where in what is typed the words begin that are searched for.
-priv fn Ui.begins(u: Ui) -> u64 {
-    if !u.seeks_emoji() { return 0 }
+/// Where in what is typed the words begin and end that are searched for: `:tada:` is written so
+/// in chats.
+priv fn Ui.span(u: Ui) -> (u64, u64) {
+    if !u.seeks_emoji() { return (0, u.line.view().len()) }
     let (typed, from) = (u.line.view(), if u.only_emoji { 0u64 } else { 1 })
-    while from < typed.len() && typed[from] == ' ' { from += 1 }
-    from
+    let to = typed.len()
+    while from < to && typed[from] == ' ' { from += 1 }
+    while to > from && (typed[to - 1] == ' ' || typed[to - 1] == scootlaunch.emoji.SIGN) { to -= 1 }
+    (from, to)
 }
 
 /// Puts the emoji into the table.
@@ -172,7 +175,8 @@ pub fn Ui.changes(u: Ui, e: u64) -> bool { u.is_answer(e) || u.is_file(e) }
 
 /// Searches again, as more may be found now, and keeps to what was chosen.
 pub fn Ui.again(mut u: Ui) {
-    if u.line.is_empty() { return }
+    // What comes late is none of the emoji, and whoever looks through them keeps their place.
+    if u.line.is_empty() || u.seeks_emoji() { return }
     // The first is nobody's choice yet.
     let was: Option<(u64, Option<u64>)> = if u.list.chosen > 0 { u.chosen() } else { .None }
     u.search()
@@ -195,8 +199,8 @@ priv fn Ui.search(mut u: Ui) {
     u.order.clear()
     if u.seeks_emoji() {
         u.learn_emoji()
-        let from = u.begins()
-        u.finder.find(u.line.view()[from..], u.table, true)
+        let (from, to) = u.span()
+        u.finder.find(u.line.view()[from..to], u.table, true)
         for r in u.finder.found { u.order.push(r) }
         return u.found_anew()
     }
@@ -210,8 +214,8 @@ priv fn Ui.found_anew(mut u: Ui) {
     u.list.fit(u.order.len(), u.list.rows)
     u.list.choose(0)
     u.typed.clear()
-    let from = u.begins()
-    scootlaunch.rank.fold(u.line.view()[from..], mut u.typed)
+    let (from, to) = u.span()
+    scootlaunch.rank.fold(u.line.view()[from..to], mut u.typed)
     u.look()
 }
 

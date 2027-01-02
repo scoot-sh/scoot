@@ -377,7 +377,7 @@ priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Env, scootkit.sys.Sys,
     }
     let slot = p.slot(bar)
     let armed = p.ui.armed == Option<u64>.Some(e)
-    let emoji = p.ui.entries[e].id.starts_with(scootlaunch.emoji.MARK)
+    let emoji = p.ui.entries[e].typed && p.ui.entries[e].id.starts_with(scootlaunch.emoji.MARK)
     // Every row would say the same.
     if armed { p.said.push_str("? Enter again") } else if p.ui.entries[e].aside != "" && (chosen || !emoji) {
         let taken = scootui.draw.panel.aside(mut p.band, mut p.text, slot, std.bytes.of_str(p.ui.entries[e].aside), chosen, p.skin)

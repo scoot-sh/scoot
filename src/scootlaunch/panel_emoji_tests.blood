@@ -22,7 +22,13 @@ test "a colon finds emoji and no files, and Return copies one and remembers it" 
                 // An answer that comes late is for a text that is no more.
                 say(theirs, 2, ["${dir}/tada"])?
                 assert r.rest()? && r.listed() == "Party popper;"
-                r.write("zz")
+                // Nor does it move a list that somebody looks through.
+                for _ in 0..4 { r.app.act(r.app.panel.ui.key(scootkit.keysyms.BACKSPACE, false, b""), mut r.sh, r.id, mut r.turn) }
+                r.app.panel.ui.list.roll(30)
+                let at = (r.app.panel.ui.list.first, r.app.panel.ui.list.chosen)
+                say(theirs, 2, ["${dir}/tab"])?
+                assert r.rest()? && at.0 == 30 && (r.app.panel.ui.list.first, r.app.panel.ui.list.chosen) == at
+                r.write("tadazz")
                 assert r.rest()? && r.listed() == "" && r.compare()? == ""
                 for _ in 0..2 { r.app.act(r.app.panel.ui.key(scootkit.keysyms.BACKSPACE, false, b""), mut r.sh, r.id, mut r.turn) }
                 // It cannot be copied: it is not remembered.

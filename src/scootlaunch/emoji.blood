@@ -54,15 +54,13 @@ pub fn score(name: [u32], words: [u32], typed: [u32]) -> i32 {
         let word = typed[at..end]
         let best = std.num.max(best(name, word, IN_NAME), best(words, word, IN_WORDS))
         if best == 0 { return -1 }
-        // What is typed is 256 bytes at most.
+        // So few words are typed that the sum stays small.
         all += best
         count += 1
         at = end
     }
     if count == 0 { return 0 }
-    let end = typed.len()
-    while typed[end - 1] == ' ' { end -= 1 }
-    if name == typed[..end] { WHOLE } else { all / count }
+    if name == typed { WHOLE } else { all / count }
 }
 
 /// What `word` counts where it fits best; 0 where it is not.

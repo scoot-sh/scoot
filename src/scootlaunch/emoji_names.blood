@@ -13,14 +13,14 @@ pub const ALL: str = """
     🤣|Rolling on the floor laughing|crying face funny haha happy hehe hilarious joy laugh lmao lol rofl roflmao tear
     😂|Face with tears of joy|crying feels funny haha happy hehe hilarious laugh lmao lol rofl roflmao tear
     🙂|Slightly smiling face|happy smile
-    🙃|Upside-down face|hehe smile upside-down
+    🙃|Upside-down face|hehe smile
     🫠|Melting face|disappear dissolve embarrassed haha heat hot liquid lol melt sarcasm sarcastic
     😉|Winking face|flirt heartbreaker sexy slide tease wink winks
     😊|Smiling face with smiling eyes|blush eye glad satisfied smile
     😇|Smiling face with halo|angel angelic angels blessed fairy fairytale fantasy happy innocent peaceful smile spirit tale
     🥰|Smiling face with hearts|3 adore crush heart ily love romance smile you
-    😍|Smiling face with heart-eyes|143 bae eye feels heart-eyes hearts ily kisses love romance romantic smile xoxo
-    🤩|Star-struck|excited eyes face grinning smile star-struck starry-eyed wow
+    😍|Smiling face with heart-eyes|143 bae eye feels hearts ily kisses love romance romantic smile xoxo
+    🤩|Star-struck|excited eyes face grinning smile star starry-eyed wow
     😘|Face blowing a kiss|adorbs bae flirt heart ily love lover miss muah romantic smooch xoxo you
     😗|Kissing face|143 date dating flirt ily kiss love smooch smooches xoxo you
     ☺️|Smiling face|happy outlined relaxed smile
@@ -32,7 +32,7 @@ pub const ALL: str = """
     😜|Winking face with tongue|crazy epic eye funny joke loopy nutty party stuck-out wacky weirdo wink yolo
     🤪|Zany face|crazy eye eyes goofy large small
     😝|Squinting face with tongue|closed eye eyes gross horrible omg stuck-out taste whatever yolo
-    🤑|Money-mouth face|money-mouth paid
+    🤑|Money-mouth face|money mouth paid
     🤗|Smiling face with open hands|hug hugging
     🤭|Face with hand over mouth|giggle giggling oops realization secret shock sudden surprise whoops
     🫢|Face with open eyes and hand over mouth|amazement awe disbelief embarrass gasp omg quiet scared shock surprise
@@ -40,7 +40,7 @@ pub const ALL: str = """
     🤫|Shushing face|quiet shh shush
     🤔|Thinking face|chin consider hmm ponder pondering wondering
     🫡|Saluting face|good luck ma’am OK respect salute sir troops yes
-    🤐|Zipper-mouth face|keep quiet secret shut zip zipper-mouth
+    🤐|Zipper-mouth face|keep mouth quiet secret shut zip zipper
     🤨|Face with raised eyebrow|disapproval disbelief distrust emoji hmm mild skeptic skeptical skepticism surprise what
     😐|Neutral face|awkward blank deadpan expressionless fine jealous meh oh shade straight unamused unhappy unimpressed whatever
     😑|Expressionless face|awkward dead fine inexpressive jealous meh not oh omg straight uh unhappy unimpressed whatever
@@ -64,14 +64,14 @@ pub const ALL: str = """
     🫩|Face with bags under eyes|bored exhausted fatigued late sleepy tired weary
     😷|Face with medical mask|cold dentist dermatologist doctor dr germs medicine sick
     🤒|Face with thermometer|ill sick
-    🤕|Face with head-bandage|head-bandage hurt injury ouch
+    🤕|Face with head-bandage|bandage hurt injury ouch
     🤢|Nauseated face|gross nasty sick vomit
     🤮|Face vomiting|barf ew gross puke sick spew throw up vomit
     🤧|Sneezing face|fever flu gesundheit sick sneeze
     🥵|Hot face|dying feverish heat panting red-faced stroke sweating tongue
     🥶|Cold face|blue blue-faced freezing frostbite icicles subzero teeth
     🥴|Woozy face|dizzy drunk eyes intoxicated mouth tipsy uneven wavy
-    😵|Face with crossed-out eyes|crossed-out dead dizzy feels knocked sick tired
+    😵|Face with crossed-out eyes|dead dizzy feels knocked out sick tired
     😵‍💫|Face with spiral eyes|confused dizzy hypnotized omg smiley trouble whoa woah woozy
     🤯|Exploding head|blown explode mind mindblown no shocked way
     🤠|Cowboy hat face|cowgirl
@@ -126,15 +126,15 @@ pub const ALL: str = """
     😺|Grinning cat|animal face mouth open smile smiling
     😸|Grinning cat with smiling eyes|animal eye face grin smile
     😹|Cat with tears of joy|animal face laugh laughing lol tear
-    😻|Smiling cat with heart-eyes|animal eye face heart-eyes love smile
+    😻|Smiling cat with heart-eyes|animal eye face heart love smile
     😼|Cat with wry smile|animal face ironic
     😽|Kissing cat|animal closed eye eyes face kiss
     🙀|Weary cat|animal face oh surprised
     😿|Crying cat|animal cry face sad tear
     😾|Pouting cat|animal face
-    🙈|See-no-evil monkey|embarrassed face forbidden forgot gesture hide omg prohibited scared secret smh watch
-    🙉|Hear-no-evil monkey|animal ears face forbidden gesture listen not prohibited secret shh tmi
-    🙊|Speak-no-evil monkey|animal face forbidden gesture not oops prohibited quiet secret stealth
+    🙈|See-no-evil monkey|embarrassed evil face forbidden forgot gesture hide no omg prohibited scared secret smh watch
+    🙉|Hear-no-evil monkey|animal ears evil face forbidden gesture hear listen no not prohibited secret shh tmi
+    🙊|Speak-no-evil monkey|animal evil face forbidden gesture no not oops prohibited quiet secret speak stealth
     💌|Love letter|heart mail romance valentine
     💘|Heart with arrow|143 adorbs cupid date emotion ily love romance valentine
     💝|Heart with ribbon|143 anniversary emotion ily kisses valentine xoxo
@@ -192,7 +192,7 @@ pub const ALL: str = """
     ✌^|Victory hand|peace v
     🤞~|Crossed fingers|cross finger hand luck
     🫰~|Hand with index finger and thumb crossed|<3 expensive heart love money snap
-    🤟~|Love-you gesture|fingers hand ILY love-you three
+    🤟~|Love-you gesture|fingers hand ILY love three you
     🤘~|Sign of the horns|finger hand rock-on
     🤙~|Call me hand|hang loose Shaka
     👈~|Backhand index pointing left|finger hand point
@@ -206,8 +206,8 @@ pub const ALL: str = """
     👎~|Thumbs down|-1 bad dislike good hand no nope thumb
     ✊~|Raised fist|clenched hand punch solidarity
     👊~|Oncoming fist|absolutely agree boom bro bruh bump clenched correct hand knuckle pound punch rock ttyl
-    🤛~|Left-facing fist|left-facing leftwards
-    🤜~|Right-facing fist|right-facing rightwards
+    🤛~|Left-facing fist|leftwards
+    🤜~|Right-facing fist|rightwards
     👏~|Clapping hands|applause approval awesome clap congrats congratulations excited good great hand homie job nice prayed well yay
     🙌~|Raising hands|celebration gesture hand hooray praise raised
     🫶~|Heart hands|<3 love you
@@ -372,7 +372,7 @@ pub const ALL: str = """
     🤰~|Pregnant woman|
     🫃~|Pregnant man|belly bloated full overeat
     🫄~|Pregnant person|belly bloated full overeat stuffed
-    🤱~|Breast-feeding|baby breast-feeding mom mother nursing woman
+    🤱~|Breast-feeding|baby breast feeding mom mother nursing woman
     👩~‍🍼|Woman feeding baby|feed mom mother nanny newborn nursing
     👨~‍🍼|Man feeding baby|dad father feed nanny newborn nursing
     🧑~‍🍼|Person feeding baby|feed nanny newborn nursing parent
@@ -602,7 +602,7 @@ pub const ALL: str = """
     🐑|Ewe|animal baa farm female fluffy lamb sheep wool
     🐐|Goat|animal Capricorn farm milk zodiac
     🐪|Camel|animal desert dromedary hump one
-    🐫|Two-hump camel|animal bactrian desert two-hump
+    🐫|Two-hump camel|animal bactrian desert hump two
     🦙|Llama|alpaca animal guanaco vicuña wool
     🦒|Giraffe|animal spots
     🐘|Elephant|animal
@@ -634,7 +634,7 @@ pub const ALL: str = """
     🐓|Rooster|animal bird ornithology
     🐣|Hatching chick|animal baby bird egg
     🐤|Baby chick|animal bird ornithology
-    🐥|Front-facing baby chick|animal bird front-facing newborn ornithology
+    🐥|Front-facing baby chick|animal bird newborn ornithology
     🐦|Bird|animal ornithology
     🐧|Penguin|animal antarctica bird ornithology
     🕊️|Dove|bird fly ornithology peace
@@ -659,7 +659,7 @@ pub const ALL: str = """
     🐲|Dragon face|animal fairy fairytale tale
     🐉|Dragon|animal fairy fairytale knights tale
     🦕|Sauropod|brachiosaurus brontosaurus dinosaur diplodocus
-    🦖|T-Rex|dinosaur T-Rex Tyrannosaurus
+    🦖|T-Rex|dinosaur Rex T Tyrannosaurus
     🐳|Spouting whale|animal beach face ocean
     🐋|Whale|animal beach ocean
     🐬|Dolphin|animal beach flipper ocean
@@ -854,14 +854,14 @@ pub const ALL: str = """
     🔪|Kitchen knife|chef cooking hocho tool weapon
     🫙|Jar|condiment container empty nothing sauce store
     🏺|Amphora|Aquarius cooking drink jug tool weapon zodiac
-    🌍|Globe showing Europe-Africa|earth Europe-Africa world
+    🌍|Globe showing Europe-Africa|Africa earth Europe world
     🌎|Globe showing Americas|earth world
-    🌏|Globe showing Asia-Australia|Asia-Australia earth world
+    🌏|Globe showing Asia-Australia|Asia Australia earth world
     🌐|Globe with meridians|earth internet web world worldwide
     🗺️|World map|
     🗾|Map of Japan|
     🧭|Compass|direction magnetic navigation orienteering
-    🏔️|Snow-capped mountain|cold snow-capped
+    🏔️|Snow-capped mountain|cold snow
     ⛰️|Mountain|
     🛘|Landslide|avalanche danger disaster earthquake mountain mudslide rocks
     🌋|Volcano|eruption mountain nature
@@ -923,7 +923,7 @@ pub const ALL: str = """
     🎪|Circus tent|
     🚂|Locomotive|caboose engine railway steam train trains travel
     🚃|Railway car|electric train tram travel trolleybus
-    🚄|High-speed train|high-speed railway shinkansen
+    🚄|High-speed train|railway shinkansen speed
     🚅|Bullet train|high-speed nose railway shinkansen speed travel
     🚆|Train|arrived choo railway
     🚇|Metro|subway travel
@@ -1003,29 +1003,29 @@ pub const ALL: str = """
     ⏲️|Timer clock|
     🕰️|Mantelpiece clock|time
     🕛|Twelve o’clock|12 12:00 clock time
-    🕧|Twelve-thirty|12 12:30 30 clock time twelve-thirty
+    🕧|Twelve-thirty|12 12:30 30 clock thirty time twelve
     🕐|One o’clock|1 1:00 clock time
-    🕜|One-thirty|1 1:30 30 clock one-thirty time
+    🕜|One-thirty|1 1:30 30 clock one thirty time
     🕑|Two o’clock|2 2:00 clock time
-    🕝|Two-thirty|2 2:30 30 clock time two-thirty
+    🕝|Two-thirty|2 2:30 30 clock thirty time two
     🕒|Three o’clock|3 3:00 clock time
-    🕞|Three-thirty|3 3:30 30 clock three-thirty time
+    🕞|Three-thirty|3 3:30 30 clock thirty three time
     🕓|Four o’clock|4 4:00 clock time
-    🕟|Four-thirty|30 4 4:30 clock four-thirty time
+    🕟|Four-thirty|30 4 4:30 clock four thirty time
     🕔|Five o’clock|5 5:00 clock time
-    🕠|Five-thirty|30 5 5:30 clock five-thirty time
+    🕠|Five-thirty|30 5 5:30 clock five thirty time
     🕕|Six o’clock|6 6:00 clock time
-    🕡|Six-thirty|30 6 6:30 clock six-thirty
+    🕡|Six-thirty|30 6 6:30 clock six thirty
     🕖|Seven o’clock|0 7 7:00 clock
-    🕢|Seven-thirty|30 7 7:30 clock seven-thirty
+    🕢|Seven-thirty|30 7 7:30 clock seven thirty
     🕗|Eight o’clock|8 8:00 clock time
-    🕣|Eight-thirty|30 8 8:30 clock eight-thirty time
+    🕣|Eight-thirty|30 8 8:30 clock eight thirty time
     🕘|Nine o’clock|9 9:00 clock time
-    🕤|Nine-thirty|30 9 9:30 clock nine-thirty time
+    🕤|Nine-thirty|30 9 9:30 clock nine thirty time
     🕙|Ten o’clock|0 10 10:00 clock
-    🕥|Ten-thirty|10 10:30 30 clock ten-thirty time
+    🕥|Ten-thirty|10 10:30 30 clock ten thirty time
     🕚|Eleven o’clock|11 11:00 clock time
-    🕦|Eleven-thirty|11 11:30 30 clock eleven-thirty time
+    🕦|Eleven-thirty|11 11:30 30 clock eleven thirty time
     🌑|New moon|dark space
     🌒|Waxing crescent moon|dreams space
     🌓|First quarter moon|space
@@ -1073,7 +1073,7 @@ pub const ALL: str = """
     🔥|Fire|af burn flame hot lit litaf tool
     💧|Droplet|cold comic drop nature sad sweat tear water weather
     🌊|Water wave|nature ocean surf surfer surfing
-    🎃|Jack-o-lantern|celebration halloween jack-o-lantern pumpkin
+    🎃|Jack-o-lantern|celebration halloween jack lantern pumpkin
     🎄|Christmas tree|celebration
     🎆|Fireworks|boom celebration entertainment yolo
     🎇|Sparkler|boom celebration fireworks sparkle
@@ -1128,7 +1128,7 @@ pub const ALL: str = """
     🛷|Sled|luge sledge sleigh snow toboggan
     🥌|Curling stone|game rock
     🎯|Bullseye|bull dart direct entertainment game hit target
-    🪀|Yo-yo|fluctuate toy yo-yo
+    🪀|Yo-yo|fluctuate toy
     🪁|Kite|fly soar
     🔫|Water pistol|gun handgun revolver tool weapon
     🎱|Pool 8 ball|8ball billiard eight game
@@ -1164,7 +1164,7 @@ pub const ALL: str = """
     🥼|Lab coat|clothes doctor dr experiment jacket scientist white
     🦺|Safety vest|emergency
     👔|Necktie|clothing employed serious shirt tie
-    👕|T-shirt|blue casual clothes clothing collar dressed shopping t-shirt tshirt weekend
+    👕|T-shirt|blue casual clothes clothing collar dressed shirt shopping tshirt weekend
     👖|Jeans|blue casual clothes clothing denim dressed pants shopping trousers weekend
     🧣|Scarf|bundle cold neck up
     🧤|Gloves|hand
@@ -1173,7 +1173,7 @@ pub const ALL: str = """
     👗|Dress|clothes clothing dressed fancy shopping
     👘|Kimono|clothing comfortable
     🥻|Sari|clothing dress
-    🩱|One-piece swimsuit|bathing one-piece suit
+    🩱|One-piece swimsuit|bathing suit
     🩲|Briefs|bathing one-piece suit swimsuit underwear
     🩳|Shorts|bathing pants suit swimsuit underwear
     👙|Bikini|bathing beach clothing pool suit swim
@@ -1189,7 +1189,7 @@ pub const ALL: str = """
     👟|Running shoe|athletic clothes clothing fast kick shoes shopping sneaker tennis
     🥾|Hiking boot|backpacking brown camping outdoors shoe
     🥿|Flat shoe|ballet comfy flats slip-on slipper
-    👠|High-heeled shoe|clothes clothing dress fashion heel heels high-heeled shoes shopping stiletto woman
+    👠|High-heeled shoe|clothes clothing dress fashion heel heels shoes shopping stiletto woman
     👡|Woman’s sandal|clothing shoe woman
     🩰|Ballet shoes|dance
     👢|Woman’s boot|clothes clothing dress shoe shoes shopping woman
@@ -1285,7 +1285,7 @@ pub const ALL: str = """
     📜|Scroll|paper
     📄|Page facing up|document paper
     📰|Newspaper|communication news paper
-    🗞️|Rolled-up newspaper|news paper rolled-up
+    🗞️|Rolled-up newspaper|news paper rolled
     📑|Bookmark tabs|mark marker
     🔖|Bookmark|mark
     🏷️|Label|tag
@@ -1301,7 +1301,7 @@ pub const ALL: str = """
     🧾|Receipt|accounting bookkeeping evidence invoice proof
     💹|Chart increasing with yen|bank currency graph growth market money rise trend upward
     ✉️|Envelope|e-mail email letter
-    📧|E-mail|e-mail email letter
+    📧|E-mail|email letter mail
     📨|Incoming envelope|delivering e-mail email letter mail receive sent
     📩|Envelope with arrow|communication down e-mail email letter mail outgoing send sent
     📤|Outbox tray|box email letter mail sent
@@ -1325,7 +1325,7 @@ pub const ALL: str = """
     📂|Open file folder|
     🗂️|Card index dividers|
     📅|Calendar|date
-    📆|Tear-off calendar|tear-off
+    📆|Tear-off calendar|
     🗒️|Spiral notepad|note pad
     🗓️|Spiral calendar|pad
     📇|Card index|old rolodex school
@@ -1389,7 +1389,7 @@ pub const ALL: str = """
     🩹|Adhesive bandage|
     🩼|Crutch|aid cane disability help hurt injured mobility stick
     🩺|Stethoscope|doctor heart medicine
-    🩻|X-ray|bones doctor medical skeleton skull x-ray xray
+    🩻|X-ray|bones doctor medical skeleton skull xray
     🚪|Door|back closet front
     🛗|Elevator|accessibility hoist lift
     🪞|Mirror|makeup reflection reflector speculum
@@ -1444,22 +1444,22 @@ pub const ALL: str = """
     🚳|No bicycles|bicycle bike forbidden not prohibited
     🚭|No smoking|forbidden not prohibited smoke
     🚯|No littering|forbidden litter not prohibited
-    🚱|Non-potable water|dry non-drinking non-potable prohibited
+    🚱|Non-potable water|dry non-drinking prohibited
     🚷|No pedestrians|forbidden not pedestrian prohibited
     📵|No mobile phones|cell forbidden not phone prohibited telephone
     🔞|No one under eighteen|18 age forbidden not prohibited restriction underage
     ☢️|Radioactive|sign
     ☣️|Biohazard|sign
     ⬆️|Up arrow|cardinal direction north
-    ↗️|Up-right arrow|direction intercardinal northeast up-right
+    ↗️|Up-right arrow|direction intercardinal northeast
     ➡️|Right arrow|cardinal direction east
-    ↘️|Down-right arrow|direction down-right intercardinal southeast
+    ↘️|Down-right arrow|direction intercardinal southeast
     ⬇️|Down arrow|cardinal direction south
-    ↙️|Down-left arrow|direction down-left intercardinal southwest
+    ↙️|Down-left arrow|direction intercardinal southwest
     ⬅️|Left arrow|cardinal direction west
-    ↖️|Up-left arrow|direction intercardinal northwest up-left
-    ↕️|Up-down arrow|up-down
-    ↔️|Left-right arrow|left-right
+    ↖️|Up-left arrow|direction intercardinal northwest
+    ↕️|Up-down arrow|
+    ↔️|Left-right arrow|
     ↩️|Right arrow curving left|
     ↪️|Left arrow curving right|
     ⤴️|Right arrow curving up|
@@ -1482,7 +1482,7 @@ pub const ALL: str = """
     ☪️|Star and crescent|islam Muslim ramadan religion
     ☮️|Peace symbol|healing peaceful
     🕎|Menorah|candelabrum candlestick hanukkah jewish judaism religion
-    🔯|Dotted six-pointed star|fortune jewish judaism six-pointed
+    🔯|Dotted six-pointed star|fortune jewish judaism
     🪯|Khanda|Deg Fateh Khalsa religion Sikh Sikhism Tegh
     ♈|Aries|horoscope ram zodiac
     ♉|Taurus|bull horoscope ox zodiac
@@ -1501,7 +1501,7 @@ pub const ALL: str = """
     🔁|Repeat button|arrow clockwise
     🔂|Repeat single button|arrow clockwise once
     ▶️|Play button|arrow right triangle
-    ⏩|Fast-forward button|arrow double fast-forward
+    ⏩|Fast-forward button|arrow double fast forward
     ⏭️|Next track button|arrow scene triangle
     ⏯️|Play or pause button|arrow right triangle
     ◀️|Reverse button|arrow left triangle
@@ -1542,7 +1542,7 @@ pub const ALL: str = """
     💲|Heavy dollar sign|billion cash charge currency million money pay
     ⚕️|Medical symbol|aesculapius medicine staff
     ♻️|Recycling symbol|recycle
-    ⚜️|Fleur-de-lis|fleur-de-lis knights
+    ⚜️|Fleur-de-lis|knights
     🔱|Trident emblem|anchor poseidon ship tool
     📛|Name badge|
     🔰|Japanese symbol for beginner|chevron green leaf tool yellow
@@ -1555,8 +1555,8 @@ pub const ALL: str = """
     ➰|Curly loop|curl
     ➿|Double curly loop|curl
     〽️|Part alternation mark|
-    ✳️|Eight-spoked asterisk|* eight-spoked
-    ✴️|Eight-pointed star|* eight-pointed
+    ✳️|Eight-spoked asterisk|*
+    ✴️|Eight-pointed star|*
     ❇️|Sparkle|*
     ©️|Copyright|C
     ®️|Registered|R
@@ -1634,8 +1634,8 @@ pub const ALL: str = """
     ⬜|White large square|geometric
     ◼️|Black medium square|geometric
     ◻️|White medium square|geometric
-    ◾|Black medium-small square|geometric medium-small
-    ◽|White medium-small square|geometric medium-small
+    ◾|Black medium-small square|geometric
+    ◽|White medium-small square|geometric
     ▪️|Black small square|geometric
     ▫️|White small square|geometric
     🔶|Large orange diamond|geometric
@@ -1658,7 +1658,7 @@ pub const ALL: str = """
     🏴‍☠️|Pirate flag|Jolly plunder Roger treasure
     🇦🇨|Flag: Ascension Island|ac
     🇦🇩|Flag: Andorra|ad
-    🇦🇪|Flag: United Arab Emirates|ae
+    🇦🇪|Flag: United Arab Emirates|ae uae
     🇦🇫|Flag: Afghanistan|af
     🇦🇬|Flag: Antigua & Barbuda|ag
     🇦🇮|Flag: Anguilla|ai
@@ -1671,7 +1671,7 @@ pub const ALL: str = """
     🇦🇹|Flag: Austria|at
     🇦🇺|Flag: Australia|au
     🇦🇼|Flag: Aruba|aw
-    🇦🇽|Flag: Åland Islands|ax
+    🇦🇽|Flag: Åland Islands|ax aland
     🇦🇿|Flag: Azerbaijan|az
     🇧🇦|Flag: Bosnia & Herzegovina|ba
     🇧🇧|Flag: Barbados|bb
@@ -1682,7 +1682,7 @@ pub const ALL: str = """
     🇧🇭|Flag: Bahrain|bh
     🇧🇮|Flag: Burundi|bi
     🇧🇯|Flag: Benin|bj
-    🇧🇱|Flag: St. Barthélemy|bl
+    🇧🇱|Flag: St. Barthélemy|bl barthelemy
     🇧🇲|Flag: Bermuda|bm
     🇧🇳|Flag: Brunei|bn
     🇧🇴|Flag: Bolivia|bo
@@ -1700,7 +1700,7 @@ pub const ALL: str = """
     🇨🇫|Flag: Central African Republic|cf
     🇨🇬|Flag: Congo - Brazzaville|cg
     🇨🇭|Flag: Switzerland|ch
-    🇨🇮|Flag: Côte d’Ivoire|ci
+    🇨🇮|Flag: Côte d’Ivoire|ci cote
     🇨🇰|Flag: Cook Islands|ck
     🇨🇱|Flag: Chile|cl
     🇨🇲|Flag: Cameroon|cm
@@ -1711,10 +1711,10 @@ pub const ALL: str = """
     🇨🇷|Flag: Costa Rica|cr
     🇨🇺|Flag: Cuba|cu
     🇨🇻|Flag: Cape Verde|cv
-    🇨🇼|Flag: Curaçao|cw
+    🇨🇼|Flag: Curaçao|cw curacao
     🇨🇽|Flag: Christmas Island|cx
     🇨🇾|Flag: Cyprus|cy
-    🇨🇿|Flag: Czechia|cz
+    🇨🇿|Flag: Czechia|cz czech republic
     🇩🇪|Flag: Germany|de
     🇩🇬|Flag: Diego Garcia|dg
     🇩🇯|Flag: Djibouti|dj
@@ -1738,7 +1738,7 @@ pub const ALL: str = """
     🇫🇴|Flag: Faroe Islands|fo
     🇫🇷|Flag: France|fr
     🇬🇦|Flag: Gabon|ga
-    🇬🇧|Flag: United Kingdom|gb
+    🇬🇧|Flag: United Kingdom|gb uk britain
     🇬🇩|Flag: Grenada|gd
     🇬🇪|Flag: Georgia|ge
     🇬🇫|Flag: French Guiana|gf
@@ -1828,7 +1828,7 @@ pub const ALL: str = """
     🇳🇫|Flag: Norfolk Island|nf
     🇳🇬|Flag: Nigeria|ng
     🇳🇮|Flag: Nicaragua|ni
-    🇳🇱|Flag: Netherlands|nl
+    🇳🇱|Flag: Netherlands|nl holland
     🇳🇴|Flag: Norway|no
     🇳🇵|Flag: Nepal|np
     🇳🇷|Flag: Nauru|nr
@@ -1850,7 +1850,7 @@ pub const ALL: str = """
     🇵🇼|Flag: Palau|pw
     🇵🇾|Flag: Paraguay|py
     🇶🇦|Flag: Qatar|qa
-    🇷🇪|Flag: Réunion|re
+    🇷🇪|Flag: Réunion|re reunion
     🇷🇴|Flag: Romania|ro
     🇷🇸|Flag: Serbia|rs
     🇷🇺|Flag: Russia|ru
@@ -1871,7 +1871,7 @@ pub const ALL: str = """
     🇸🇴|Flag: Somalia|so
     🇸🇷|Flag: Suriname|sr
     🇸🇸|Flag: South Sudan|ss
-    🇸🇹|Flag: São Tomé & Príncipe|st
+    🇸🇹|Flag: São Tomé & Príncipe|st tome principe sao
     🇸🇻|Flag: El Salvador|sv
     🇸🇽|Flag: Sint Maarten|sx
     🇸🇾|Flag: Syria|sy
@@ -1888,7 +1888,7 @@ pub const ALL: str = """
     🇹🇲|Flag: Turkmenistan|tm
     🇹🇳|Flag: Tunisia|tn
     🇹🇴|Flag: Tonga|to
-    🇹🇷|Flag: Türkiye|tr
+    🇹🇷|Flag: Türkiye|tr turkey turkiye
     🇹🇹|Flag: Trinidad & Tobago|tt
     🇹🇻|Flag: Tuvalu|tv
     🇹🇼|Flag: Taiwan|tw
@@ -1897,7 +1897,7 @@ pub const ALL: str = """
     🇺🇬|Flag: Uganda|ug
     🇺🇲|Flag: U.S. Outlying Islands|um
     🇺🇳|Flag: United Nations|un
-    🇺🇸|Flag: United States|us
+    🇺🇸|Flag: United States|us usa america
     🇺🇾|Flag: Uruguay|uy
     🇺🇿|Flag: Uzbekistan|uz
     🇻🇦|Flag: Vatican City|va

@@ -7,10 +7,13 @@ nixpkgs: nix build --no-link --print-out-paths --inputs-from . nixpkgs#unicode-e
 import pathlib
 import re
 import sys
+import unicodedata
 import xml.etree.ElementTree as tree
 
 SIGN = "\ufe0f"
 TONES = "\U0001f3fb\U0001f3fc\U0001f3fd\U0001f3fe\U0001f3ff"
+# What people call a country besides its name and its two letters.
+ALSO = {"gb": "uk britain", "us": "usa america", "ae": "uae", "tr": "turkey", "nl": "holland", "cz": "czech republic"}
 HEAD = '''/// The emoji, in the order of a keyboard: each a line of the emoji, its name and what else it is
 /// found by. `~` is where a skin tone goes, `^` where it takes the place of U+FE0F. Made by
 /// scripts/emoji-names from Unicode's emoji-test.txt and CLDR's annotations (NOTICE says whose).
@@ -41,10 +44,15 @@ def lines(test, words):
             if form != e and all(re.sub("[~^]", t, form) in known for t in TONES):
                 e = form
                 break
-        own = set(re.split(r"[ :,-]+", name.lower()))
+        own = set(re.split(r"[ :,]+", name.lower()))
         more = dict.fromkeys(w for k in words.get(e.replace(SIGN, "").replace("~", "").replace("^", ""), []) for w in k.split() if w.lower() not in own)
         if all("\U0001f1e6" <= c <= "\U0001f1ff" for c in e):
-            more["".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in e)] = None  # A flag's country, as `us`.
+            land = "".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in e)
+            more.update(dict.fromkeys([land, *ALSO.get(land, "").split()]))
+        for w in own:  # Without accents too.
+            bare = "".join(c for c in unicodedata.normalize("NFKD", w) if not unicodedata.combining(c))
+            if bare != w:
+                more[bare] = None
         yield "|".join([e, name[0].upper() + name[1:], " ".join(more)])
 
 

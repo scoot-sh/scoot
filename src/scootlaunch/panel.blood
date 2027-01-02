@@ -381,7 +381,7 @@ fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id:
             if scootlaunch.session.number(a.panel.ui.entries[e].id) is .Some(r) { a.press(e, r, mut turn); return }
             a.disarm(mut turn)
             if a.panel.ui.is_answer(e) { a.hold(a.panel.ui.entries[e].name.clone(), mut turn); return }
-            let emoji = scootlaunch.emoji.of(a.panel.ui.entries[e].id)
+            let emoji = if a.panel.ui.entries[e].typed { scootlaunch.emoji.of(a.panel.ui.entries[e].id) } else { "" }
             if emoji != "" {
                 a.hold(emoji, mut turn)
                 if a.end != .Not { let _ = scootlaunch.start.remember(a.state, a.panel.ui.entries[e].id, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000) }

@@ -6,15 +6,35 @@
         if best == 0 { at = end; continue }
 >>>>
 
-<<<< scootlaunch/emoji.blood
-    while typed[end - 1] == ' ' { end -= 1 }
+<<<< scootlaunch/ui.blood
+(typed[to - 1] == ' ' || typed[to - 1] == scootlaunch.emoji.SIGN)
+====
+typed[to - 1] == ' '
+>>>>
+
+<<<< scootlaunch/ui.blood
+    if u.line.is_empty() || u.seeks_emoji() { return }
+    // The first
+====
+    if u.line.is_empty() { return }
+    // The first
+>>>>
+
+<<<< scootlaunch/rank.blood
+            0x2019 => out.push('\'')
 ====
 >>>>
 
-<<<< scootlaunch/emoji.blood
-    if name == typed[..end] { WHOLE } else { all / count }
+<<<< scootlaunch/rank.blood
+entries[i].typed && entries[i].id.starts_with(scootlaunch.emoji.MARK))
 ====
-    if name == typed[..end] { WHOLE } else { all }
+entries[i].id.starts_with(scootlaunch.emoji.MARK))
+>>>>
+
+<<<< scootlaunch/emoji.blood
+    if name == typed { WHOLE } else { all / count }
+====
+    if name == typed { WHOLE } else { all }
 >>>>
 
 <<<< scootlaunch/emoji.blood
@@ -75,10 +95,8 @@ a.cmp(b)
 >>>>
 
 <<<< scootlaunch/ui.blood
-    while from < typed.len() && typed[from] == ' ' { from += 1 }
-    from
+    while from < to && typed[from] == ' ' { from += 1 }
 ====
-    from
 >>>>
 
 <<<< scootlaunch/ui.blood
@@ -87,9 +105,9 @@ a.cmp(b)
 >>>>
 
 <<<< scootlaunch/ui.blood
-if u.line.is_empty() || u.seeks_emoji() {
+return if u.line.is_empty() || u.seeks_emoji() {
 ====
-if u.line.is_empty() {
+return if u.line.is_empty() {
 >>>>
 
 <<<< scootlaunch/panel.blood

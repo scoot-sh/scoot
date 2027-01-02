@@ -170,12 +170,12 @@ Enter, or a click, copies the chosen one and closes the panel, ready to
 paste.
 
 - Words find an emoji by its name or by what else people call it: `:lol`,
-  `:red heart`, `:flag us`. Names and words are English.
+  `:red heart`, `:flag uk`, or `:tada:` as in chats. Names and words are English.
 - With only `:` typed, those you chose before come first, the most used on
   top, then all others in the order of a phone's keyboard.
 - Skin tones come after the rest. Add the tone to have them first:
   `:wave dark`, `:thumbs up medium`. One that you chose before is listed
-  with the others.
+  with the others. Pairs of two different tones are not listed.
 - `scootlaunch --emoji` opens the same list with no colon to type. To have
   it on a key, add a bind to scoot's `config.toml`:
 

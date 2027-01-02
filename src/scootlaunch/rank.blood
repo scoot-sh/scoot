@@ -33,7 +33,7 @@ pub struct Table {
 }
 
 /// Puts `text` with its letters made alike. Three letters have more to them
-/// than a lower case.
+/// than a lower case, and a keyboard has one apostrophe.
 pub fn fold(b: [u8], mut out: Vec<u32>) {
     let at: u64 = 0
     while at < b.len() {
@@ -43,6 +43,7 @@ pub fn fold(b: [u8], mut out: Vec<u32>) {
             0xdf | 0x1e9e => { out.push('s'); out.push('s') }
             0x17f | 0x1e9b => out.push('s')
             0x212a => out.push('k')
+            0x2019 => out.push('\'')
             0x130 => { out.push('i'); out.push(0x307) }
             _ => out.push(if std.text.Char.check(c) is .Some(k) { std.text.lower_char(k) } else { c })
         }
@@ -87,7 +88,7 @@ pub fn Table.add(mut t: Table, entries: Vec<scootlaunch.entry.Entry>, first: u64
         let loved = past.weight(entries[i].id, now)
         // Of two that fit alike the program comes first.
         let weight: i32 = if entries[i].typed { 9 } else { 10 }
-        let (typed, last, toned, emoji) = (entries[i].typed, entries[i].last, entries[i].toned, entries[i].id.starts_with(scootlaunch.emoji.MARK))
+        let (typed, last, toned, emoji) = (entries[i].typed, entries[i].last, entries[i].toned, entries[i].typed && entries[i].id.starts_with(scootlaunch.emoji.MARK))
         let name = t.field(entries[i].name, weight)
         let words = ""
         for k in 0..entries[i].keywords.len() {
