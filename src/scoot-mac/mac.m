@@ -13,6 +13,10 @@
 #include <unistd.h>
 #include "mac.h"
 
+#if !__has_feature(objc_arc)
+#error "build this with -fobjc-arc"
+#endif
+
 /* How long one call may take a program before it is given up. */
 static const float PATIENCE = 0.5f;
 
