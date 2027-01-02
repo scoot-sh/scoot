@@ -286,9 +286,10 @@ an id and `--all` dismisses that id.
 - `icon` is absent where the card shows none; its `kind` is `name`,
   `path` or `data`. Pixels never cross the socket: for `data` the value
   is the size, such as `"48x48"`.
-- `shown` is null until the card first appears. `expires` is null where
-  the card never expires, and is computed at each read, so a hover or
-  idle pause pushes the real deadline past it.
+- `shown` is null until the card first appears, and again if it is
+  replaced while it waits behind a fullscreen window. `expires` is null
+  where the card never expires, and is computed at each read, so a hover
+  or idle pause pushes the real deadline past it.
 - `output` is the pinned output, or null where the compositor chooses.
 - `list` also carries `source`, the window a click would go to.
 
