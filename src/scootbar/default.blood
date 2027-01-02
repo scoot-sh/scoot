@@ -5,7 +5,7 @@ namespace scootbar.config
 
 const OURS: str = """
     left = ["workspaces", "minimap", "window-title"]
-    center = []
+    center = ["activities"]
     right = ["agent", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
 
     [bar]

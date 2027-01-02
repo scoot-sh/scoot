@@ -1,0 +1,90 @@
+/// The line on which scootnotify says what work goes on. There is one at a time; while it
+/// is open those notifications are on no screen but the bar's, so it is ended as soon as
+/// nobody can see them here.
+namespace scootbar.bar
+
+/// For so long after the rings had no room on any bar nobody is told that they have, in
+/// nanoseconds: else they would come and go with each bit of news.
+const CRAMPED_NS: u64 = 60_000_000_000
+
+/// Why work that goes on cannot be seen on any bar now; "" if it can.
+priv fn Bar.unseen(b: Bar) -> str needs { std.sys.Clock } {
+    let (m, missing) = b.placed("activities")
+    if m is .None { return missing }
+    if b.hide || b.hidden { return "the bar is hidden" }
+    if b.cramped > std.sys.Clock.now() { return "`activities` has no room on the bar" }
+    for o in b.screens { if o.surface != 0 && o.chosen && o.slot(.Activities) is .Some(_) { return "" } }
+    "`activities` is not shown on any output"
+}
+
+/// Client `i` says what work goes on, or why it may not.
+pub fn Bar.hear_work(mut b: Bar, i: u64, root: std.json.DocNode) -> str needs { std.sys.Clock } {
+    let why = b.unseen()
+    if why == "" { why = b.modules.activities.take(root) }
+    if why != "" { return why }
+    let id = b.server.id(i)
+    if b.worker != id {
+        if b.server.find(b.worker) is .Some(old) { b.server.end(old) }
+        b.worker = id
+        b.server.dedicate(i, ACTIVITY)
+    }
+    b.modules.look_at_activities()
+    ""
+}
+
+/// The rings go with who told of them, and he is let go when they cannot be seen.
+pub fn Bar.mind_work(mut b: Bar) needs { std.sys.Clock } {
+    if b.worker == 0 { return }
+    let at = b.server.find(b.worker)
+    if at is .Some(i) && b.server.lives(i) {
+        if b.unseen() == "" { return }
+        b.server.end(i)
+    }
+    b.worker = 0
+    b.modules.activities.clear()
+    b.modules.look_at_activities()
+}
+
+/// Once all is drawn: whether there is a ring to see on any bar.
+pub fn Bar.measure_work(mut b: Bar) needs { std.sys.Clock } {
+    if b.worker == 0 || b.modules.activities.len() == 0 { return }
+    for o in b.screens {
+        let .Some(slot) = o.slot(.Activities) else { continue }
+        // One that is still to be drawn, or that draws the rings.
+        if o.dirty || o.width == 0 || o.device_width == 0 { return }
+        // Some of them alone would hide that there are more.
+        if o.items[slot].span.hi - o.items[slot].span.lo >= o.items[slot].width { return }
+    }
+    b.cramped = std.sys.Clock.now() + CRAMPED_NS
+    b.mind_work()
+}
+
+/// Has the card of notification `id` come up. Returns why not.
+pub fn Bar.open_work(mut b: Bar, id: i64) -> str needs { scootkit.sys.Sys } {
+    if b.modules.activities.find(id) is .None { return "there is no activity ${id}" }
+    b.server.publish(ACTIVITY, std.bytes.of_str("{\"type\":\"activity\",\"action\":\"open\",\"id\":${id}}\n"))
+    ""
+}
+
+/// What of the rings the pointer is on, on output `n`.
+pub fn Bar.work_under(b: Bar, n: u64) -> u64 { b.modules.activities.part(scootbar.activities.Row.of(b.screens[n].em(), b.screens[n].device_height), b.inside(n, .Activities)) }
+
+/// A click on them: the card of the one it is on, or of all that have no ring.
+pub fn Bar.click_work(mut b: Bar, n: u64) -> str needs { scootkit.sys.Sys } {
+    let part = b.work_under(n)
+    if part == 0 { return "" }
+    if part != scootbar.activities.REST { return b.open_work(part.to_i64()) }
+    let (rings, _) = b.modules.activities.split()
+    for i in rings..b.modules.activities.len() { let _ = b.open_work(b.modules.activities.at(i).id.to_i64()) }
+    ""
+}
+
+/// Where `part` of the rings is on output `n`, from `from` on, where the module is, in
+/// logical pixels: its start and its width.
+pub fn Bar.work_at(b: Bar, n: u64, part: u64, from: i64) -> (i64, i64) {
+    let row = scootbar.activities.Row.of(b.screens[n].em(), b.screens[n].device_height)
+    let (rings, _) = b.modules.activities.split()
+    let i = if part == scootbar.activities.REST { rings } else { std.num.min(b.modules.activities.find(part.to_i64()) ?? 0, rings) }
+    let scale = b.screens[n].device_scale
+    (from + (b.screens[n].device(b.config.look.padding) + row.at(i)) * 120 / scale, std.num.max(row.side * 120 / scale, 1))
+}

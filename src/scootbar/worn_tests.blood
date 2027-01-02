@@ -30,7 +30,7 @@ test "over the built-in bar the look has the last word" {
 
 test "the built-in bar is a file like any other" {
     let c = parse(std.bytes.of_str(OURS))?
-    assert c.places.len() == 14 && c.look == scootbar.style.Look { radius: 14, alpha: 219, padding: 10, spacing: 2, pill: .Pill } && c.stand.follow_gap
+    assert c.places.len() == 15 && c.look == scootbar.style.Look { radius: 14, alpha: 219, padding: 10, spacing: 2, pill: .Pill } && c.stand.follow_gap
     assert c.title.max_width == 360 && c.media.max_width == 240 && !c.network.show_text && !c.bluetooth.show_text && c.bluetooth.connected_only
     assert c.binds.len() == 1 && c.binds[0].does == .Act("popup", .None)
     let mark = [c.network.icon.art, c.network.wired.art, c.network.tunnel.art, c.network.offline.art, c.battery.art, c.bluetooth.icon.art, c.media.icon.art, c.light.art, c.power.art]

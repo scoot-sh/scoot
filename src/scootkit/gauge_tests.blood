@@ -1,0 +1,70 @@
+namespace scootkit.tile
+
+priv const INK: Color = Color { r: 255, g: 0, b: 0 }
+priv const TRACK: Color = Color { r: 0, g: 0, b: 255 }
+
+/// A ring on black: how much ink and how much track there is on it in all.
+priv fn drawn(side: i64, stroke: i64, value: i64) -> (i64, i64, Tile) {
+    let t = Tile.new()
+    t.aim(Span { lo: 0, hi: side + 6 }, side + 6)
+    t.fill(0xff000000)
+    t.gauge(3, 3, side, stroke, value, INK, TRACK, 255)
+    let (ink, track) = (0i64, 0i64)
+    for y in 0..side + 6 {
+        for x in 0..side + 6 {
+            let p = t.pixel(x, y)
+            ink += (p >> 16 & 255).to_i64()
+            track += (p & 255).to_i64()
+        }
+    }
+    (ink, track, t)
+}
+
+test "a ring is filled as far as it is told, and no further" {
+    for side in [14i64, 20, 37] {
+        let (whole, none, _) = drawn(side, 2, 100)
+        // The area of a ring that is two wide.
+        let area = std.f32.PI * 2.0 * (side - 2).to_f32() * 255.0
+        assert none == 0 && (whole.to_f32() - area).abs() < area * 0.04
+        let before: i64 = -1
+        for value in 0..101i64 {
+            let (ink, track, _) = drawn(side, 2, value)
+            assert (ink * 100 - whole * value).abs() < whole * 3 && ink >= before
+            assert (ink + track - whole).abs() < whole / 50
+            before = ink
+        }
+        assert drawn(side, 2, 0).0 == 0 && drawn(side, 2, -4).0 == 0 && drawn(side, 2, 900).0 == whole
+    }
+}
+
+test "it fills clockwise from the top" {
+    // The middle of each quarter, in turn.
+    let quarters = [(18i64, 7i64), (18, 18), (7, 18), (7, 7)]
+    for value in [0i64, 25, 50, 75, 100] {
+        let (_, _, t) = drawn(20, 3, value)
+        for i in 0..4u64 {
+            let p = t.pixel(quarters[i].0, quarters[i].1)
+            assert if i.to_i64() * 25 < value { p & 0xff0000 != 0 && p & 0xff == 0 } else { p & 0xff != 0 && p & 0xff0000 == 0 }
+        }
+    }
+}
+
+test "a ring of any size stays in its place, and painted in strips is the same" {
+    assert prove.flaw(verify.check(seed: 51, trials: 600) { mut t =>
+        let (side, stroke, value) = (t.pick(40).to_i64(), 1 + t.pick(9).to_i64(), t.pick(101).to_i64())
+        let (x, y, height) = (t.pick(50).to_i64() - 10, t.pick(30).to_i64() - 10, 1 + t.pick(40).to_i64())
+        let whole = Tile.new()
+        whole.aim(Span { lo: 0, hi: 60 }, height)
+        whole.fill(0xff203040)
+        whole.gauge(x, y, side, stroke, value, INK, TRACK, 99)
+        for py in 0..height { for px in 0..60i64 { if (px < x || px >= x + side || py < y || py >= y + side) && whole.pixel(px, py) != 0xff203040 { return false } } }
+        for lo in [0i64, 17, 34, 51] {
+            let part = Tile.new()
+            part.aim(Span { lo, hi: std.num.min(lo + 17, 60) }, height)
+            part.fill(0xff203040)
+            part.gauge(x, y, side, stroke, value, INK, TRACK, 99)
+            for py in 0..height { for px in lo..std.num.min(lo + 17, 60) { if part.pixel(px, py) != whole.pixel(px, py) { return false } } }
+        }
+        true
+    }) == ""
+}

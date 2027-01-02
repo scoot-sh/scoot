@@ -31,6 +31,9 @@ struct Bar {
     server: scootkit.control.Server
     bells: Vec<BellSpot> = []
     shows: str = ""
+    /// Whether it has rings, and what it was told of them last.
+    rings: bool = false
+    told: str = ""
     marks: str = ""
 }
 
@@ -43,6 +46,11 @@ fn Bar.serve(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
             let said = line.to_str() ?? ""
             if said.contains("\"set\"") { b.shows = said.clone() }
             if said.contains("\"highlight-window\"") { b.marks = said.clone() }
+            if said.contains("\"activities\"") {
+                b.told = said.clone()
+                if !b.rings { b.server.reply(i, b"{\"type\":\"error\",\"message\":\"`activities` is not placed in this bar\"}\n"); continue }
+            }
+            if said.contains("\"activities\"") && !b.server.subscribed(i) { let _ = b.server.subscribe(i, 4) }
             b.server.reply(i, std.bytes.of_str(if said.contains("\"layout\"") { b.layout() } else { "{\"type\":\"ok\"}\n" }))
         }
         b.server.flush(i)
@@ -94,7 +102,7 @@ fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), config: 
     let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12, mut h.disks.reach)?
     screen.sh.flush() ?? ()
     h.screen.push(move screen)
-    h.s.headless = false
+    h.s.see()
     c.obey()
     c.serve()
     Rig { h, c, config: config.clone(), look: look.clone(), turn: scootkit.turn.Turn.new(), bar, door: "${dir}/${ends.0}", ends }
@@ -107,6 +115,7 @@ fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secr
     let _ = r.h.screen[0].frost.wear(scootui.frost.Style {})
     r.h.stop_seeking()
     for call in r.h.bar { call.close() }
+    r.h.unstring()
     r.h.server.release()
     r.bar.server.release()
     r.h.link.close()
@@ -150,7 +159,7 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
     r.h.touched = true
     match t.pick(28) {
         0 | 1 | 2 | 3 => { r.h.s.post(arrival(mut t), mut r.h.link.conn, now); "a notification" }
-        4 => { if t.pick(2) == 0 { r.h.s.desk.dismiss_all(); r.h.s.tell(mut r.h.link.conn, now) }; "dismiss all" }
+        4 => { if t.pick(2) == 0 { r.h.s.desk.dismiss_all(); r.h.s.tell(mut r.h.link.conn, now) } else { r.bar.rings = !r.bar.rings }; "dismiss all, or the bar has rings or none" }
         5 => {
             if r.h.s.desk.cards.len() > 0 { let _ = r.h.s.desk.dismiss(r.h.s.desk.cards[t.pick(r.h.s.desk.cards.len())].id) }
             r.h.s.tell(mut r.h.link.conn, now)
@@ -252,7 +261,7 @@ priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.sys.Clock.TestCon
         later(if still == 0 { 16 } else { 100 })
         r.c.serve()
         r.turn()?
-        let moves = r.h.screen[0].moves.active() || r.h.screen[0].pane.moves() || r.h.screen[0].toaster.shows() || r.h.screen[0].surface != 0 && r.h.screen[0].waits is .Some(_) || r.h.screen[0].pane.surface != 0 && r.h.screen[0].pane.waits is .Some(_) || r.h.screen[0].pane.surface != 0 && (r.h.screen[0].pane.probing || r.h.screen[0].pane.stale) || r.h.feed.asking() || !r.c.is_quiet()
+        let moves = r.h.screen[0].moves.active() || r.h.screen[0].pane.moves() || r.h.screen[0].toaster.shows() || r.h.screen[0].surface != 0 && r.h.screen[0].waits is .Some(_) || r.h.screen[0].pane.surface != 0 && r.h.screen[0].pane.waits is .Some(_) || r.h.screen[0].pane.surface != 0 && (r.h.screen[0].pane.probing || r.h.screen[0].pane.stale) || r.h.feed.asking() || r.h.rings.due() is .Some(_) || !r.c.is_quiet()
         still = if moves { 0 } else { still + 1 }
         if still > 6 { return true }
     }
@@ -274,8 +283,9 @@ priv fn Rig.against_fresh(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock
     let f = rig(r.look, r.c.like(ends.1), ends, r.config)?
     f.h.s.desk = r.h.s.desk.clone()
     f.h.s.quiet = r.h.s.quiet.clone()
-    // No card goes by itself.
-    for c in mut f.h.s.desk.cards { c.ms = .None; c.stay = .Ever }
+    // No card goes by itself, nor into the bar.
+    for c in mut f.h.s.desk.cards { if c.stands() { c.ms = .None; c.stay = .Ever; c.lease = .Never } }
+    f.bar.rings = true
     f.bar.bells = r.bar.bells.clone()
     f.h.screen[0].reduce(Less { glass: r.h.screen[0].frost.reduce, motion: r.h.screen[0].still })
     f.h.s.moved = true

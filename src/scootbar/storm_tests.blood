@@ -22,11 +22,17 @@ priv const WORN: [Worn; 10] = [
     Worn { text: "fill = 'gradient'\nlayer = 'bottom'\nheight = 33", height: 33, layer: 1 },
 ]
 priv const LISTS: [str; 3] = [
-    "left = ['workspaces', 'one']\ncenter = ['window-title']\nright = ['note', 'volume']\n",
-    "left = ['volume', 'note']\ncenter = []\nright = ['one', 'workspaces']\n",
+    "left = ['workspaces', 'one']\ncenter = ['window-title', 'activities']\nright = ['note', 'volume']\n",
+    "left = ['volume', 'note']\ncenter = ['activities']\nright = ['one', 'workspaces']\n",
     "left = ['note']\ncenter = ['volume', 'one']\nright = []\n[output.two]\nright = ['window-title', 'volume']\nheight = 50\n",
 ]
 priv const NOTES: [str; 4] = ["", "{\"text\":\"a note\",\"tooltip\":\"of three words\"}", "{\"text\":\"a longer note than that\"}", "{\"text\":\"!\",\"class\":\"urgent\",\"tooltip\":\"one\\ntwo\\nthree\"}"]
+
+/// What work goes on.
+priv const WORKS: [str; 4] = [
+    "", "{\"id\":3,\"app\":\"files\",\"hue\":200,\"value\":40,\"summary\":\"Copying\"}", "{\"id\":3,\"app\":\"files\",\"hue\":200,\"value\":90,\"summary\":\"Copying\"},{\"id\":4,\"app\":\"\",\"value\":0}",
+    "{\"id\":5,\"app\":\"a\",\"value\":1},{\"id\":6,\"app\":\"b\",\"hue\":9,\"value\":2},{\"id\":7,\"app\":\"c\",\"value\":3},{\"id\":8,\"app\":\"d\",\"value\":4},{\"id\":9,\"app\":\"e\",\"value\":5},{\"id\":10,\"app\":\"f\",\"value\":100}",
+]
 
 /// Looks: what a user's settings lie over.
 priv const LOOKS: [str; 4] = ["", "[colors]\nbackground = '#102030'\nforeground = '#eeddcc'\n", "[colors]\nbackground = '#f0e0d0'\nforeground = '#111111'\naccent = '#008800'\n[bar]\nopacity = 0.8\n", "[bar]\nshadow = 'soft'\nradius = 10\npopup-radius = 9\n"]
@@ -36,23 +42,26 @@ priv const LOOKS: [str; 4] = ["", "[colors]\nbackground = '#102030'\nforeground 
 priv struct Thing { handle: u32 = 0, home: u32, name: u32, on: bool, full: bool = false }
 
 /// What a desktop is like: all that a bar can know of it.
-priv struct Desk {
+struct Desk {
     list: u64 = 0
     worn: u64 = 0
     look: u64 = 0
     note: u64 = 0
+    work: u64 = 0
     hidden: bool = false
     talk: scootbar.pulse.Talk
     spaces: Vec<Thing> = []
     windows: Vec<Thing> = []
 }
 
-priv struct Rig {
+struct Rig {
     b: Bar
     c: scootui.pretend.Compositor
     d: Desk
     folder: str
     door: i32
+    /// Who tells what work goes on; -1 when nobody does.
+    worker: i32 = -1
     ends: (i32, i32)
     /// The object by which windows were told of last.
     knows: u32 = 0
@@ -63,7 +72,7 @@ priv struct Rig {
     groups: Vec<(u32, u32)> = []
 }
 
-priv fn Desk.text(d: Desk) -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } {
+fn Desk.text(d: Desk) -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } {
     "${LISTS[d.list]}[look]\nlayer = 'look.toml'\n[bar]\nfont = '${scootui.test_fonts.dejavu()}'\n${WORN[d.worn].text}\n[button.one]\ntext = 'one'\n[push.note]\n[volume]\non-click = 'popup'\n"
 }
 
@@ -74,7 +83,7 @@ priv fn Desk.wants(d: Desk, name: str) -> Worn {
     w
 }
 
-priv fn rig(folder: str, move d: Desk, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
+fn rig(folder: str, move d: Desk, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
     std.sys.Fs.make_dir_all(folder)?
     std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(d.text()))?
     std.sys.Fs.write("${folder}/look.toml", std.bytes.of_str(LOOKS[d.look]))?
@@ -100,12 +109,46 @@ priv fn rig(folder: str, move d: Desk, move c: scootui.pretend.Compositor, ends:
     r
 }
 
-priv fn Rig.close(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+/// Work goes on, or none; what the bar says to that.
+fn Rig.works(mut r: Rig, items: str) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if r.worker < 0 {
+        r.worker = std.os.into_raw(std.os.unix_connect("${r.folder}/s") catch { _ => return "no door" })
+        std.os.fcntl_nonblocking(r.worker, true) ?? ()
+        r.b.server.accept()
+    }
+    std.os.write_raw_all(r.worker, std.bytes.of_str("{\"protocol\":1,\"type\":\"activities\",\"items\":[${items}]}\n")) ?? ()
+    r.b.serve(r.b.server.len() - 1)
+    r.worked()
+}
+
+/// What the bar said to who tells of work, who goes when the bar lets go.
+fn Rig.worked(mut r: Rig) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.worker < 0 { return "" }
+    let room: [u8; 2048] = [0; 2048]
+    let said = ""
+    loop {
+        let n = std.os.Libc.read(r.worker, mut room) ?? -1
+        if n > 0 { said.push(std.text.from_utf8_lossy(room[0..n.to_u64()])); continue }
+        if n == 0 { r.parts() }
+        return said
+    }
+}
+
+/// Who tells of work goes.
+fn Rig.parts(mut r: Rig) needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.worker < 0 { return }
+    scootkit.sys.close(r.worker)
+    r.worker = -1
+    for i in 1..r.b.server.len() { r.b.server.receive(i); r.b.server.settle(i) }
+}
+
+fn Rig.close(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for n in 0..r.b.screens.len() { r.b.unsurface(n) }
     r.b.server.release()
     r.b.modules.close()
     r.b.painter.text.close()
     r.c.end()
+    if r.worker >= 0 { scootkit.sys.close(r.worker) }
     for fd in [r.door, r.ends.0, r.ends.1] { scootkit.sys.close(fd) }
 }
 
@@ -118,7 +161,7 @@ priv fn Rig.sounds(mut r: Rig) needs { std.sys.Clock, std.sys.Env, std.os.Libc, 
 }
 
 /// Asks it something as any client, and gives the answer.
-priv fn Rig.asks(mut r: Rig, what: str) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Rig.asks(mut r: Rig, what: str) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     std.os.write_raw_all(r.door, std.bytes.of_str("{\"protocol\":1,${what}}\n")) ?? ()
     r.b.serve(0)
     let room: [u8; 8192] = [0; 8192]
@@ -195,7 +238,7 @@ priv fn Rig.workspaces(mut r: Rig, before: [Thing]) {
 }
 
 /// One turn of the bar's loop, but that it waits for nothing.
-priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
     r.b.spread()
     r.b.link.wire.flush()?
     r.c.obey()
@@ -206,6 +249,7 @@ priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, s
     let now = std.sys.Clock.now()
     while r.b.waits.due(now) is .Some(who) { if who == .Fade { r.b.fade(std.sys.Clock.now()) } else if who == .Titles && r.b.pace.armed { r.b.pace.rang() } }
     r.b.follow_wish()
+    r.b.mind_work()
     r.b.headlines()
     r.b.spread()
     if r.b.started {
@@ -217,7 +261,9 @@ priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, s
             r.b.draw_all()?
             r.b.pump()?
         }
+        r.b.measure_work()
     }
+    r.b.server.reap()
     r.b.link.wire.flush()?
     r.c.obey()
     r.c.asked.retain({ a => a.0 < 0xff000000 || a.1 != 0 })
@@ -234,7 +280,7 @@ priv fn Rig.moves(r: Rig) -> str {
 }
 
 /// Lets all come to rest; false if it does not.
-priv fn Rig.rest(mut r: Rig, ms: i64) -> bool needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+fn Rig.rest(mut r: Rig, ms: i64) -> bool needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
     let still: u64 = 0
     for i: i64 in 0..400 {
         std.sys.Clock.Test.advance(std.time.millis(if i < 40 { ms / 40 } else { 16 }))
@@ -250,7 +296,7 @@ priv fn Rig.rest(mut r: Rig, ms: i64) -> bool needs { std.sys.Host, std.sys.Cloc
 priv fn where_is(text: str, what: str) -> Option<u64> { try { .Some(text.find(what)?) } catch { std.NotFound { .. } => .None } }
 
 /// A number after `"key":` in what the bar said, from `at` on.
-priv fn number(said: str, key: str, at: u64) -> i64 {
+fn number(said: str, key: str, at: u64) -> i64 {
     let rest = said[at..]
     let .Some(k) = where_is(rest, "\"${key}\":") else { return -1 }
     let n: i64 = 0
@@ -344,7 +390,10 @@ priv fn Rig.compare(mut r: Rig, spot: Option<(i64, i64)>) -> str needs { std.sys
     for _ in 0..3 { g.c.serve(); g.turn()? }
     let told = g.d.spaces.clone()
     g.workspaces(told)
-    let why = if g.rest(200)? { "" } else { "a fresh bar does not come to rest" }
+    // It is told what work the other still shows.
+    let _ = r.worked()
+    let took = if r.b.worker == 0 { "" } else { g.works(WORKS[r.d.work]) }
+    let why = if took.contains("error") { "a fresh bar takes no work: ${took}" } else if g.rest(200)? { "" } else { "a fresh bar does not come to rest" }
     let kept = r.menu() != 0
     // Then it may have a second buffer, as it has where the first is not given back.
     let two = kept || r.c.keeps
@@ -506,7 +555,7 @@ priv fn Rig.dismiss(mut r: Rig) { for n in 0..r.c.faces.len() { r.c.dismiss(n) }
 
 /// Something happens; its name.
 priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { std.sys.IoError, Stopped, scootkit.wire.Lost } {
-    match t.pick(27) {
+    match t.pick(29) {
         0 | 1 | 2 | 3 => {
             let id = if t.pick(5) == 0 || r.c.faces.len() == 0 { 0 } else { r.c.faces[t.pick(r.c.faces.len())].id }
             r.c.point(id, t.pick(900).to_i64(), t.pick(if t.pick(3) == 0 { 200 } else { 50 }).to_i64())
@@ -563,6 +612,12 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
             let name = ["one", "two", "three"][t.pick(3)]
             if r.c.outputs.len() > 0 && !r.c.outputs.any({ o => o.name == name }) { r.c.rename(t.pick(r.c.outputs.len()), name) }
             "another name for an output"
+        }
+        27 | 28 => {
+            if r.worker >= 0 && t.pick(4) == 0 { r.parts(); return "nobody tells of work" }
+            r.d.work = t.pick(WORKS.len())
+            let _ = r.works(WORKS[r.d.work])
+            "work"
         }
         20 => { r.dismiss(); "a click elsewhere" }
         _ => {
@@ -757,7 +812,7 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
 priv fn Rig.lit(r: Rig) -> Option<u64> { if r.b.pops.at(.Menu) is .Some(i) { r.b.pops.all[i].hand.on } else { .None } }
 
 /// What the open popup shows.
-priv fn Rig.popup(r: Rig) -> Vec<u8> { if r.c.face("popup") is .Some(f) { r.c.faces[f].picture.clone() } else { [] } }
+fn Rig.popup(r: Rig) -> Vec<u8> { if r.c.face("popup") is .Some(f) { r.c.faces[f].picture.clone() } else { [] } }
 
 test "the row that the keys chose stays lit in new colors, until the pointer leaves the menu or the menu closes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {

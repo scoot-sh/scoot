@@ -380,7 +380,8 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 /// `gone` those that went.
 pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     s.stale = false
-    if desk.cards.len() == 0 && s.surface == 0 {
+    let any = desk.cards.any({ c => c.stands() })
+    if !any && s.surface == 0 {
         // They went while there was no output.
         if s.scene.stack.cards.len() > 0 { s.hide() }
         return
@@ -389,8 +390,8 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         s.refused = false
         s.turned_away = 0
     }
-    if desk.covered && s.surface == 0 && desk.cards.all({ c => desk.holds_back(c) }) { return s.hide() }
-    if desk.cards.len() > 0 {
+    if desk.covered && s.surface == 0 && desk.cards.all({ c => !c.stands() || desk.holds_back(c) }) { return s.hide() }
+    if any {
         try { s.letters()? } catch { scootui.draw.font.Unusable { why } => {
             if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
             s.warned = true

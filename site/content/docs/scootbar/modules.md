@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power, agent — plus pointer, popups, tooltips, button, push and exec."
+description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power, agent, activities — plus pointer, popups, tooltips, button, push and exec."
 url: /scootbar/modules/
 sidebar_label: "Modules"
 order: 3
@@ -27,6 +27,7 @@ Each module has its own section here. Place a module by id in `--left`/`--center
 | `power` | Lock, log out, suspend, restart and shut down from a popup menu with a confirm step ([below](./modules.md#power)) |
 | `looks` | The active look, and the catalog as a picker ([below](./modules.md#looks)) |
 | `agent` | What an agent working on this desktop says it does (scoot only, [below](./modules.md#agent)) |
+| `activities` | A ring for each download, build or upload that notifications tell the progress of ([below](./modules.md#activities)) |
 
 Every module takes the five [interaction keys](./modules.md#pointer-input).
 The config can also define modules of its own by name: a [`button`, a `push`
@@ -309,6 +310,38 @@ max-width = 280   # the chip's, 32 to 1024 logical pixels
   with an older scoot it stays empty.
 - `agent` is a built-in name now: a `button`, `push`, `exec` or `bell` module
   of your own called `agent` needs another.
+
+## Activities
+
+A small ring for each thing in progress: a download, a build, an upload. It
+is in the app's color, fills clockwise as the work goes on and has the app's
+first letter in it. When the work is done the ring goes, and the result comes
+up as an ordinary notification card.
+
+```toml title="bar.toml"
+center = ["activities"]   # where the built-in default has it
+```
+
+The rings are the notifications with a progress hint (`value`) that
+[scootnotify](../scootnotify/configure.md#progress-in-the-bar) holds. Try one:
+
+```sh
+notify-send -a builds -r 77 -h int:value:40 "Building scoot"
+notify-send -a builds -r 77 "Build finished"
+```
+
+- **Hover a ring** for what the app says it does and the percent.
+- **Click a ring** to have its card come up, with its buttons and its close
+  button. It goes back into the bar after the time a card stays.
+- **Four rings at most**, oldest first; `+2` after them stands for two more.
+  Its tooltip lists them, and a click brings their cards up.
+- **Nothing in progress** takes no space.
+- **Actions**: `open N`, where `N` is the notification's id, as
+  `scootbar msg query activities` lists them.
+- **Without the module**, or while the bar is hidden or has no room for all
+  the rings and the number after them, the work shows as cards.
+- `activities` is a built-in name now: a `button`, `push`, `exec` or `bell`
+  module of your own called `activities` needs another.
 
 ## Volume
 

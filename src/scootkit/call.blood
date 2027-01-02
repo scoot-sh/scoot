@@ -10,11 +10,16 @@ pub struct Call {
 pub fn Call.to(path: str, line: str) -> Call needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = std.os.into_raw(std.os.unix_connect_nonblocking(path)?)
     let c = Call { fd, have: [] }
-    let at: u64 = 0
-    let bytes = std.bytes.of_str(line)
-    // A request is far smaller than a socket's room.
-    while at < bytes.len() { at += scootkit.sys.Sys.send(fd, bytes.view_range(at, bytes.len()), scootkit.sys.MSG_NOSIGNAL)?.to_u64() }
+    c.say(std.bytes.of_str(line))?
     c
+}
+
+/// Sends one more line. Where there is no room for it, it fails: to be for one that has
+/// answered what it was sent before.
+pub fn Call.say(c: Call, line: [u8]) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let at: u64 = 0
+    // A request is far smaller than a socket's room.
+    while at < line.len() { at += scootkit.sys.Sys.send(c.fd, line[at..], scootkit.sys.MSG_NOSIGNAL)?.to_u64() }
 }
 
 /// The next line, waiting up to `wait` milliseconds between bytes (-1: for

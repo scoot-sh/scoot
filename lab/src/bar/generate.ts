@@ -38,7 +38,8 @@ const WIDTH: Record<BarModule, number> = {
   workspaces: 92,
   minimap: 56,
   "window-title": 240,
-  // Shown only while an agent works.
+  // Shown only while work goes on, and while an agent works.
+  activities: 0,
   agent: 0,
   network: 22,
   volume: 52,
@@ -163,6 +164,9 @@ function draw(r: Rand, mood: BarMood): { design: BarDesign; rules: string[] } {
   if (chrome === "chips") rules.push(radius === 0 ? "chips on a square bar are square" : "chips round to the bar's radius")
   // The chip of an agent at work stands at the inner end, where its coming and going moves nothing else.
   right = ["agent", ...right]
+  // So do the rings of work that goes on where the clock has the center, which they would push about.
+  if (center.length === 0) center = ["activities"]
+  else right = ["activities", ...right]
   const titleDot = mood !== "flush" || r() < 0.5
   return { design: { version: 1, left, center, right, shape, chrome, margin, radius, padding, spacing, opacity, workspaces, titleDot }, rules }
 }
@@ -186,7 +190,11 @@ export function critiqueBar(d: BarDesign, palette: { background: string; foregro
   const notes: string[] = []
   const gap = d.chrome === "chips" ? Math.max(d.spacing, 4) : d.chrome === "separators" ? Math.max(d.spacing, 1) : d.spacing
   const chipPad = d.chrome === "chips" ? 12 : 0
-  const width = (s: BarModule[]) => (s.length ? s.reduce((a, m) => a + WIDTH[m] + chipPad, 0) + gap * (s.length - 1) : 0)
+  const width = (all: BarModule[]) => {
+    // What is there only now and then takes no room at rest.
+    const s = all.filter((m) => WIDTH[m] > 0)
+    return s.length ? s.reduce((a, m) => a + WIDTH[m] + chipPad, 0) + gap * (s.length - 1) : 0
+  }
   const left = width(d.left)
   const center = width(d.center)
   const right = width(d.right)

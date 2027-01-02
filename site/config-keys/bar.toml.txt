@@ -1,3 +1,15 @@
+activities
+activities.margin
+activities.on-click
+activities.on-click.**
+activities.on-middle-click
+activities.on-middle-click.**
+activities.on-right-click
+activities.on-right-click.**
+activities.on-scroll-down
+activities.on-scroll-down.**
+activities.on-scroll-up
+activities.on-scroll-up.**
 agent
 agent.margin
 agent.max-width

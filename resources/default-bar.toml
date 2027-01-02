@@ -3,9 +3,9 @@
 # One full-width frosted pill with three sections:
 #   left   = where you are: workspaces, the column minimap, the focused
 #            window's title behind its app's color dot;
-#   center = what is happening now: the activities slot, kept empty until
-#            an activities module exists (it goes in this list, so it sits
-#            truly centered);
+#   center = what is happening now: a small ring for each download, build
+#            or upload that a notification tells the progress of (only
+#            while one goes on);
 #   right  = status: an agent's chip (only while one works), network, volume, battery (only where one exists),
 #            bluetooth (only while a device is connected), media (only
 #            while something plays), brightness (only with a backlight),
@@ -20,7 +20,7 @@
 # it draws the module's own symbol, so a look's `power.icon` can replace it.
 
 left = ["workspaces", "minimap", "window-title"]
-center = []
+center = ["activities"]
 right = ["agent", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
 
 [bar]

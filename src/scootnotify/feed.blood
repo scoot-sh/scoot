@@ -7,7 +7,7 @@ namespace scootnotify
 @derive(Copy, Eq, Hash, Show)
 pub struct Count {
     pub dnd: bool = false
-    /// Cards on screen, and what is new in the history.
+    /// Cards on the stack, and what is new in the history.
     pub unread: u64 = 0
     pub critical: bool = false
     /// The app that came last.
@@ -87,7 +87,7 @@ pub struct Feed {
 }
 
 pub fn Count.of(d: Desk) -> Count {
-    let c = Count { dnd: d.quiet, unread: d.cards.len() + d.unseen() }
+    let c = Count { dnd: d.quiet, unread: d.cards.count({ k => k.stands() }) + d.unseen() }
     c.critical = d.cards.any({ k => k.note.urgency == .Critical }) || d.past.any({ e => !e.seen && e.note.urgency == .Critical })
     if d.hue != scootkit.hue.NONE { c.hue = .Some(d.hue) }
     c
@@ -252,7 +252,7 @@ priv fn Feed.answer(mut f: Feed, line: str) -> str {
     "the bar shows no notifications module (add \"notifications\" to a bar list in programs.scootbar.settings); leaving it"
 }
 
-priv fn text_in(w: std.json.DocNode, name: str) -> str {
+fn text_in(w: std.json.DocNode, name: str) -> str {
     let .Some(v) = w.get(name) else { return "" }
     v.as_str() ?? ""
 }

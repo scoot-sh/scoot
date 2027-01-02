@@ -6,7 +6,7 @@
 # (the Nerd Fonts "Symbols Only" release, Arch's ttf-nerd-fonts-symbols, or
 # NixOS's pkgs.nerd-fonts.symbols-only from the store.)
 left = ["workspaces", "minimap", "window-title"]
-center = []
+center = ["activities"]
 right = ["agent", "network", "volume", "battery", "clock", "power"]
 
 [bar]

@@ -59,6 +59,11 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
                 std.num.min(chip.around() + p.text.measure(mods.view.text, chip.em, false), o.device(c.agent.width))
             }
         }
+        .Activities => {
+            let (rings, rest) = mods.activities.split()
+            let row = scootbar.activities.Row.of(em, o.device_height)
+            row.width(rings, p.rest_width(rest, row.number))
+        }
         .Custom(i) => {
             mods.load(m)
             let bare = p.view_width(mods.view, em)
@@ -193,6 +198,7 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             if mods.view.text.len() == 0 { return }
             p.paint_agent(mods.view, at, ink(o, m, .Normal, c.look), scootbar.agent.color(mods.view.mark, c.look.accent), o.device_scale)
         }
+        .Activities => p.paint_rings(mods.activities, at, ink(o, m, .Normal, c.look), c.look)
         .Custom(i) => {
             mods.load(m)
             let color = ink(o, m, mods.view.class, c.look)
@@ -247,6 +253,36 @@ priv fn Painter.paint_agent(mut p: Painter, v: scootbar.view.View, at: Where, le
     if p.text.measure(v.text, chip.em, false) > room { p.text.cut(v.text, chip.em, room, mut p.line) }
     p.text.draw(mut p.tile, p.line, chip.em, x, chip.top + p.text.baseline(chip.height, chip.em), false, letters, at.place)
 }
+
+/// How wide "+`rest`" is, left in `line`; 0 for none.
+priv fn Painter.rest_width(mut p: Painter, rest: u64, em: f32) -> i64 {
+    p.line.clear()
+    if rest == 0 { return 0 }
+    p.line.push_byte('+')
+    p.line.push_u64(rest)
+    p.text.measure(p.line, em, true)
+}
+
+/// A ring for each of `a`, as many as there is room for, and the number of the rest.
+priv fn Painter.paint_rings(mut p: Painter, a: scootbar.activities.Activities, at: Where, letters: scootkit.tile.Color, look: scootbar.style.Look) needs { std.os.Libc } {
+    let row = scootbar.activities.Row.of(at.em, p.tile.height)
+    let (rings, rest) = a.split()
+    let (left, top) = (at.place.lo + at.pad, (p.tile.height - row.side) / 2)
+    for i in 0..rings {
+        let x = left + row.at(i)
+        if x + row.side > at.place.hi { return }
+        let of = a.at(i)
+        p.tile.gauge(x, top, row.side, row.stroke, of.value.to_i64(), if of.hue == scootkit.hue.NONE { look.accent } else { p.hues.take(of.hue) }, look.foreground, TRACK)
+        p.line.clear()
+        scootkit.text.push_char(mut p.line, scootkit.text.initial(of.app))
+        let wide = p.text.measure(p.line, row.letter, false)
+        p.text.draw(mut p.tile, p.line, row.letter, x + (row.side - wide) / 2, top + p.text.baseline(row.side, row.letter), false, letters, at.place)
+    }
+    if p.rest_width(rest, row.number) > 0 { p.text.draw(mut p.tile, p.line, row.number, left + row.at(rings), p.text.baseline(p.tile.height, row.number), true, letters, at.place) }
+}
+
+/// How much is seen of what a ring is still to fill, of 255: as on a card.
+const TRACK: u32 = 56
 
 /// The badge of `bell` for text of size `em`; its number is left in `line`.
 priv fn Painter.badge(mut p: Painter, bell: scootbar.bell.Bell, em: f32, height: i64) -> Option<scootbar.bell.Badge> {

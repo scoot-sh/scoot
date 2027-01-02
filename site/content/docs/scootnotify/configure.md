@@ -113,7 +113,8 @@ every card's clock.
   would not keep (`transient`, a rule's `history = false`, or
   `history_max = 0`) shows anyway, and so does one a rule lets through
   with `dnd_bypass`. An update (`replaces_id`) to a card already on
-  screen stays on screen.
+  screen stays on screen. One with progress is a
+  [ring in the bar](#progress-in-the-bar) until it is done.
 
 | Urgency | On screen | Expires |
 |---|---|---|
@@ -334,6 +335,42 @@ window marks nothing.
 The daemon sends one clear at startup, so a mark left by a previous run
 cannot outlive it while the bar is running; a clear attempted while no
 bar answers is dropped, and a bar started later has no mark to clear.
+
+### Progress in the bar
+
+A notification whose latest update carries a progress hint (`value`) is not
+a card while the work goes on, but a ring in the bar's
+[`activities`](../scootbar/modules.md#activities) module. The update without
+the hint, or with `value` at 100, is the result: the ring goes and the result
+comes up as a card, on top of the stack.
+
+There is nothing to set. To have progress on cards as before, leave
+`activities` out of your `bar.toml`.
+
+These stay cards:
+
+- a critical notification,
+- one that is to stay 10 seconds or less (`notify-send -t 2000`), and a
+  volume or brightness level (`x-canonical-private-synchronous` or
+  `x-dunst-stack-tag`),
+- one the center would not keep (`transient`, or a rule's `history = false`),
+- all of them while the bar is not running, is hidden or has no
+  `activities` module, or has no room for all its rings. If the bar goes
+  while work is in progress, the rings come up as cards within a second.
+
+An app that stops without a result does not keep its ring: it goes into the
+[center](./center.md) 5 minutes after its last update, or 30 seconds after a
+first one that none followed. An `expire_timeout` the app sets counts
+instead, and with `0` the ring stays until the app closes it.
+
+Do-not-disturb does not hold rings back, as they interrupt nothing, but the
+result waits in the center. Progress of low urgency is the same, unless
+`low_urgency = "popup"`. Without a bar to show the ring, both wait in the
+center from the start.
+
+With `hold_while_fullscreen`, a ring stays in the bar and its result comes up
+when you leave the fullscreen window. Until then a click on a ring does
+nothing.
 
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one
@@ -649,6 +686,8 @@ Every card has the same anatomy, whatever the look:
   [icon](#icons), not an image. One that cannot be decoded leaves an empty
   square.
 - **Progress**. A card whose latest update carries the `value` hint is a
+  [ring in the bar](#progress-in-the-bar) while the work runs. Where no bar
+  shows it, it is a
   compact **capsule** while the work runs: one line (a 24 px app tile and
   the summary) and a progress ring, with any action buttons, the close
   button and the source map still where they are on a card. The body and

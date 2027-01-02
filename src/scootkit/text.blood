@@ -85,6 +85,16 @@ pub fn quote(mut out: Vec<u8>, text: [u8]) {
     out.push_byte('"')
 }
 
+/// The letter that stands for `name`: its first letter or digit, as a capital; a dot for a
+/// name without one.
+pub fn initial(name: [u8]) -> u32 {
+    let at: u64 = 0
+    while at < name.len() {
+        if std.text.Char.check(next_char(name, mut at)) is .Some(c) && std.text.is_alphanumeric(c) { return std.text.upper_char(c) }
+    }
+    0x2022
+}
+
 test "a label is read as UTF-8" {
     let label = std.bytes.of_str("aé€𝄞")
     label.push_byte(0xe2)
@@ -114,4 +124,8 @@ test "a string quoted for JSON reads back" {
     quote(mut out, b"a\"b\\c\n\x1f")
     let back: str = std.json.decode(out.to_str()?)?
     assert std.bytes.of_str(back).view_of().eq(b"a\"b\\c\n\x1f")
+}
+
+test "a name's letter is its first that is one, as a capital" {
+    for (name, want) in [("files", 0x46u32), ("  (x)", 0x58), ("7zip", 0x37), ("élan", 0xc9), ("", 0x2022), ("--", 0x2022)] { assert initial(std.bytes.of_str(name)) == want }
 }

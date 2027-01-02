@@ -138,6 +138,9 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Agent presence** (native). A ring and glow in the agent color
   (`palette.agent`) on the window an AI agent acts on, a pointer in the same
   color where it points, and a bar chip saying what it is doing.
+- **Rings for work that goes on** (native). In the bar's center, a small
+  ring for each notification that tells its progress, in the app's color
+  with its letter; the result is a card.
 - **One app, one color** (native). One OKLCH hue per app name
   (`scoot_look::app_color`, twin `src/tokens/app-color.ts`), searched per
   look to a readable lightness: the notification tile, halo, wash and

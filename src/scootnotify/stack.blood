@@ -190,13 +190,13 @@ pub fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below
 pub fn foot_size(em: f32) -> f32 { em * 11.0 / 13.0 }
 pub fn label_size(em: f32) -> f32 { em * 12.0 / 13.0 }
 
-/// The stack of `cards`, which are oldest first.
+/// The stack of those of `cards` that stand there; they are oldest first.
 pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack needs { Zone } {
     let s = Stack { width: std.num.max(d.width, 10) }
     let times: Vec<u64> = []
     let y: i64 = 0
     let up: Vec<u64> = []
-    for i in 0..cards.len() { if !d.covered || cards[i].note.urgency == .Critical { up.push(i) } }
+    for i in 0..cards.len() { if cards[i].stands() && (!d.covered || cards[i].note.urgency == .Critical) { up.push(i) } }
     for back in 1..=std.num.min(up.len(), std.num.max(d.visible, 1)) {
         let c = cards[up[up.len() - back]]
         let shape = shaped(c, d, s.width, y, mut l, now)

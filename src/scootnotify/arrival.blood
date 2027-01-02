@@ -13,6 +13,8 @@ pub struct Arrival {
     pub transient: bool = false
     /// It stays when one of its actions is used.
     pub resident: bool = false
+    /// It shows a level for a moment, as volume keys do, and no work that goes on.
+    pub passing: bool = false
 }
 
 pub const MAX_APP: u64 = 128
@@ -84,6 +86,10 @@ priv fn Arrival.read_hints(mut a: Arrival, mut r: dbus.Reader, d: [u8]) -> str {
             .Value if sig.eq("y") => a.note.value = .Some(std.num.min(r.u8(d), 100))
             .Value if sig.eq("u") => a.note.value = .Some(std.num.min(r.u32(d), 100).to_u8())
             .Value if sig.eq("i") => a.note.value = .Some(std.num.clamp(r.i32(d), 0, 100).to_u8())
+            .Passing => {
+                a.passing = true
+                r.skip(d, sig)
+            }
             _ => r.skip(d, sig)
         }
         r.leave()
@@ -92,7 +98,7 @@ priv fn Arrival.read_hints(mut a: Arrival, mut r: dbus.Reader, d: [u8]) -> str {
 }
 
 @derive(Copy, Eq)
-priv enum Hint { Urgency, Category, Entry, Path, Pixels, Transient, Resident, Value, Sound, Unknown }
+priv enum Hint { Urgency, Category, Entry, Path, Pixels, Transient, Resident, Value, Passing, Sound, Unknown }
 
 priv fn Hint.named(name: [u8]) -> Hint {
     if name.eq("urgency") { return .Urgency }
@@ -103,6 +109,9 @@ priv fn Hint.named(name: [u8]) -> Hint {
     if name.eq("transient") { return .Transient }
     if name.eq("resident") { return .Resident }
     if name.eq("value") { return .Value }
+    // Scripts for volume and brightness keys send one of these, so that each takes the
+    // place of the last.
+    if name.eq("x-canonical-private-synchronous") || name.eq("x-dunst-stack-tag") { return .Passing }
     if name.eq("suppress-sound") { return .Sound }
     .Unknown
 }
