@@ -287,3 +287,34 @@ test "a file that would be too large to read is not written" {
         r.close()
     } }
 }
+
+test "the look that a session starts with stays with the first set" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let config = "${h.dir}/config.toml"
+        std.sys.Fs.write(config, std.bytes.of_str("[settings]\nfile = \"${h.dir}/mine.toml\"\n"))?
+        let look = scoot.worn.sheet(std.bytes.of_str("[appearance]\ncursor_size = 30\n"))?
+        let far = scootkit.disks.Disks.new(FAR_MS)
+        h.server.begin(first_options(.Some(config.clone()), .Some(look), mut far)?, .Some(config.clone()), 1)
+        assert h.server.options.pointer.size == 30
+        assert h.server.set([as_set("mouse.speed", "0.2")], .None)? is .Reloaded(x) && x.applied == ["mouse.speed"]
+        assert h.server.set([as_set("layout.gap", "30")], .Some(60_000))? is .Reloaded(_) && h.server.end_trial(false)? is .Reloaded(_) && h.server.options.pointer.size == 30
+        h.close()
+    } }
+}
+
+test "a scale that was asked for since a trial began stays when that ends" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = keeping("")?
+        let scale = "outputs.headless.scale"
+        // By output-scale, by a set that is saved, and by who takes it back.
+        for (way, after) in [(0i64, 180i64), (1, 360), (2, 360)] {
+            r.house.server.rescale(.Id(1), .Some(2.0))?
+            let _ = r.sets([as_set("layout.gap", "4${way}"), as_set(scale, "1")], .Some(60_000))
+            if way == 0 { r.house.server.rescale(.Id(1), .Some(1.5))? } else if way == 1 { let _ = r.sets([as_set(scale, "3")]) } else { r.house.server.rescale(.Id(1), .None)? }
+            let _ = r.ends(false)
+            assert r.house.server.world.outputs[0].scale == after
+        }
+        r.close()
+    } }
+}

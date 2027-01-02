@@ -156,6 +156,7 @@ priv fn Server.read_again(mut s: Server) -> ipc.Response needs { Machine, std.Un
         s.remark("Reload failed: no config file could be resolved")
         fail no(NO_CONFIG)
     }
+    let before = s.sheet.clone()
     // In one question: they share most of their way.
     let files = if s.state is .Some(d) { look_files(d) } else { [] }
     files.push(path.clone())
@@ -192,7 +193,13 @@ priv fn Server.read_again(mut s: Server) -> ipc.Response needs { Machine, std.Un
     let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
     if fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
     // First of all: what is only tried has to go even if what comes cannot be had.
-    let tried = if s.kept.trial is .Some(_) { s.take_back() } else { Report {} }
+    // The look that comes with this has its own way in.
+    let tried = Report {}
+    if s.kept.trial is .Some(_) {
+        let next = std.mem.replace(mut s.sheet, before)
+        tried = s.take_back()
+        s.sheet = next
+    }
     s.text = o.text.clone()
     s.kept = std.mem.replace(mut o.kept, scoot.saved.Kept {})
     s.carry_over()

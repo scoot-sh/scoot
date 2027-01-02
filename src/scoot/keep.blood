@@ -167,7 +167,7 @@ priv fn Server.saved_now(mut s: Server) -> Vec<u8> needs { Machine } fails { Ref
 /// be done is a failure, and leaves all as it was.
 priv fn Server.wear_settings(mut s: Server, text: [u8], changes: [ipc.SettingChange]) -> ipc.Reloaded needs { Machine, std.Unsafe } fails { Refused } {
     let asked = s.asked_scales.clone()
-    s.asked_scales.retain { x => !changes.any({ c => c.key == "outputs.${x.0}.scale" }) }
+    s.asked_scales.retain { x => !scales_of(changes, x.0) }
     let did = try { s.put_on(text)? } catch { Refused { why } => { s.asked_scales = asked; fail Refused { why } } }
     s.world.settle()
     for c in changes {
@@ -199,16 +199,21 @@ priv fn Server.go_back(mut s: Server, text: [u8], asked: [(str, i64)]) -> Report
     did
 }
 
-/// The scales that the socket asked for, and those that the trial there is took away.
-priv fn Server.scales_before(s: Server) -> Vec<(str, i64)> {
-    let all = s.asked_scales.clone()
+priv fn scales_of(changes: [ipc.SettingChange], output: str) -> bool { changes.any({ c => c.key == "outputs.${output}.scale" }) }
+
+/// The scales the socket asked for that trying `changes` takes away, with those that the
+/// trial there is took away already.
+priv fn Server.scales_before(s: Server, changes: [ipc.SettingChange]) -> Vec<(str, i64)> {
+    let all: Vec<(str, i64)> = [ (x.0.clone(), x.1) for x in s.asked_scales if scales_of(changes, x.0) ]
     if s.kept.trial is .Some(t) { for x in t.asked { if !all.any({ y => y.0 == x.0 }) { all.push((x.0.clone(), x.1)) } } }
     all
 }
 
 /// Ends the trial, whatever comes of it.
 fn Server.take_back(mut s: Server) -> Report needs { Machine, std.Unsafe } {
-    let asked = if s.kept.trial.take() is .Some(t) { t.asked.clone() } else { [] }
+    // What was asked for since goes before.
+    let asked = s.asked_scales.clone()
+    if s.kept.trial.take() is .Some(t) { for x in t.asked { if !asked.any({ y => y.0 == x.0 }) { asked.push((x.0.clone(), x.1)) } } }
     let did = s.go_back(s.kept.text.clone(), asked)
     for x in did.refused { scoot.log.warn("config: ${x}") }
     did
@@ -234,17 +239,17 @@ fn Server.set(mut s: Server, changes: Vec<ipc.SettingChange>, for_ms: Option<u64
     let text = now.clone()
     let trial: Option<scoot.saved.Trial> = .None
     try {
-        if for_ms is .Some(ms) { trial = .Some(scoot.saved.Trial { changes: changes.clone(), until_ns: std.sys.Clock.now() + ms * 1_000_000, asked: s.scales_before() }) } else {
+        if for_ms is .Some(ms) { trial = .Some(scoot.saved.Trial { changes: changes.clone(), until_ns: std.sys.Clock.now() + ms * 1_000_000, asked: s.scales_before(changes) }) } else {
             text = scoot.saved.edited(now, changes)?
             // Something else may be tried meanwhile, and goes on.
             if s.kept.trial is .Some(t) {
                 let rest = t.changes.clone()
                 rest.retain { x => !changes.any({ c => c.key == x.key }) }
-                if !rest.is_empty() { trial = .Some(scoot.saved.Trial { changes: rest, until_ns: t.until_ns, asked: t.asked.clone() }) }
+                if !rest.is_empty() { trial = .Some(scoot.saved.Trial { changes: rest, until_ns: t.until_ns, asked: [ (x.0.clone(), x.1) for x in t.asked if !scales_of(changes, x.0) ] }) }
             }
         }
         let whole = if trial is .Some(t) { scoot.saved.edited(text, t.changes)? } else { text.clone() }
-        if whole.len() > MAX_FILE { fail no("refused: the settings file would be larger than the ${MAX_FILE} bytes it may be") }
+        if whole.len() > MAX_FILE || text.len() > MAX_FILE { fail no("refused: the settings file would be larger than the ${MAX_FILE} bytes it may be") }
         let asked = s.asked_scales.clone()
         let r = s.wear_settings(whole, changes)?
         if for_ms is .None { s.save_or_undo(text, move asked)? }

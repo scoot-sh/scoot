@@ -132,3 +132,19 @@ o.kept.text.is_empty()
  || w * h > MOST_PIXELS
 ====
 >>>>
+
+<<<< scoot/reload.blood  # the first set after a start takes the look off
+    s.sheet = o.sheet.take()
+====
+>>>>
+
+<<<< scoot/obey.blood  # the scale before a trial comes back over one that was asked for since
+    s.kept.forget_scale(name)
+====
+>>>>
+
+<<<< scoot/keep.blood  # the scale before a trial comes back over one that was saved since
+ for x in t.asked if !scales_of(changes, x.0) ] })
+====
+ for x in t.asked ] })
+>>>>

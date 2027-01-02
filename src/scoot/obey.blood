@@ -329,6 +329,7 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
     let .Some(o) = found else { fail no("no such output: ${wanted}") }
     let (id, name) = (s.world.outputs[o].id, s.world.outputs[o].name.clone())
     s.asked_scales.retain { x => x.0 != name }
+    s.kept.forget_scale(name)
     if scale is .Some(x) { s.asked_scales.push((name.clone(), scoot.world.round(x * 120.0))) }
     s.world.set_scale(id, s.scale_of(name))
     s.world.settle()

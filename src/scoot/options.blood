@@ -87,6 +87,8 @@ pub struct Options {
     pub fixed: Vec<str> = []
     /// The settings file that was read with it.
     pub kept: scoot.saved.Kept = scoot.saved.Kept {}
+    /// The look that lies under them.
+    pub sheet: Option<scoot.worn.Sheet> = .None
     /// How long the look takes to come.
     pub fade: Option<scootkit.ease.Fade> = .None
     /// X programs can run; and how they are drawn on a scale between whole ones.
@@ -122,6 +124,7 @@ pub fn parse_from(usual: [scoot.settings.Value], text: [u8], under: Option<scoot
     if under is .Some(s) {
         lay_under(s, mut entries, mut o)
         o.fade = s.fade
+        o.sheet = .Some(s.clone())
     }
     for e in entries { o.section(e.key, e.value)? }
     if under is .Some(s) && s.wallpaper is .Some(look) {

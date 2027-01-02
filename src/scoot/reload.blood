@@ -128,6 +128,7 @@ priv fn Report.unmet(mut r: Report, was: scoot.options.Options, o: scoot.options
 pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>, outputs: u64) needs { Machine, std.Unsafe } {
     s.path = path.clone()
     s.text = o.text.clone()
+    s.sheet = o.sheet.take()
     s.kept = std.mem.replace(mut o.kept, scoot.saved.Kept {})
     s.carry_over()
     for x in o.invalid { scoot.log.warn("config: ${x} is no color; using the look's") }

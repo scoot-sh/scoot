@@ -41,6 +41,13 @@ pub fn Kept.whole(k: Kept) -> Vec<u8> {
     edited(k.text, t.changes) catch { scoot.options.Refused { .. } => k.text.clone() }
 }
 
+/// Another scale was asked for since: the one before the trial does not come back.
+pub fn Kept.forget_scale(mut k: Kept, output: str) {
+    let .Some(t) = k.trial.take() else { return }
+    t.asked.retain { x => x.0 != output }
+    k.trial = .Some(move t)
+}
+
 /// What a key names: a row of the table, or one thing of one output.
 pub enum Spot { Row { at: u64 }, Output { name: str, what: str } }
 
