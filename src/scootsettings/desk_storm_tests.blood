@@ -6,6 +6,8 @@ namespace scootsettings.ui
 struct Held {
     saved: Vec<ipc.SettingChange> = []
     tried: Vec<ipc.SettingChange> = []
+    /// A place that the config holds.
+    fixed: str = ""
 }
 
 priv fn lay_over(mut on: Vec<ipc.SettingChange>, changes: [ipc.SettingChange]) {
@@ -29,7 +31,7 @@ priv fn Held.value(h: Held, key: str) -> Option<str> {
 /// What the window is told then.
 priv fn Held.tell(h: Held, mut u: Ui) {
     let s = scootsettings.sample.settings()
-    for r in mut s.settings { if h.value(r.key) is .Some(v) { r.value = .Some(v); r.source = .Settings } }
+    for r in mut s.settings { if h.value(r.key) is .Some(v) { r.value = .Some(v); r.source = if r.key == h.fixed { .Config } else { .Settings } } }
     if !h.tried.is_empty() { s.trial_ms = .Some(9000) }
     u.learn(s, 0)
     let (all, x): (Vec<ipc.OutputSnapshot>, i32) = ([], 0)
@@ -60,6 +62,8 @@ test "however screens are sized, moved and tried, the pointer gets from each to 
         let u = scootsettings.sample.ui(.Displays)
         let h = Held {}
         if t.pick(4) > 0 { h.saved = [ipc.SettingChange { key: "outputs.DP-1.position", value: .Some("0,0") }, ipc.SettingChange { key: "outputs.eDP-1.position", value: .Some("1600,0") }] }
+        h.fixed = ["", "", "outputs.DP-1.position", "outputs.eDP-1.position"][t.pick(4)].clone()
+        if h.saved.is_empty() { h.fixed = "" }
         h.tell(mut u)
         for _ in 0..30 {
             match t.pick(9) {

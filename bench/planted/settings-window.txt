@@ -22,7 +22,7 @@
 >>>>
 
 <<<< scootsettings/desk.blood  # a screen lies apart once its neighbour is smaller
-    for k in 0..all.len() { if k != i && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
+    for k in 0..all.len() { if k != i && !fixed[k] && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
 ====
 >>>>
 
@@ -181,6 +181,20 @@ c.key.ends_with(".mode")
                 if !sh.keyboard.chord() && (keysym == W || keysym == Q) { a.over = true }
 ====
                 if keysym == W || keysym == Q { a.over = true }
+>>>>
+
+<<<< scootsettings/app.blood  # a scoot that will not say is asked for ever
+            a.lose()
+            a.ui.why = if why
+====
+            a.refresh()
+            a.ui.why = if why
+>>>>
+
+<<<< scootsettings/desk.blood  # a screen grows over one that the config holds
+    if !fixed[i] {
+====
+    if false {
 >>>>
 
 <<<< scoot/keep.blood  # a second trial ends the first

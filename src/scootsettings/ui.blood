@@ -223,7 +223,7 @@ priv fn Ui.follow(mut u: Ui, key: str, value: str) -> Vec<ipc.SettingChange> {
         if parts.len() == 2 { w = std.num.parse_i64(parts[0]) ?? w; h = std.num.parse_i64(parts[1]) ?? h }
     }
     if !(scale > 0.0) { return [] }
-    let all = scootsettings.desk.grown(u.desk(), u.screen, scootsettings.model.on_desk(w, scale), scootsettings.model.on_desk(h, scale))
+    let all = scootsettings.desk.grown(u.desk(), u.screen, scootsettings.model.on_desk(w, scale), scootsettings.model.on_desk(h, scale), [ u.facts.held("outputs.${x.name}.position") for x in u.facts.screens ])
     for m in 0..s.modes.len() { s.modes[m].current = s.modes[m].width.to_i64() == w && s.modes[m].height.to_i64() == h }
     s.scale = scale
     u.facts.screens[u.screen] = s

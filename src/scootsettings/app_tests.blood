@@ -13,6 +13,9 @@ struct Scoot {
     told: Vec<str> = []
     /// What it says to the next change instead of making it.
     refusal: str = ""
+    /// It knows nothing of settings, and how often it was asked for them.
+    old: bool = false
+    asked: u64 = 0
     /// It takes its time.
     slow: bool = false
 }
@@ -38,7 +41,7 @@ priv fn Scoot.turn(mut s: Scoot) needs { std.os.Libc, scootkit.sys.Sys } {
 
 priv fn Scoot.obey(mut s: Scoot, q: ipc.Request, i: u64) -> ipc.Response {
     match q {
-        .Settings => .Settings(s.says.clone())
+        .Settings => { s.asked += 1; if s.old { .Error { message: "unknown variant `settings`" } } else { .Settings(s.says.clone()) } }
         .Outputs => .Outputs { outputs: s.screens.clone() }
         .Subscribe { .. } => { let _ = s.server.subscribe(i, 1); .Subscribed([.Look, .Output]) }
         .SettingsKeep { keep } => {
@@ -370,6 +373,24 @@ test "control and q closes the window, and q with no other key does" {
                     r.c.key(16)
                     assert r.rest()? && r.app.over == ends
                 }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a scoot that knows no settings is asked once, and the window says why it is empty" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("w") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = rig(dir, .Mouse, 120)?
+                r.scoot.old = true
+                for _ in 0..30 { r.pass()? }
+                assert r.rest()? && r.scoot.asked == 1 && r.app.ui.why == OLD && !r.app.ui.facts.known && r.app.frame.order.len() == 4
+                // After the next login it is another one.
+                r.scoot.old = false
+                r.c.focus_on(r.id)
+                assert r.rest()? && r.app.ui.facts.known && r.app.ui.why != OLD
                 r.close()
             }
         }?

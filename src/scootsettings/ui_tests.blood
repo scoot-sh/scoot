@@ -47,11 +47,11 @@ test "screens with places of their own follow one that changes its size" {
     u.facts.rows[i].value = .Some("1600,0")
     u.press(.Step { row: 2, at: 3 })
     assert scootsettings.sample.todo(mut u) == "outputs.DP-1.scale=2.0 outputs.DP-1.position=0,0 outputs.eDP-1.position=800,0"
-    // Not what the config holds.
+    // Not what the config holds: the other comes to it.
     u.facts.rows[i].source = .Config
     u.press(.Row(1))
     u.press(.Choice(1))
-    assert scootsettings.sample.todo(mut u) == "try outputs.DP-1.mode=1280x720 outputs.DP-1.position=0,0"
+    assert scootsettings.sample.todo(mut u) == "try outputs.DP-1.mode=1280x720 outputs.DP-1.position=160,0"
 }
 
 test "a screen goes where it is let go, and with shift and an arrow to a side" {

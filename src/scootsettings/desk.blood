@@ -95,19 +95,33 @@ fn is_next(all: [scootui.draw.geom.Rect], i: u64) -> bool {
 }
 
 /// Where the screens are once screen `i` has another size: those past it stay next to it,
-/// or the pointer could not get across.
-pub fn grown(screens: [scootui.draw.geom.Rect], i: u64, w: i64, h: i64) -> Vec<scootui.draw.geom.Rect> {
+/// or the pointer could not get across. One that is `fixed` stays where it is, and screen
+/// `i` makes room for it.
+pub fn grown(screens: [scootui.draw.geom.Rect], i: u64, w: i64, h: i64, fixed: [bool]) -> Vec<scootui.draw.geom.Rect> {
     let s = screens[i]
     let all: Vec<scootui.draw.geom.Rect> = []
     for k in 0..screens.len() {
         let r = screens[k]
-        if k == i { r.w = w; r.h = h } else {
+        if k == i { r.w = w; r.h = h } else if !fixed[k] {
             if r.x >= s.right() && r.y < s.bottom() && r.bottom() > s.y { r.x += w - s.w } else if r.y >= s.bottom() && r.x < s.right() && r.right() > s.x { r.y += h - s.h }
         }
         all.push(r)
     }
+    if !fixed[i] {
+        let (before, now): (Vec<scootui.draw.geom.Rect>, Vec<scootui.draw.geom.Rect>) = ([s], [all[i]])
+        for k in 0..all.len() {
+            if !fixed[k] { continue }
+            let r = screens[k]
+            before.push(r)
+            now.push(r)
+            // The side that meets it stays where it is.
+            if r.x >= s.right() && r.y < s.bottom() && r.bottom() > s.y { now[0].x = s.right() - w } else if r.y >= s.bottom() && r.x < s.right() && r.right() > s.x { now[0].y = s.bottom() - h }
+        }
+        all[i] = now[0]
+        if !is_next(now, 0) && (is_next(before, 0) || now.any({ r => r != now[0] && clash(r, now[0]) })) { all[i] = settle(now, 0, now[0]) }
+    }
     // What lies over another now, or next to none, goes where it fits.
-    for k in 0..all.len() { if k != i && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
+    for k in 0..all.len() { if k != i && !fixed[k] && !is_next(all, k) { all[k] = settle(all, k, all[k]) } }
     all
 }
 

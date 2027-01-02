@@ -31,7 +31,7 @@ test "a screen that is let go anywhere touches another and lies over none" {
         all[i] = end
         assert is_next(all, i) && (end.w, end.h) == (to.w, to.h)
         let k = tape.pick(all.len())
-        let other = grown(all, k, 400 + tape.pick(3000).to_i64(), 400 + tape.pick(2000).to_i64())
+        let other = grown(all, k, 400 + tape.pick(3000).to_i64(), 400 + tape.pick(2000).to_i64(), [ false for _ in all ])
         for n in 0..other.len() { for m in 0..n { assert other[n].meet(other[m]).is_empty() } }
     }
 }
@@ -40,7 +40,7 @@ test "a screen that has no size yet harms nothing" {
     let all = [at(0, 0, 0, 0), at(0, 0, 1, 1), at(0, 0, 1600, 0)]
     for i in 0..3u64 {
         for side in [Side.Left, .Right, .Above, .Below] { let _ = beside(all, i, side) }
-        assert grown(all, i, 1, 1).len() == 3
+        assert grown(all, i, 1, 1, [false, false, false]).len() == 3
     }
 }
 
@@ -62,6 +62,11 @@ test "sent to a side, and counted from the first corner unless the config holds 
 
 test "what is past a screen stays next to it when that has another size" {
     let all = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600), at(0, 1000, 800, 600)]
-    assert grown(all, 0, 800, 500) == [at(0, 0, 800, 500), at(800, 0, 800, 600), at(0, 500, 800, 600)]
-    assert grown(all, 1, 1600, 1200) == [all[0], at(1600, 0, 1600, 1200), all[2]]
+    assert grown(all, 0, 800, 500, [false, false, false]) == [at(0, 0, 800, 500), at(800, 0, 800, 600), at(0, 500, 800, 600)]
+    assert grown(all, 1, 1600, 1200, [false, false, false]) == [all[0], at(1600, 0, 1600, 1200), all[2]]
+    // One that stays where it is has the other make room, and come back to it.
+    let two = [at(0, 0, 1600, 1000), at(1600, 0, 800, 600)]
+    assert grown(two, 0, 3200, 2000, [false, true]) == [at(-1600, 0, 3200, 2000), two[1]]
+    assert grown(two, 0, 800, 500, [false, true]) == [at(800, 0, 800, 500), two[1]]
+    assert grown(two, 1, 400, 300, [false, true]) == [two[0], at(1600, 0, 400, 300)]
 }

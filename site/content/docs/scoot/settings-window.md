@@ -87,3 +87,7 @@ every other setting that applies live.
 
 > **Symptom:** the window shows an old value after a change made elsewhere.
 > Point at it or focus it: it reads the settings again then.
+
+> **Symptom:** the window says that the running scoot is older.
+> You updated scoot, and the session still runs the one from before. Log out
+> and in again.

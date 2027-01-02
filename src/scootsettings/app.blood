@@ -19,6 +19,8 @@ priv const NOTCH: i64 = 60
 priv const ROOM: i64 = 64
 pub const AWAY: str = "scoot does not answer. This window sets what the scoot that it runs in does."
 
+const OLD: str = "The scoot that runs is older than this window. Log out and in again to use it."
+
 /// What is held down.
 @derive(Copy, Eq)
 enum Grip {
@@ -225,6 +227,11 @@ fn App.told(mut a: App, h: scootsettings.link.Heard) needs { std.sys.Clock, std.
         .Settings(_) | .Outputs(_) if old => {}
         .Settings(s) => a.ui.learn(s, std.sys.Clock.now())
         .Outputs(all) => if a.ui.see(all) && a.grip is .Screen(_) { a.grip = .Nothing }
+        // It will not say: to ask again at once would never end.
+        .Done { asked: .Settings, why } | .Done { asked: .Outputs, why } => {
+            a.lose()
+            a.ui.why = if why.contains("unknown variant") { OLD } else { why.clone() }
+        }
         .Done { why, .. } => {
             a.ui.wrong = why.clone()
             a.refresh()
