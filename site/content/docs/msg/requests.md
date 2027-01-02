@@ -302,7 +302,7 @@ nothing. A scoot too old for these requests answers with an `error`.
 | `action` | The action string, in the grammar `scoot msg action` and `[binds]` use (`focus-column left`, `spawn foot`; `change-vt 3` for the VT-switch binds, which have no config spelling). |
 | `source` | `default` (a built-in bind), `config` (a combo the defaults leave unbound), `config (replaces default: <old action>)`, `config (unbinds default: <old action>)` (`action` names what was removed), or `session (VT switch)` (the `--tty` recovery binds). |
 | `repeat` | Whether the bind re-fires while its key is held. Never true on a `default` row. |
-| `allow_when_locked` | Whether a `spawn` bind fires while the session is locked. |
+| `allow_when_locked` | Whether the bind fires while the session is locked: a `spawn` that says so, or a keyboard layout switch. |
 
 Built-ins come first, then config binds sorted by combo, then
 session rows, then one row per default a config unbind removed, so

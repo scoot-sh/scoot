@@ -800,9 +800,10 @@ session with the compositor enforcing it.
   the lock is requested, and any open menu's grab is dropped, so a password
   typed at the lock screen never reaches a window.
 - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
-  other VT has its own login) and `spawn` binds flagged `allow_when_locked`
+  other VT has its own login), `spawn` binds flagged `allow_when_locked`
   ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
-  brightness and media keys work. The `lock` bind (`Super+Escape`) fires
+  brightness and media keys work, and binds that
+  [switch the keyboard layout](./keybindings.md#switch-keyboard-layouts). The `lock` bind (`Super+Escape`) fires
   only over a dead locker's red screen, to start the locker again.
 - **`scoot msg action ...` is refused**, `spawn` included, except `lock`,
   which answers `ok`: it does nothing over a live locker, and over a dead

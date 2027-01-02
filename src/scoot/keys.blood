@@ -92,9 +92,12 @@ pub fn own_places() -> Vec<str> needs { std.sys.Env } {
 /// has none for that moment; nothing else runs yet that would miss it.
 pub fn Keyboard.open_away(names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     // A layout of the user's own cannot be had then: the plain one is better than no desktop.
-    try { return without(["HOME", "XDG_CONFIG_HOME"], names)? } catch { NoKeymap { .. } => {} }
+    try { return Keyboard.of_away(names)? } catch { NoKeymap { .. } => {} }
     without(["HOME", "XDG_CONFIG_HOME", "XKB_DEFAULT_RULES", "XKB_DEFAULT_MODEL", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "XKB_DEFAULT_OPTIONS"], Names {})?
 }
+
+/// The same, but of these names or none: for who has a keyboard already.
+pub fn Keyboard.of_away(names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } { without(["HOME", "XDG_CONFIG_HOME"], names)? }
 
 priv fn without(hidden: [str], names: Names) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     let kept: Vec<Option<str>> = []
@@ -133,12 +136,29 @@ fn systems(all: Vec<str>, own: Vec<str>) -> Vec<str> {
     out
 }
 
-/// Goes on from `old`, of which no key is down: the same locks are on, and `layout`
-/// is in use if there are so many.
+/// Goes on from `old`, of which no key is down: the same locks are on, but for those
+/// that no key here takes off again, and `layout` is in use if there are so many.
 pub fn Keyboard.succeed(mut k: Keyboard, old: Keyboard, layout: u32) needs { Xkb } {
     if layout.to_u64() < k.sheets.len() { k.layout = layout }
-    let _ = Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4), 0, 0, k.layout)
+    let (locked, kept) = (Xkb.mods(old.state, 4), 0u32)
+    for i in 0u32..32 {
+        let bit = 1u32 << i
+        if locked & bit != 0 && k.unlocks(bit) { kept |= bit }
+    }
+    let _ = Xkb.update_mask(k.state, 0, 0, kept, 0, 0, k.layout)
     old.drop()
+}
+
+/// Whether some key takes that lock off, alone or with Shift.
+priv fn Keyboard.unlocks(k: Keyboard, lock: u32) -> bool needs { Xkb } {
+    for held in [0u32, 1] {
+        for key in 0..k.sheets[k.layout].plain.len() {
+            let _ = Xkb.update_mask(k.aside, held, 0, lock, 0, 0, k.layout)
+            let _ = k.press_aside(key.to_u32(), true)
+            if k.press_aside(key.to_u32(), false)[2] & lock == 0 { return true }
+        }
+    }
+    false
 }
 
 pub fn Keyboard.drop(k: Keyboard) needs { Xkb } {

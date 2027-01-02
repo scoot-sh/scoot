@@ -1486,14 +1486,14 @@ is_path(name)
 >>>>
 
 <<<< scoot/disks.blood  # a keymap that is the same is sent again
-    if fresh.text == s.keyboard.text { fresh.drop(); return }
+    if fresh.text == s.keyboard.text { fresh.drop(); return false }
 
 ====
 
 >>>>
 
 <<<< scoot/keys.blood  # the locks are lost with the old keymap
-Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4)
+Xkb.update_mask(k.state, 0, 0, kept
 ====
 Xkb.update_mask(k.state, 0, 0, 0
 >>>>

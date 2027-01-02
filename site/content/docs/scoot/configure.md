@@ -442,8 +442,11 @@ switch between layouts is in
 
 Layouts that XKB does not know are refused whole: a reload says so and
 keeps the keyboard you have, and a start logs a warning and uses the
-variables, so you can always type. New layouts arrive once no key is held
-down, and the layout you were using stays selected if it is still there.
+variables, so you can always type. An option or a model that XKB does not
+know is only left out, with a line in the log. New layouts arrive once no key
+or button is held down, and the layout you were using stays selected if it is
+still there. Caps Lock and Num Lock stay on too, unless the new keyboard has
+no key for them.
 
 ## Gestures
 

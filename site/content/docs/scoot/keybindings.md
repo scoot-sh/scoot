@@ -216,8 +216,8 @@ A bind can also be a table with the action under `action` and two opt-ins:
 | Field | Type | Default | Effect |
 |---|---|---|---|
 | `action` | string | required | The action string. |
-| `repeat` | bool | `false` | Re-fire while the key is held: after 200 ms, then 25 times a second. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
-| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
+| `repeat` | bool | `false` | Re-fire while the key is held, as soon and as often as [`[keyboard]`](./configure.md#keyboard) says: after 200 ms, then 25 times a second by default, and never with `repeat_rate = 0`. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
+| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). [Layout switches](#switch-keyboard-layouts) always do, and any other action ignores it. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
 
 A table missing its `action`, or with a non-boolean flag, warns and falls
 back; an unknown field warns and is ignored.
@@ -277,7 +277,8 @@ default, and the desktop profile adds none. Scroll binds reload live.
   the vertical directions and sideways scrolling still reaches the window.
   A touchpad scroll is taken or left whole, even if you let go of the
   modifier partway.
-- **Not while locked**, except a `spawn` bind with `allow_when_locked`.
+- **Not while locked**, except a `spawn` bind with `allow_when_locked` and
+  the [layout switches](#switch-keyboard-layouts).
 - **Virtual pointers** (wayvnc and other remote-control tools) run scroll
   binds only with `[virtual_input] binds = true`.
 - **`repeat` is ignored** on a scroll bind, with a warning.

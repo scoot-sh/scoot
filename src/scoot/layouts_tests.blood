@@ -125,6 +125,30 @@ test "the config's layouts come at a reload, once no key is down, and what is no
     } }
 }
 
+test "a lock goes with the keymap only if a key there takes it off" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // With the last one Shift and that key lock.
+        for (options, locked) in [("compose:ralt", 2u32), ("caps:escape", 0), ("ctrl:nocaps", 0), ("grp:caps_toggle", 2)] {
+            let r = room("")?
+            r.tap(CAPS)
+            assert r.house.server.world.seat.mods == [0, 0, 2, 0]
+            assert r.takes("[keyboard]\noptions = \"${options}\"\n")? == "keyboard.options|"
+            assert r.house.server.world.seat.mods == [0, 0, locked, 0] && r.house.server.keyboard.mods() == [0, 0, locked, 0]
+            r.close()
+        }
+    } }
+}
+
+test "while the disk of the user's own layouts is silent, a layout that is none still changes nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[keyboard]\nlayout = \"de\"\n")?
+        r.house.server.far = scootkit.disks.with(scootkit.reach.pretend(scoot.keys.own_places()[0], ""))
+        assert r.takes("[keyboard]\nlayout = \"nosuch\"\n")?.starts_with("|keyboard (") && r.layout() == "0 German"
+        assert r.takes("[keyboard]\nlayout = \"fr\"\n")? == "keyboard.layout|" && r.layout() == "0 French" && r.house.server.keyboard.bare
+        r.close()
+    } }
+}
+
 test "a session begins with the config's keyboard, or a usual one where that is none" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         for (says, is, mods) in [("layout = \"de\"\nnum_lock = true", "0 German", 16u32), ("layout = \"nosuch\"", "0 English (US)", 0)] {

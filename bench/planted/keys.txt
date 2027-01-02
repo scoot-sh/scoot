@@ -280,3 +280,21 @@ if ours { s.keyboard.mods() } else { told }
 ====
 told
 >>>>
+
+<<<< scoot/keys.blood  # lock-without-a-key
+locked & bit != 0 && k.unlocks(bit)
+====
+locked & bit != 0
+>>>>
+
+<<<< scoot/keys.blood  # lock-behind-shift-lost
+for held in [0u32, 1]
+====
+for held in [0u32]
+>>>>
+
+<<<< scoot/layouts.blood  # silent-disk-takes-keyboard
+else if s.began {
+====
+else if false {
+>>>>
