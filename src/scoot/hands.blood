@@ -49,7 +49,8 @@ fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit.sys.
 fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
     // Who is far away may vanish with a key down, and a binding must not go on.
     let lasts = !(by is .Device(_))
-    if s.world.asks_quit && s.answered(symbol, mods) {
+    if !s.world.asks_quit { s.asker = by }
+    if s.world.asks_quit && s.answered(by, symbol, mods) {
         s.hands.kept.push(key)
         return true
     }
@@ -161,6 +162,7 @@ priv fn Server.step_bind(mut s: Server, i: u64, axis: u64, by: f64, clicks: i64,
 /// instead.
 pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsafe } {
     let now = std.sys.Clock.now()
+    if !s.world.asks_quit { s.asker = .Socket }
     let by = [dx, dy]
     for axis in 0..2 {
         let clicks = scoot.world.round(by[axis] * scoot.world.PER_PIXEL)
@@ -172,6 +174,11 @@ pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsaf
 /// The same for one frame of a real wheel.
 pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
     let now = std.sys.Clock.now()
+    let wheel = wheel
+    if !s.world.asks_quit { s.asker = by } else if s.may_bind(by) {
+        // Nothing under the question moves; that fingers were lifted is still said.
+        for i in 0..2 { wheel.turns[i] = scoot.wheel.Turn { stop: wheel.turns[i].stop } }
+    }
     let left = wheel
     let fingers = wheel.source == .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER)
     if s.may_bind(by) { for axis in 0..2 {

@@ -233,3 +233,62 @@ test "who asks by the socket quits at once, and its keys are keys" {
         h.close()
     } }
 }
+
+test "Enter with a modifier is no yes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        for modifier in [SHIFT, 29u32, 56] {
+            r.asks()
+            r.house.server.press(modifier, true)
+            r.tap(RETURN)
+            r.house.server.press(modifier, false)
+            assert !r.house.server.world.asks_quit && !r.house.server.quit
+        }
+        r.close()
+    } }
+}
+
+test "a pen that taps says no, and under the question nothing is pressed or scrolls" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        r.house.server.feel(.Tablet { tablet: scoot.pen.Tablet { id: 9 } })
+        let tool = scoot.pen.Tool {}
+        r.house.server.feel(.Pen { tool, x: 50.0, y: 50.0, how: .Near { tablet: 9, axes: scoot.pen.Axes {} } })
+        let roll = scoot.wheel.Wheel { turns: [scoot.wheel.Turn { by: .Some(2560) }, scoot.wheel.Turn {}] }
+        for (asked, buttons, rolls) in [(true, 0u64, 0u64), (false, 2, 1)] {
+            let _ = r.heard()
+            if asked { r.asks() }
+            r.house.server.feel(.Wheel { wheel: roll })
+            assert r.house.server.world.asks_quit == asked
+            for down in [true, false] { r.house.server.feel(.Pen { tool, x: 50.0, y: 50.0, how: .Tip { down } }) }
+            assert r.counts(13, [3, 4]) == [buttons, rolls] && !r.house.server.world.asks_quit && !r.house.server.quit
+        }
+        r.close()
+    } }
+}
+
+test "what a hand asked an agent does not answer" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.asks()
+        let _ = r.heard()
+        for key in [X, RETURN] {
+            let ours = r.house.server.strike(.Socket, key, key)
+            r.house.server.lift(.Socket, key, false)
+            assert !ours && r.house.server.world.asks_quit && !r.house.server.quit && r.heard() == 2
+        }
+        r.tap(ESCAPE)
+        assert !r.house.server.world.asks_quit
+        // A hand answers an agent, and an agent itself.
+        for by in [scoot.grip.Source.Socket, .Hand] {
+            for key in [scoot.keys.SUPER, SHIFT, E] { let _ = r.house.server.strike(.Socket, key, key) }
+            for key in [E, SHIFT, scoot.keys.SUPER] { r.house.server.lift(.Socket, key, false) }
+            assert r.house.server.world.asks_quit
+            let _ = r.house.server.strike(by, X, X)
+            r.house.server.lift(by, X, false)
+            assert !r.house.server.world.asks_quit
+        }
+        r.close()
+    } }
+}

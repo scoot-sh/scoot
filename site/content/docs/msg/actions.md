@@ -33,7 +33,10 @@ Indexes are 0-based throughout.
 nothing asks back. Only the keybinding asks first
 ([Quit asks first](../scoot/keybindings.md#quit-asks-first)). Keys sent
 with `scoot msg key` count as that keybinding, so send `scoot msg key
-Return` after them, or send this action instead.
+Return` after them, or send this action instead. Until you answer, text
+from `scoot msg type` answers too: a line break quits, and any other first
+character is taken as "no". A question the user's own keys asked is only
+theirs to answer.
 
 **Workspaces.** `focus-workspace-index N` and
 `move-window-to-workspace-index N` take a workspace index on the focused

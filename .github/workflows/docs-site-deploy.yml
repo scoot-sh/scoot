@@ -9,8 +9,9 @@
 # `push.paths` names every source file the build reads: `../site`
 # (nix/docs-site.nix), the generator (nix/redpen.nix) and the design lab it serves at /lab/
 # (nix/design-lab.nix's fileset): lab/
-# (not its Markdown), the shipped looks, scootbar's built-in bar and the five
-# example-desktop files per look under docs/examples/ (keep those in step
+# (not its Markdown), the shipped looks, scootbar's built-in bar, the letters
+# scoot draws itself (src/scoot/strokes.blood) and the five example-desktop
+# files per look under docs/examples/ (keep those in step
 # with that fileset). The rest of docs/ and dev/
 # are not read, so a push touching only them deploys nothing; it would
 # rebuild an identical site. Add a path here in the same change that makes
@@ -29,6 +30,7 @@ on:
       - '!lab/**/*.md'
       - 'looks/**'
       - 'resources/default-bar.toml'
+      - 'src/scoot/strokes.blood'
       - 'docs/examples/*/scoot.toml'
       - 'docs/examples/*/bar.toml'
       - 'docs/examples/*/foot.ini'

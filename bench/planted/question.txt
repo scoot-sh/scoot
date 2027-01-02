@@ -19,16 +19,16 @@ action is .Quit { s.quit = true; return true }
 >>>>
 
 <<<< scoot/question.blood  # any key says yes
-    if press is .Commit { s.quit = true }
+    if press is .Commit && mods == 0 { s.quit = true }
 ====
     s.quit = true
 >>>>
 
 <<<< scoot/question.blood  # the key that says no is the window's as well
-    if press is .Commit { s.quit = true }
+    if press is .Commit && mods == 0 { s.quit = true }
     true
 ====
-    if press is .Commit { s.quit = true; return true }
+    if press is .Commit && mods == 0 { s.quit = true; return true }
     false
 >>>>
 
@@ -105,4 +105,33 @@ light > 117 * 117 * 10_000
             if angle <= to { return
 ====
             if angle <= to + 360.0 { return
+>>>>
+
+<<<< scoot/question.blood  # a line sent with Ctrl+Enter ends the session
+press is .Commit && mods == 0 {
+====
+press is .Commit {
+>>>>
+
+<<<< scoot/question.blood  # an agent's typing answers what the user's keys asked
+    if by != .Hand && by != s.asker { return false }
+====
+>>>>
+
+<<<< scoot/question.blood  # an agent cannot answer what it asked itself
+    if by != .Hand && by != s.asker { return false }
+====
+    if by != .Hand { return false }
+>>>>
+
+<<<< scoot/input.blood  # a pen presses what is under the question
+if clicks && s.world.asks_quit { s.world.ask_to_quit(false) } else {
+====
+{
+>>>>
+
+<<<< scoot/hands.blood  # what is under the question scrolls
+{ wheel.turns[i] = scoot.wheel.Turn { stop: wheel.turns[i].stop } }
+====
+{ }
 >>>>

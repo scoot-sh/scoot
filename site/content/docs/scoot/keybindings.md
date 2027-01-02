@@ -111,11 +111,13 @@ Quitting closes every open program, and unsaved work is lost, so
 <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> only asks. scoot shows
 "Quit scoot?" on every screen, with no bar or launcher needed:
 
-- <kbd>Enter</kbd> quits.
-- <kbd>Esc</kbd>, any other key or a click keeps the session. The window
-  below does not receive that key or click.
+- <kbd>Enter</kbd> on its own quits.
+- <kbd>Esc</kbd>, any other key, a click or a pen tap keeps the
+  session. The window below does not receive it, and does not scroll.
 - A key that is itself a binding closes the question and does what it is
   bound to. Pressing the quit keys again leaves the question up.
+- Keys an agent sends do not answer a question that your keys asked. They go
+  to the focused window as usual.
 
 The question goes away if the session locks, the last screen turns off or
 you switch to another VT.

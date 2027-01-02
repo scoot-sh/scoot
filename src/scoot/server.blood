@@ -105,6 +105,8 @@ pub struct Server {
     remote: Remote = Remote {}
     benches: Vec<Bench> = []
     priv swiped: Swiped = .Nobodys
+    /// Whose key or wheel it was that may have asked to quit.
+    asker: scoot.grip.Source = .Hand
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
